@@ -103,6 +103,7 @@ enum GamepadAction: Equatable, Sendable {
     case tertiary
     case leftShoulder
     case rightShoulder
+    case rightStickClick
     case menu
     case options
     case home
@@ -140,8 +141,55 @@ final class GamepadManager {
     /// Callback global cuando el usuario pulsa View (-) + Y desde otra app para alternar pantalla completa.
     @ObservationIgnored var onGlobalToggleFullScreen: (() -> Void)?
 
+    /// Callback global cuando el usuario pulsa un botón o combo remapeado (volumen, brillo, multimedia, etc.).
+    @ObservationIgnored var onSystemAction: ((SystemControlAction) -> Void)?
+
+    /// Se activa mientras el Menú Rápido flotante (`NSPanel`) está superpuesto (incluso sobre apps externas).
+    var isQuickMenuActive: Bool = false {
+        didSet {
+            cancelBindingRepeat()
+            cancelGlobalReturnChord()
+            cancelDirectionRepeat()
+        }
+    }
+
+    /// Callback exclusivo para navegar el Menú Rápido flotante (funciona también en segundo plano sobre apps externas).
+    @ObservationIgnored var onQuickMenuAction: ((GamepadAction) -> Void)?
+
+    /// Se invoca cuando la ventana a pantalla completa de Slumber ya llena la pantalla visible
+    /// tras cerrar una app externa pero macOS dejó el foco en Finder/Xcode.
+    @ObservationIgnored var onRequestAutoActivateSlumber: (() -> Void)?
+
+    /// Devuelve la clave de ámbito activa (`global`, `app.youtube`, `com.firecore.infuse`, etc.) para resolver sobrescrituras por app.
+    @ObservationIgnored var activeBindingScopeProvider: (() -> String)?
+
+    /// Si es `true`, Slumber está en un menú propio (Hub/Ajustes/Paquetes/Menú rápido) y se protege `A`/`B` para no bloquear la navegación.
+    var isInSlumberNavigationMenu: Bool = true
+
+    /// Si está asignado (modo «Detectar botón» estilo Yuzu), la próxima pulsación física devuelve el botón y no navega.
+    @ObservationIgnored var onCapturePhysicalButton: ((MappableControllerButton) -> Void)?
+
+    /// Si está asignado (modo «Grabar macro»), entrega en vivo el conjunto de botones mantenidos en el mando.
+    @ObservationIgnored var onCaptureMacroKeys: ((Set<MacroTriggerKey>) -> Void)?
+
     /// Se desactiva automáticamente durante passthrough estricto (Steam Big Picture) para no interferir con juegos.
-    var isGlobalReturnChordEnabled: Bool = true
+    var isGlobalReturnChordEnabled: Bool = true {
+        didSet {
+            if !isGlobalReturnChordEnabled {
+                cancelBindingRepeat()
+                cancelGlobalReturnChord()
+            }
+        }
+    }
+
+    /// Se activa mientras el usuario está en el Visor 3D para poder probar L4/R4/PL/PR sin disparar volumen/brillo.
+    var isControllerTesterActive: Bool = false {
+        didSet {
+            if isControllerTesterActive {
+                cancelBindingRepeat()
+            }
+        }
+    }
 
     /// Solo se activa cuando Infuse está en primer plano para traducir mando a atajos de teclado y ratón de rescate.
     var isBackgroundForwardingEnabled: Bool = false
@@ -158,9 +206,18 @@ final class GamepadManager {
 
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var previousState = GamepadSnapshot()
+    @ObservationIgnored private var lastGCSnapshot = GamepadSnapshot()
+    @ObservationIgnored private var lastHIDExtras = HIDExtraButtonsState()
+    @ObservationIgnored private var currentProfile: ControllerProfile = .fallbackProfile
     @ObservationIgnored private var activeDirection: GamepadDirection?
     @ObservationIgnored private var directionRepeatTask: Task<Void, Never>?
     @ObservationIgnored private var globalReturnChordTask: Task<Void, Never>?
+    @ObservationIgnored private var bindingRepeatTask: Task<Void, Never>?
+    @ObservationIgnored private var repeatingBindingButton: MappableControllerButton?
+    @ObservationIgnored private var macroHoldTask: Task<Void, Never>?
+    @ObservationIgnored private var holdingMacroID: UUID?
+    @ObservationIgnored private var macroRepeatTask: Task<Void, Never>?
+    @ObservationIgnored private var repeatingMacroID: UUID?
     @ObservationIgnored private var batteryPollingTask: Task<Void, Never>?
     @ObservationIgnored private var hidBatteryMonitor: HIDBatteryMonitor?
     @ObservationIgnored private var hidBatteriesByProduct: [String: ControllerBatteryStatus] = [:]
@@ -173,6 +230,7 @@ final class GamepadManager {
         stickEngageThreshold = profile.deadzone.engageThreshold
         stickReleaseThreshold = profile.deadzone.releaseThreshold
         repeatIntervalMs = profile.repeatIntervalMs
+        currentProfile = profile
     }
 
     init() {
@@ -185,20 +243,57 @@ final class GamepadManager {
     }
 
     private func startHIDBatteryMonitor() {
-        let monitor = HIDBatteryMonitor { [weak self] productName, status in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                let key = productName.lowercased()
-                if let status {
-                    self.hidBatteriesByProduct[key] = status
-                } else {
-                    self.hidBatteriesByProduct.removeValue(forKey: key)
+        let monitor = HIDBatteryMonitor(
+            onBatteryUpdate: { [weak self] productName, status in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let key = productName.lowercased()
+                    if let status {
+                        self.hidBatteriesByProduct[key] = status
+                    } else {
+                        self.hidBatteriesByProduct.removeValue(forKey: key)
+                    }
+                    self.refreshActiveBattery()
                 }
-                self.refreshActiveBattery()
+            },
+            onExtraButtonsUpdate: { [weak self] productName, extras in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let prevExtras = self.lastHIDExtras
+                    self.lastHIDExtras = extras
+                    let label = Self.describeExtraButtonChange(from: prevExtras, to: extras)
+                    let merged = self.mergedSnapshot(gc: self.lastGCSnapshot, hid: extras)
+                    let name = self.activeControllerName == "Ninguno" ? productName : self.activeControllerName
+                    self.handleSnapshot(merged, controllerName: name, description: label)
+                }
             }
-        }
+        )
         monitor.start()
         hidBatteryMonitor = monitor
+    }
+
+    private func mergedSnapshot(gc: GamepadSnapshot, hid: HIDExtraButtonsState) -> GamepadSnapshot {
+        var merged = gc
+        merged.buttonL4 = merged.buttonL4 || hid.l4
+        merged.buttonR4 = merged.buttonR4 || hid.r4
+        merged.buttonPL = merged.buttonPL || hid.pl
+        merged.buttonPR = merged.buttonPR || hid.pr
+        merged.buttonShare = merged.buttonShare || hid.share
+        merged.buttonHome = merged.buttonHome || hid.home
+        return merged
+    }
+
+    private static func describeExtraButtonChange(
+        from previous: HIDExtraButtonsState,
+        to current: HIDExtraButtonsState
+    ) -> String? {
+        if !previous.l4 && current.l4 { return "Botón L4 pulsado (HID)" }
+        if !previous.r4 && current.r4 { return "Botón R4 pulsado (HID)" }
+        if !previous.pl && current.pl { return "Palanca PL pulsada (HID)" }
+        if !previous.pr && current.pr { return "Palanca PR pulsada (HID)" }
+        if !previous.share && current.share { return "Botón Square pulsado (HID)" }
+        if !previous.home && current.home { return "Botón Home pulsado (HID)" }
+        return nil
     }
 
     private func startBatteryPolling() {
@@ -318,8 +413,11 @@ final class GamepadManager {
             detectedExtraInputs = []
             state = GamepadSnapshot()
             previousState = GamepadSnapshot()
+            lastGCSnapshot = GamepadSnapshot()
+            lastHIDExtras = HIDExtraButtonsState()
             cancelDirectionRepeat()
             cancelGlobalReturnChord()
+            cancelBindingRepeat()
             onActiveControllerChanged?("Ninguno")
         }
 
@@ -361,7 +459,9 @@ final class GamepadManager {
 
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.handleSnapshot(snapshot, controllerName: controllerName, description: description)
+                self.lastGCSnapshot = snapshot
+                let merged = self.mergedSnapshot(gc: snapshot, hid: self.lastHIDExtras)
+                self.handleSnapshot(merged, controllerName: controllerName, description: description)
             }
         }
     }
@@ -380,7 +480,53 @@ final class GamepadManager {
             appendLog("\(controllerName): \(description)")
         }
 
-        if !NSApplication.shared.isActive {
+        // 1. Modo «Grabar macro» (captura combinación simultánea en vivo)
+        if NSApplication.shared.isActive, let macroCapture = onCaptureMacroKeys {
+            let pressed = Set(MacroTriggerKey.allCases.filter { isMacroKeyPressed($0, in: snapshot, ignoreHomeGate: true) })
+            if !pressed.isEmpty {
+                macroCapture(pressed)
+            }
+            return
+        }
+
+        // 1b. Modo «Detectar botón» en la pantalla de configuración estilo Yuzu
+        if NSApplication.shared.isActive, let captureHandler = onCapturePhysicalButton {
+            for button in MappableControllerButton.singlePhysicalButtons {
+                let wasPressed = isPhysicalButtonPressed(button, in: previous, ignoreHomeGate: true)
+                let isPressed = isPhysicalButtonPressed(button, in: snapshot, ignoreHomeGate: true)
+                if !wasPressed && isPressed {
+                    captureHandler(button)
+                    return
+                }
+            }
+            return
+        }
+
+        // 2. Menú Rápido flotante superpuesto sobre cualquier app externa o sobre Slumber.
+        // Permite seguir usando atajos físicos de volumen/brillo (p. ej. L4/R4/PL/PR) para ver las barras moverse en vivo.
+        if isQuickMenuActive {
+            let consumed = processQuickMenuLevelBindings(from: previous, to: snapshot)
+            emitButtonEdges(from: previous, to: snapshot, target: .quickMenu, skipping: consumed)
+            updateDirectionalNavigation(with: snapshot, target: .quickMenu)
+            return
+        }
+
+        // 3. Recuperación automática de foco si macOS volvió al Space de Slumber a pantalla completa
+        // tras cerrar una app externa pero dejó `isActive == false` (p. ej. foco nominal en Finder/Xcode).
+        var isSlumberActive = NSApplication.shared.isActive
+        if !isSlumberActive && isSlumberFullscreenVisiblyOnScreen() && hasMeaningfulInput(from: previous, to: snapshot) {
+            isSlumberActive = true
+            onRequestAutoActivateSlumber?()
+        }
+
+        // 4. Acciones globales / por app remapeadas (devuelven qué botones se consumieron para evitar doble disparo).
+        let (consumedByCombo, consumedButtons) = processCustomBindings(
+            from: previous,
+            to: snapshot,
+            isSlumberActive: isSlumberActive
+        )
+
+        if !isSlumberActive {
             updateGlobalReturnChord(with: snapshot)
 
             // Atajo global View (-) + Y para forzar/salir de pantalla completa en cualquier app no-Steam
@@ -392,9 +538,9 @@ final class GamepadManager {
             if isBackgroundForwardingEnabled {
                 onBackgroundSnapshot?(snapshot)
                 // Evita disparar acciones sueltas mientras se mantiene View (-) para combos globales
-                if !snapshot.buttonOptions {
-                    emitButtonEdges(from: previous, to: snapshot, inBackground: true)
-                    updateDirectionalNavigation(with: snapshot, inBackground: true)
+                if !snapshot.buttonOptions && !consumedByCombo {
+                    emitButtonEdges(from: previous, to: snapshot, target: .background, skipping: consumedButtons)
+                    updateDirectionalNavigation(with: snapshot, target: .background)
                 } else {
                     cancelDirectionRepeat()
                 }
@@ -405,8 +551,305 @@ final class GamepadManager {
         }
 
         cancelGlobalReturnChord()
-        emitButtonEdges(from: previous, to: snapshot, inBackground: false)
-        updateDirectionalNavigation(with: snapshot, inBackground: false)
+        emitButtonEdges(from: previous, to: snapshot, target: .foreground, skipping: consumedButtons)
+        if !consumedByCombo {
+            updateDirectionalNavigation(with: snapshot, target: .foreground)
+        } else {
+            cancelDirectionRepeat()
+        }
+    }
+
+    private func isSlumberFullscreenVisiblyOnScreen() -> Bool {
+        guard let window = NSApplication.shared.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) else {
+            return false
+        }
+        return window.isVisible
+            && window.styleMask.contains(.fullScreen)
+            && window.isOnActiveSpace
+            && window.occlusionState.contains(.visible)
+    }
+
+    private func hasMeaningfulInput(from previous: GamepadSnapshot, to current: GamepadSnapshot) -> Bool {
+        if (!previous.buttonA && current.buttonA)
+            || (!previous.buttonB && current.buttonB)
+            || (!previous.buttonX && current.buttonX)
+            || (!previous.buttonY && current.buttonY)
+            || (!previous.leftShoulder && current.leftShoulder)
+            || (!previous.rightShoulder && current.rightShoulder)
+            || (!previous.buttonMenu && current.buttonMenu)
+            || (!previous.buttonOptions && current.buttonOptions)
+            || (!previous.buttonHome && current.buttonHome)
+            || (!previous.leftStickClick && current.leftStickClick)
+            || (!previous.rightStickClick && current.rightStickClick)
+            || (!previous.buttonL4 && current.buttonL4)
+            || (!previous.buttonR4 && current.buttonR4)
+            || (!previous.buttonPL && current.buttonPL)
+            || (!previous.buttonPR && current.buttonPR) {
+            return true
+        }
+        return resolveDirection(from: current) != nil
+    }
+
+    private func isPhysicalButtonPressed(
+        _ button: MappableControllerButton,
+        in snapshot: GamepadSnapshot,
+        ignoreHomeGate: Bool = false
+    ) -> Bool {
+        switch button {
+        case .lb: snapshot.leftShoulder
+        case .lt: snapshot.leftTrigger > 0.55
+        case .l4: snapshot.buttonL4
+        case .rb: snapshot.rightShoulder
+        case .rt: snapshot.rightTrigger > 0.55
+        case .r4: snapshot.buttonR4
+        case .l3: snapshot.leftStickClick
+        case .r3: snapshot.rightStickClick
+        case .pl: snapshot.buttonPL
+        case .pr: snapshot.buttonPR
+        case .view: snapshot.buttonOptions
+        case .home: (ignoreHomeGate || captureHomeButton) && snapshot.buttonHome
+        case .menu: snapshot.buttonMenu
+        case .square: snapshot.buttonShare
+        case .y: snapshot.buttonY
+        case .x: snapshot.buttonX
+        case .b: snapshot.buttonB
+        case .a: snapshot.buttonA
+        }
+    }
+
+    private func isMacroKeyPressed(
+        _ key: MacroTriggerKey,
+        in snapshot: GamepadSnapshot,
+        ignoreHomeGate: Bool = false
+    ) -> Bool {
+        if let button = key.mappableButton {
+            return isPhysicalButtonPressed(button, in: snapshot, ignoreHomeGate: ignoreHomeGate)
+        }
+        switch key {
+        case .dpadUp: return snapshot.dpadUp
+        case .dpadDown: return snapshot.dpadDown
+        case .dpadLeft: return snapshot.dpadLeft
+        case .dpadRight: return snapshot.dpadRight
+        default: return false
+        }
+    }
+
+    private func processQuickMenuLevelBindings(
+        from previous: GamepadSnapshot,
+        to current: GamepadSnapshot
+    ) -> Set<MappableControllerButton> {
+        let scopeKey = activeBindingScopeProvider?() ?? ControllerBindingScope.globalKey
+        let effectiveBindings = currentProfile.effectiveBindings(forScopeKey: scopeKey)
+        var consumed: Set<MappableControllerButton> = []
+        let reserved: Set<MappableControllerButton> = [.a, .b, .menu]
+
+        for button in MappableControllerButton.allCases where !reserved.contains(button) {
+            guard let action = effectiveBindings[button.rawValue], action.isQuickLevelControl else { continue }
+            let wasPressed = isPhysicalButtonPressed(button, in: previous)
+            let isPressed = isPhysicalButtonPressed(button, in: current)
+            if isPressed {
+                consumed.insert(button)
+            }
+            if !wasPressed && isPressed {
+                onSystemAction?(action)
+                if action.supportsHoldRepeat {
+                    startBindingRepeat(for: button, action: action)
+                }
+            } else if wasPressed && !isPressed && repeatingBindingButton == button {
+                cancelBindingRepeat()
+            }
+        }
+        return consumed
+    }
+
+    private func processCustomBindings(
+        from previous: GamepadSnapshot,
+        to current: GamepadSnapshot,
+        isSlumberActive: Bool
+    ) -> (consumedDirection: Bool, consumedButtons: Set<MappableControllerButton>) {
+        guard isGlobalReturnChordEnabled, !isControllerTesterActive else {
+            cancelBindingRepeat()
+            return (false, [])
+        }
+
+        let scopeKey = activeBindingScopeProvider?() ?? ControllerBindingScope.globalKey
+        let effectiveBindings = currentProfile.effectiveBindings(forScopeKey: scopeKey)
+        let inSlumberMenus = isSlumberActive && isInSlumberNavigationMenu
+
+        var consumedDirection = false
+        var consumedButtons: Set<MappableControllerButton> = []
+
+        // 1. Evaluar primero macros personalizadas (combos de 2–3 botones) para darles prioridad sobre botones sueltos.
+        let macros = currentProfile.activeMacros(forScopeKey: scopeKey)
+            .sorted { $0.keys.count > $1.keys.count }
+        for macro in macros {
+            guard !macro.keys.isEmpty, macro.action != .none else { continue }
+            if macro.action.isSlumberMenuOnly && !inSlumberMenus { continue }
+            if macro.action.isYouTubeOnly && scopeKey != ControllerBindingScope.youtubeKey { continue }
+
+            let wasAllPressed = macro.keys.allSatisfy { isMacroKeyPressed($0, in: previous) }
+            let isAllPressed = macro.keys.allSatisfy { isMacroKeyPressed($0, in: current) }
+
+            if isAllPressed {
+                for key in macro.keys {
+                    if let btn = key.mappableButton {
+                        consumedButtons.insert(btn)
+                    }
+                    if key.isDPad {
+                        consumedDirection = true
+                    }
+                }
+            }
+
+            if !wasAllPressed && isAllPressed {
+                if macro.requiresHold {
+                    startMacroHold(macro)
+                } else {
+                    onSystemAction?(macro.action)
+                    if macro.action.supportsHoldRepeat {
+                        startMacroRepeat(macro)
+                    }
+                }
+            } else if wasAllPressed && !isAllPressed {
+                if holdingMacroID == macro.id { cancelMacroHold() }
+                if repeatingMacroID == macro.id { cancelMacroRepeat() }
+            }
+        }
+
+        // 2. Evaluar botones individuales remapeados (omitiendo los ya consumidos por una macro activa).
+        for button in MappableControllerButton.allCases {
+            if consumedButtons.contains(button) {
+                continue
+            }
+            // Protege A y B dentro de los menús propios de Slumber para no quedarse sin poder confirmar/salir.
+            if inSlumberMenus && (button == .a || button == .b) {
+                continue
+            }
+
+            // Si en YouTube TV el usuario desactivó explícitamente un botón (distinto de A/B),
+            // lo consumimos para que tampoco dispare el comportamiento por defecto de YouTube.
+            if scopeKey == ControllerBindingScope.youtubeKey,
+               button != .a && button != .b,
+               currentProfile.perAppBindings[scopeKey]?[button.rawValue] == SystemControlAction.none {
+                if isPhysicalButtonPressed(button, in: current) {
+                    consumedButtons.insert(button)
+                }
+                continue
+            }
+
+            let action = effectiveBindings[button.rawValue] ?? .none
+            guard action != .none else { continue }
+
+            if action.isYouTubeOnly && scopeKey != ControllerBindingScope.youtubeKey {
+                continue
+            }
+
+            // Las acciones exclusivas de menús de Slumber (Abrir Ajustes, Opciones de app, Paleta…)
+            // no roban botones cuando el usuario está dentro de YouTube TV, Infuse o Plex HTPC.
+            if action.isSlumberMenuOnly && !inSlumberMenus {
+                continue
+            }
+
+            // En YouTube TV / apps externas, mientras se mantiene View + Menú para volver al Hub, no disparar acciones sueltas.
+            if !isSlumberActive && (button == .view || button == .menu) && current.buttonOptions && current.buttonMenu {
+                continue
+            }
+
+            let wasPressed = isPhysicalButtonPressed(button, in: previous)
+            let isPressed = isPhysicalButtonPressed(button, in: current)
+
+            if isPressed {
+                consumedButtons.insert(button)
+            }
+
+            if !wasPressed && isPressed {
+                onSystemAction?(action)
+                if action.supportsHoldRepeat {
+                    startBindingRepeat(for: button, action: action)
+                }
+            } else if wasPressed && !isPressed && repeatingBindingButton == button {
+                cancelBindingRepeat()
+            }
+        }
+
+        return (consumedDirection, consumedButtons)
+    }
+
+    private func startMacroHold(_ macro: ControllerMacro) {
+        cancelMacroHold()
+        holdingMacroID = macro.id
+        macroHoldTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self,
+                  !Task.isCancelled,
+                  self.isGlobalReturnChordEnabled,
+                  !self.isControllerTesterActive,
+                  self.holdingMacroID == macro.id,
+                  macro.keys.allSatisfy({ self.isMacroKeyPressed($0, in: self.state) }) else {
+                return
+            }
+            self.macroHoldTask = nil
+            self.holdingMacroID = nil
+            self.onSystemAction?(macro.action)
+        }
+    }
+
+    private func startMacroRepeat(_ macro: ControllerMacro) {
+        cancelMacroRepeat()
+        repeatingMacroID = macro.id
+        macroRepeatTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(320))
+            while !Task.isCancelled {
+                guard let self,
+                      self.isGlobalReturnChordEnabled,
+                      !self.isControllerTesterActive,
+                      self.repeatingMacroID == macro.id,
+                      macro.keys.allSatisfy({ self.isMacroKeyPressed($0, in: self.state) }) else {
+                    break
+                }
+                self.onSystemAction?(macro.action)
+                try? await Task.sleep(for: .milliseconds(115))
+            }
+        }
+    }
+
+    private func cancelMacroHold() {
+        macroHoldTask?.cancel()
+        macroHoldTask = nil
+        holdingMacroID = nil
+    }
+
+    private func cancelMacroRepeat() {
+        macroRepeatTask?.cancel()
+        macroRepeatTask = nil
+        repeatingMacroID = nil
+    }
+
+    private func startBindingRepeat(for button: MappableControllerButton, action: SystemControlAction) {
+        cancelBindingRepeat()
+        repeatingBindingButton = button
+        bindingRepeatTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(320))
+            while !Task.isCancelled {
+                guard let self,
+                      self.isGlobalReturnChordEnabled,
+                      !self.isControllerTesterActive,
+                      self.repeatingBindingButton == button,
+                      self.isPhysicalButtonPressed(button, in: self.state) else {
+                    break
+                }
+                self.onSystemAction?(action)
+                try? await Task.sleep(for: .milliseconds(115))
+            }
+        }
+    }
+
+    private func cancelBindingRepeat() {
+        bindingRepeatTask?.cancel()
+        bindingRepeatTask = nil
+        repeatingBindingButton = nil
+        cancelMacroHold()
+        cancelMacroRepeat()
     }
 
     private func updateGlobalReturnChord(with snapshot: GamepadSnapshot) {
@@ -437,29 +880,37 @@ final class GamepadManager {
         globalReturnChordTask = nil
     }
 
+    private enum EmitTarget {
+        case foreground
+        case background
+        case quickMenu
+    }
+
     private func emitButtonEdges(
         from previous: GamepadSnapshot,
         to current: GamepadSnapshot,
-        inBackground: Bool
+        target: EmitTarget,
+        skipping consumed: Set<MappableControllerButton>
     ) {
-        if !previous.buttonA && current.buttonA { emit(.confirm, inBackground: inBackground) }
-        if !previous.buttonB && current.buttonB { emit(.back, inBackground: inBackground) }
-        if !previous.buttonX && current.buttonX { emit(.secondary, inBackground: inBackground) }
-        if !previous.buttonY && current.buttonY { emit(.tertiary, inBackground: inBackground) }
-        if !previous.leftShoulder && current.leftShoulder { emit(.leftShoulder, inBackground: inBackground) }
-        if !previous.rightShoulder && current.rightShoulder { emit(.rightShoulder, inBackground: inBackground) }
-        if !previous.buttonMenu && current.buttonMenu { emit(.menu, inBackground: inBackground) }
-        if !previous.buttonOptions && current.buttonOptions { emit(.options, inBackground: inBackground) }
-        if !previous.buttonHome && current.buttonHome { emit(.home, inBackground: inBackground) }
-        if !previous.buttonShare && current.buttonShare { emit(.share, inBackground: inBackground) }
-        if !previous.buttonProfile && current.buttonProfile { emit(.profile, inBackground: inBackground) }
-        if !previous.buttonL4 && current.buttonL4 { emit(.l4, inBackground: inBackground) }
-        if !previous.buttonR4 && current.buttonR4 { emit(.r4, inBackground: inBackground) }
-        if !previous.buttonPL && current.buttonPL { emit(.pl, inBackground: inBackground) }
-        if !previous.buttonPR && current.buttonPR { emit(.pr, inBackground: inBackground) }
+        if !consumed.contains(.a) && !previous.buttonA && current.buttonA { emit(.confirm, target: target) }
+        if !consumed.contains(.b) && !previous.buttonB && current.buttonB { emit(.back, target: target) }
+        if !consumed.contains(.x) && !previous.buttonX && current.buttonX { emit(.secondary, target: target) }
+        if !consumed.contains(.y) && !previous.buttonY && current.buttonY { emit(.tertiary, target: target) }
+        if !consumed.contains(.lb) && !previous.leftShoulder && current.leftShoulder { emit(.leftShoulder, target: target) }
+        if !consumed.contains(.rb) && !previous.rightShoulder && current.rightShoulder { emit(.rightShoulder, target: target) }
+        if !consumed.contains(.r3) && !previous.rightStickClick && current.rightStickClick { emit(.rightStickClick, target: target) }
+        if !consumed.contains(.menu) && !previous.buttonMenu && current.buttonMenu { emit(.menu, target: target) }
+        if !consumed.contains(.view) && !previous.buttonOptions && current.buttonOptions { emit(.options, target: target) }
+        if !consumed.contains(.home) && !previous.buttonHome && current.buttonHome { emit(.home, target: target) }
+        if !consumed.contains(.square) && !previous.buttonShare && current.buttonShare { emit(.share, target: target) }
+        if !previous.buttonProfile && current.buttonProfile { emit(.profile, target: target) }
+        if !consumed.contains(.l4) && !previous.buttonL4 && current.buttonL4 { emit(.l4, target: target) }
+        if !consumed.contains(.r4) && !previous.buttonR4 && current.buttonR4 { emit(.r4, target: target) }
+        if !consumed.contains(.pl) && !previous.buttonPL && current.buttonPL { emit(.pl, target: target) }
+        if !consumed.contains(.pr) && !previous.buttonPR && current.buttonPR { emit(.pr, target: target) }
     }
 
-    private func updateDirectionalNavigation(with snapshot: GamepadSnapshot, inBackground: Bool) {
+    private func updateDirectionalNavigation(with snapshot: GamepadSnapshot, target: EmitTarget) {
         let nextDirection = resolveDirection(from: snapshot)
         guard nextDirection != activeDirection else { return }
 
@@ -467,7 +918,7 @@ final class GamepadManager {
         activeDirection = nextDirection
 
         guard let nextDirection else { return }
-        emit(nextDirection.action, inBackground: inBackground)
+        emit(nextDirection.action, target: target)
 
         directionRepeatTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(340))
@@ -476,12 +927,15 @@ final class GamepadManager {
                       self.activeDirection == nextDirection else {
                     break
                 }
-                if inBackground {
-                    guard !NSApplication.shared.isActive, self.isBackgroundForwardingEnabled else { break }
-                } else {
-                    guard NSApplication.shared.isActive else { break }
+                switch target {
+                case .quickMenu:
+                    guard self.isQuickMenuActive else { return }
+                case .background:
+                    guard !NSApplication.shared.isActive, !self.isQuickMenuActive, self.isBackgroundForwardingEnabled else { return }
+                case .foreground:
+                    guard !self.isQuickMenuActive, (NSApplication.shared.isActive || self.isSlumberFullscreenVisiblyOnScreen()) else { return }
                 }
-                self.emit(nextDirection.action, inBackground: inBackground)
+                self.emit(nextDirection.action, target: target)
                 try? await Task.sleep(for: .milliseconds(self.repeatIntervalMs))
             }
         }
@@ -512,10 +966,13 @@ final class GamepadManager {
         activeDirection = nil
     }
 
-    private func emit(_ action: GamepadAction, inBackground: Bool) {
-        if inBackground {
+    private func emit(_ action: GamepadAction, target: EmitTarget) {
+        switch target {
+        case .quickMenu:
+            onQuickMenuAction?(action)
+        case .background:
             onBackgroundAction?(action)
-        } else {
+        case .foreground:
             onAction?(action)
         }
     }

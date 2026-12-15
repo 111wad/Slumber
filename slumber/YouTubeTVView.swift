@@ -106,6 +106,16 @@ final class YouTubeTVController: NSObject, WKNavigationDelegate, WKUIDelegate {
                 }
             `;
 
+            if (!window.__slumberGamepadGuardInstalled && navigator && typeof navigator.getGamepads === 'function') {
+                window.__slumberGamepadGuardInstalled = true;
+                window.__slumberQuickMenuOpen = false;
+                const origGetGamepads = navigator.getGamepads.bind(navigator);
+                navigator.getGamepads = function() {
+                    if (window.__slumberQuickMenuOpen) { return []; }
+                    return origGetGamepads();
+                };
+            }
+
             if (window.__slumberThumbUpgraderInstalled) return;
             window.__slumberThumbUpgraderInstalled = true;
 
@@ -226,6 +236,95 @@ final class YouTubeTVController: NSObject, WKNavigationDelegate, WKUIDelegate {
         window.makeFirstResponder(webView)
     }
 
+    /// Bloquea `navigator.getGamepads()` y el foco de teclado dentro del WKWebView mientras el Menú rápido está abierto.
+    func setQuickMenuOpen(_ open: Bool, restoreFocus: Bool = false) {
+        let flag = open ? "true" : "false"
+        webView?.evaluateJavaScript("window.__slumberQuickMenuOpen = \(flag);", completionHandler: nil)
+        if open {
+            if let webView, let window = webView.window,
+               let responder = window.firstResponder as? NSView,
+               responder.isDescendant(of: webView) || responder === webView {
+                window.makeFirstResponder(nil)
+            }
+        } else if restoreFocus {
+            focusWebView()
+        }
+    }
+
+    func performYouTubeAction(_ action: SystemControlAction, onToast: ((String) -> Void)? = nil) {
+        switch action {
+        case .youtubePlayPause:
+            togglePlayPause()
+        case .youtubeToggleCaptions:
+            dispatchKey(key: "c", code: "KeyC", keyCode: 67)
+        case .youtubeOpenSearch:
+            dispatchKey(key: "s", code: "KeyS", keyCode: 83)
+        case .youtubeSpeedDown:
+            adjustPlaybackRate(by: -0.25) { rate in
+                onToast?("Velocidad: \(Self.formatPlaybackRate(rate))×")
+            }
+        case .youtubeSpeedUp:
+            adjustPlaybackRate(by: 0.25) { rate in
+                onToast?("Velocidad: \(Self.formatPlaybackRate(rate))×")
+            }
+        case .youtubeCopyVideoURL:
+            copyCurrentURL { url in
+                onToast?(url != nil ? "URL del vídeo copiada" : "No hay ningún vídeo activo para copiar")
+            }
+        case .vacuumTubeOpenSettings:
+            onToast?("Los ajustes propios solo están disponibles en VacuumTube")
+        default:
+            break
+        }
+    }
+
+    private func adjustPlaybackRate(by delta: Double, onComplete: ((Double) -> Void)? = nil) {
+        let js = """
+        (function() {
+            const video = document.querySelector('video');
+            if (!video) return null;
+            const next = Math.max(0.25, Math.min(2.0, Math.round((video.playbackRate + (\(delta))) * 100) / 100));
+            video.playbackRate = next;
+            return next;
+        })();
+        """
+        webView?.evaluateJavaScript(js) { result, _ in
+            guard let rate = result as? Double else { return }
+            Task { @MainActor in
+                onComplete?(rate)
+            }
+        }
+    }
+
+    private func copyCurrentURL(onComplete: ((String?) -> Void)? = nil) {
+        let js = """
+        (function() {
+            const base = window.yt && window.yt.player && window.yt.player.utils && window.yt.player.utils.videoElement_ && window.yt.player.utils.videoElement_.baseURI;
+            const href = base || window.location.href || '';
+            if (href.includes('/watch?v=')) {
+                const id = href.split('/watch?v=')[1].slice(0, 11);
+                if (id) return 'https://youtu.be/' + id;
+            }
+            return href.startsWith('http') ? href : null;
+        })();
+        """
+        webView?.evaluateJavaScript(js) { result, _ in
+            let copied = result as? String
+            Task { @MainActor in
+                if let copied {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(copied, forType: .string)
+                }
+                onComplete?(copied)
+            }
+        }
+    }
+
+    private static func formatPlaybackRate(_ rate: Double) -> String {
+        let rounded = (rate * 100).rounded() / 100
+        return String(format: "%g", rounded).replacingOccurrences(of: ".", with: ",")
+    }
+
     func handleGamepadAction(_ action: GamepadAction) {
         switch action {
         case .up:
@@ -248,7 +347,7 @@ final class YouTubeTVController: NSObject, WKNavigationDelegate, WKUIDelegate {
             seekVideo(by: 10)
         case .tertiary:
             dispatchKey(key: "s", code: "KeyS", keyCode: 83)
-        case .menu, .options, .share, .home, .profile, .pl, .pr:
+        case .menu, .options, .share, .home, .profile, .pl, .pr, .rightStickClick:
             break
         }
     }
@@ -409,8 +508,8 @@ struct YouTubeTVView: View {
     let controller: YouTubeTVController
     let adBlockerEnabled: Bool
     let theme: SlumberTheme
-    @Binding var isOverlayVisible: Bool
-    @Binding var overlaySelection: YouTubeOverlayOption
+    let isOverlayVisible: Bool
+    let onOpenQuickMenu: () -> Void
     let onReturnToHub: () -> Void
 
     @State private var isTopCornerHovered: Bool = false
@@ -436,12 +535,7 @@ struct YouTubeTVView: View {
             VStack {
                 HStack {
                     Spacer()
-                    Button {
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.84)) {
-                            overlaySelection = .returnToHub
-                            isOverlayVisible.toggle()
-                        }
-                    } label: {
+                    Button(action: onOpenQuickMenu) {
                         HStack(spacing: 8) {
                             Image(systemName: "moon.stars.fill")
                                 .font(.system(size: 12, weight: .bold))
@@ -466,11 +560,6 @@ struct YouTubeTVView: View {
                 .padding(.trailing, 24)
 
                 Spacer()
-            }
-
-            if isOverlayVisible {
-                slumberQuickOverlay
-                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
     }
@@ -547,113 +636,6 @@ struct YouTubeTVView: View {
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
                     .strokeBorder(theme.borderSubtle, lineWidth: 1)
             )
-        }
-    }
-
-    private var slumberQuickOverlay: some View {
-        ZStack {
-            Color.black.opacity(0.62)
-                .ignoresSafeArea()
-                .onTapGesture {
-                    withAnimation(.easeOut(duration: 0.18)) {
-                        isOverlayVisible = false
-                    }
-                    controller.focusWebView()
-                }
-
-            VStack(spacing: 22) {
-                VStack(spacing: 6) {
-                    Text("YouTube TV · Slumber")
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
-                        .foregroundStyle(theme.textPrimary)
-
-                    Text("X pausa/reproduce · LB/RB salta ±10 s · B atrás dentro de YouTube")
-                        .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(theme.textSecondary)
-                }
-
-                HStack(spacing: 14) {
-                    ForEach(YouTubeOverlayOption.allCases, id: \.self) { option in
-                        let isSelected = overlaySelection == option
-                        Button {
-                            overlaySelection = option
-                            executeOverlayOption(option)
-                        } label: {
-                            HStack(spacing: 9) {
-                                Image(systemName: option.systemImage)
-                                    .font(.system(size: 14, weight: .bold))
-                                Text(option.title)
-                                    .font(.system(size: 14, weight: .bold, design: .rounded))
-                            }
-                            .foregroundStyle(isSelected ? theme.activeBadgeForeground : theme.textPrimary)
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 12)
-                            .background(
-                                isSelected ? theme.activeBadgeBackground : theme.surfacePill,
-                                in: Capsule()
-                            )
-                            .overlay(
-                                Capsule()
-                                    .strokeBorder(
-                                        LinearGradient(
-                                            colors: isSelected ? theme.focusRingColors : [theme.borderSubtle, theme.borderSubtle],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        ),
-                                        lineWidth: isSelected ? 2 : 1
-                                    )
-                            )
-                            .shadow(color: isSelected ? theme.focusGlow : .clear, radius: 14, y: 4)
-                            .scaleEffect(isSelected ? 1.04 : 1.0)
-                        }
-                        .buttonStyle(.plain)
-                        .onHover { hovering in
-                            if hovering { overlaySelection = option }
-                        }
-                    }
-                }
-
-                HStack(spacing: 18) {
-                    ConsoleKeycapHint(key: "←→", label: "Elegir", theme: theme)
-                    ConsoleKeycapHint(key: "A", label: "Confirmar", theme: theme, emphasized: true)
-                    ConsoleKeycapHint(key: "B", label: "Cerrar menú", theme: theme)
-                }
-            }
-            .padding(28)
-            .background(
-                LinearGradient(
-                    colors: [theme.surfaceCardFocusedTop, theme.backgroundBase],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                in: RoundedRectangle(cornerRadius: 26, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: theme.focusRingColors,
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 2
-                    )
-            )
-            .shadow(color: theme.focusGlow, radius: 28, y: 10)
-        }
-    }
-
-    private func executeOverlayOption(_ option: YouTubeOverlayOption) {
-        switch option {
-        case .returnToHub:
-            isOverlayVisible = false
-            onReturnToHub()
-        case .reload:
-            isOverlayVisible = false
-            controller.reload()
-        case .resume:
-            isOverlayVisible = false
-            controller.focusWebView()
         }
     }
 }

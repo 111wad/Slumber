@@ -7,6 +7,7 @@ struct HubView: View {
     let theme: SlumberTheme
     let displayMode: ActiveDisplayMode
     let gamepadManager: GamepadManager
+    let networkMonitor: NetworkStatusMonitor
     let launcher: AppLauncherService
     let packageManager: PackageManagerService
     let toastMessage: String?
@@ -169,6 +170,8 @@ struct HubView: View {
                 }
                 .buttonStyle(.plain)
 
+                networkStatusPill
+
                 Button(action: onOpenSettings) {
                     displayModePill
                 }
@@ -260,6 +263,27 @@ struct HubView: View {
         .padding(.vertical, 8)
         .background(theme.surfacePill, in: Capsule())
         .overlay(Capsule().strokeBorder(theme.borderSubtle, lineWidth: 1))
+    }
+
+    private var networkStatusPill: some View {
+        HStack(spacing: 6) {
+            Image(systemName: networkMonitor.symbolName)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(networkMonitor.quality.color)
+                .shadow(color: networkMonitor.quality.color.opacity(0.45), radius: 4)
+
+            Text(networkMonitor.speedLabel)
+                .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                .foregroundStyle(theme.textPrimary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(theme.surfacePill, in: Capsule())
+        .overlay(Capsule().strokeBorder(networkMonitor.quality.color.opacity(0.35), lineWidth: 1))
+        .onTapGesture {
+            networkMonitor.refreshMetrics(forceSpeedTest: true)
+        }
     }
 
     private var displayModePill: some View {

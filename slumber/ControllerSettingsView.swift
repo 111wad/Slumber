@@ -1,444 +1,1202 @@
 import SwiftUI
 
-enum ControllerSettingsFocusItem: Equatable, Hashable, Sendable {
-    case openGamepad3D
-    case cycleDeadzone
-    case cycleRescueCursorSpeed
-    case toggleCaptureHomeButton
+enum ControllerPickerChoice: Equatable, Hashable, Sendable {
+    case inheritGlobal
+    case action(SystemControlAction)
+
+    static func allChoices(scopeKey: String) -> [ControllerPickerChoice] {
+        var list: [ControllerPickerChoice] = []
+        if scopeKey != ControllerBindingScope.globalKey {
+            list.append(.inheritGlobal)
+        }
+        list.append(.action(.none))
+        for category in SystemControlCategory.categories(forScopeKey: scopeKey) {
+            for action in SystemControlAction.actions(in: category) {
+                list.append(.action(action))
+            }
+        }
+        return list
+    }
 }
 
+/// Editor visual de mandos inspirado en Yuzu: el mando 3D interactivo ocupa el centro con
+/// todos los botones dispuestos alrededor. Pulsar cualquier caja (con ratón o mando) o usar
+/// «Detectar botón» ilumina y enfoca el botón en el 3D y abre el menú desplegable de acciones.
 struct ControllerSettingsView: View {
     @Bindable var settings: AppSettingsStore
     let gamepadManager: GamepadManager
     let profileStore: ControllerProfileStore
-    @Binding var focusedItem: ControllerSettingsFocusItem
+    let customApps: [CustomHubApp]
+
+    @Binding var selectedScopeKey: String
+    @Binding var focusedButton: MappableControllerButton
+    @Binding var pickerButton: MappableControllerButton?
+    @Binding var pickerSelection: ControllerPickerChoice
+    @Binding var isCapturingButton: Bool
+
     let backLabel: String
-    let onOpenGamepad3D: () -> Void
+    let onOpenFullScreen3D: () -> Void
     let onBack: () -> Void
 
-    private var theme: SlumberTheme {
-        settings.theme
+    @State private var hoveredButton: MappableControllerButton?
+    @State private var cameraPreset: Gamepad3DCameraPreset = .autoFocus
+    @State private var autoFocusLabel: String?
+
+    // Estado del editor/creador de macros personalizadas
+    @State private var isMacroEditorVisible: Bool = false
+    @State private var editingMacroID: UUID?
+    @State private var draftMacroKeys: [MacroTriggerKey] = []
+    @State private var draftMacroAction: SystemControlAction = .openQuickMenu
+    @State private var draftMacroRequiresHold: Bool = false
+    @State private var isRecordingMacro: Bool = false
+
+    private var theme: SlumberTheme { settings.theme }
+    private var scopes: [ControllerBindingScope] { ControllerBindingScope.allScopes(customApps: customApps) }
+    private var activeScope: ControllerBindingScope {
+        scopes.first(where: { $0.key == selectedScopeKey }) ?? scopes[0]
+    }
+    private var highlightedButton: MappableControllerButton? {
+        pickerButton ?? hoveredButton ?? (isCapturingButton ? nil : focusedButton)
     }
 
     var body: some View {
         ZStack {
             SlumberBackdrop(theme: theme)
 
-            VStack(spacing: 0) {
-                header
-                    .padding(.horizontal, 52)
-                    .padding(.top, 28)
-                    .padding(.bottom, 18)
+            VStack(spacing: 12) {
+                topHeader
+                scopeStrip
+                fixedNavigationHintStrip
+                yuzuCanvas
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                bottomControlsBar
+            }
+            .padding(.horizontal, 34)
+            .padding(.top, 20)
+            .padding(.bottom, 18)
 
-                ScrollViewReader { proxy in
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 24) {
-                            connectedHeroCard
-                            profileSettingsSection
-                            systemCaptureSection
-                            shortcutsInfoCard
-                        }
-                        .padding(.horizontal, 52)
-                        .padding(.vertical, 8)
-                    }
-                    .onChange(of: focusedItem) { _, target in
-                        withAnimation(.easeOut(duration: 0.22)) {
-                            proxy.scrollTo(target, anchor: .center)
-                        }
-                    }
-                }
+            if let button = pickerButton {
+                actionDropdownOverlay(for: button)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
 
-                Spacer(minLength: 10)
-
-                footerBar
-                    .padding(.horizontal, 52)
-                    .padding(.bottom, 24)
+            if isMacroEditorVisible {
+                macroEditorOverlay
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
         .onAppear {
             gamepadManager.refreshActiveBattery()
+            if !scopes.contains(where: { $0.key == selectedScopeKey }) {
+                selectedScopeKey = ControllerBindingScope.globalKey
+            }
+        }
+        .onChange(of: selectedScopeKey) { _, newScope in
+            if draftMacroAction.isYouTubeOnly && newScope != ControllerBindingScope.youtubeKey {
+                draftMacroAction = .openQuickMenu
+            }
+        }
+        .onChange(of: isCapturingButton) { _, capturing in
+            if capturing {
+                isRecordingMacro = false
+                gamepadManager.onCaptureMacroKeys = nil
+                gamepadManager.onCapturePhysicalButton = { button in
+                    openPicker(for: button)
+                }
+            } else {
+                gamepadManager.onCapturePhysicalButton = nil
+            }
+        }
+        .onChange(of: isRecordingMacro) { _, recording in
+            if recording {
+                isCapturingButton = false
+                gamepadManager.onCapturePhysicalButton = nil
+                draftMacroKeys = []
+                gamepadManager.onCaptureMacroKeys = { pressed in
+                    let ordered = MacroTriggerKey.allCases.filter { pressed.contains($0) }
+                    // Mantiene el combo más amplio pulsado simultáneamente (hasta 3 botones)
+                    if ordered.count >= draftMacroKeys.count && ordered.count <= 3 {
+                        draftMacroKeys = ordered
+                    }
+                }
+            } else {
+                gamepadManager.onCaptureMacroKeys = nil
+            }
+        }
+        .onDisappear {
+            isCapturingButton = false
+            isRecordingMacro = false
+            gamepadManager.onCapturePhysicalButton = nil
+            gamepadManager.onCaptureMacroKeys = nil
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 16) {
+    // MARK: - Header & Scope Selector
+
+    private var topHeader: some View {
+        let isConnected = !gamepadManager.connectedControllers.isEmpty
+        return HStack(spacing: 14) {
             Button(action: onBack) {
-                HStack(spacing: 8) {
+                HStack(spacing: 7) {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 13, weight: .bold))
                     Text(backLabel)
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
                 }
                 .foregroundStyle(theme.textPrimary)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
                 .background(theme.surfacePill, in: Capsule())
                 .overlay(Capsule().strokeBorder(theme.borderSubtle, lineWidth: 1))
             }
             .buttonStyle(.plain)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("Ajustes de Mandos")
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
-                    .foregroundStyle(theme.textPrimary)
+                HStack(spacing: 8) {
+                    Text("Configuración de Mandos")
+                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                        .foregroundStyle(theme.textPrimary)
 
-                Text("Visor 3D en vivo, perfil por modelo, sensibilidad y comportamiento del mando")
-                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(isConnected ? theme.connectedIndicator : theme.disconnectedIndicator)
+                            .frame(width: 7, height: 7)
+                        Text(isConnected ? gamepadManager.activeControllerName : "Sin mando")
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .foregroundStyle(theme.textSecondary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(theme.surfacePill, in: Capsule())
+                }
+
+                Text("Haz clic en cualquier botón o pulsa A para elegir su acción · Puedes pulsar «Detectar botón» y tocarlo en el mando")
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
                     .foregroundStyle(theme.textSecondary)
             }
 
             Spacer()
 
-            if let battery = gamepadManager.activeControllerBattery, !gamepadManager.connectedControllers.isEmpty {
-                HStack(spacing: 7) {
+            if isConnected, let battery = gamepadManager.activeControllerBattery {
+                HStack(spacing: 6) {
                     Image(systemName: battery.symbolName)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(
                             battery.isLow
                                 ? theme.disconnectedIndicator
                                 : (battery.isCharging ? theme.connectedIndicator : theme.accentPrimary)
                         )
-                    Text("Batería \(battery.percentage)%")
-                        .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                    Text("\(battery.percentage)%")
+                        .font(.system(size: 12, weight: .bold, design: .monospaced))
                         .foregroundStyle(theme.textPrimary)
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(theme.surfacePill, in: Capsule())
+                .overlay(Capsule().strokeBorder(theme.borderSubtle, lineWidth: 1))
+            }
+
+            Button {
+                isCapturingButton.toggle()
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: isCapturingButton ? "dot.radiowaves.left.and.right" : "hand.tap.fill")
+                        .font(.system(size: 12.5, weight: .bold))
+                    Text(isCapturingButton ? "Pulsa un botón…" : "Detectar botón")
+                        .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                }
+                .foregroundStyle(isCapturingButton ? theme.activeBadgeForeground : theme.textPrimary)
                 .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(isCapturingButton ? theme.activeBadgeBackground : theme.surfacePill, in: Capsule())
+                .overlay(
+                    Capsule().strokeBorder(
+                        isCapturingButton ? Color.clear : theme.accentPrimary.opacity(0.45),
+                        lineWidth: 1.2
+                    )
+                )
+            }
+            .buttonStyle(.plain)
+
+            Button(action: onOpenFullScreen3D) {
+                HStack(spacing: 6) {
+                    Image(systemName: "cube.transparent.fill")
+                        .font(.system(size: 12.5, weight: .bold))
+                    Text("Visor 3D")
+                        .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                }
+                .foregroundStyle(theme.textPrimary)
+                .padding(.horizontal, 13)
                 .padding(.vertical, 8)
                 .background(theme.surfacePill, in: Capsule())
                 .overlay(Capsule().strokeBorder(theme.borderSubtle, lineWidth: 1))
             }
+            .buttonStyle(.plain)
         }
     }
 
-    private var connectedHeroCard: some View {
-        let isConnected = !gamepadManager.connectedControllers.isEmpty
-        let isFocused = focusedItem == .openGamepad3D
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-
-        return HStack(spacing: 20) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: isFocused
-                                ? [theme.accentPrimary, theme.accentSecondary]
-                                : [theme.surfacePill, theme.surfaceCardBottom],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 68, height: 68)
-
-                Image(systemName: "cube.transparent.fill")
-                    .font(.system(size: 30, weight: .semibold))
-                    .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.accentPrimary)
-            }
-
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(isConnected ? theme.connectedIndicator : theme.disconnectedIndicator)
-                        .frame(width: 8, height: 8)
-
-                    Text(isConnected ? gamepadManager.activeControllerName : "Sin mando conectado")
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
-                        .foregroundStyle(theme.textPrimary)
-                }
-
-                Text(
-                    isConnected
-                        ? "\(gamepadManager.activeProfileSummary) · Abre el Visor 3D para probar botones con zoom automático"
-                        : "Enciende tu mando por Bluetooth o 2.4G · Puedes abrir el Visor 3D igualmente"
-                )
-                .font(.system(size: 13, weight: .medium, design: .rounded))
-                .foregroundStyle(theme.textSecondary)
-                .lineLimit(2)
-            }
-
-            Spacer(minLength: 12)
-
+    private var scopeStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                Text("Visor 3D")
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .bold))
-            }
-            .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 11)
-            .background(isFocused ? theme.activeBadgeBackground : theme.surfacePill, in: Capsule())
-        }
-        .padding(22)
-        .background(
-            LinearGradient(
-                colors: isFocused
-                    ? [theme.surfaceCardFocusedTop, theme.surfaceCardFocusedBottom]
-                    : [theme.surfaceCardTop, theme.surfaceCardBottom],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            ),
-            in: shape
-        )
-        .overlay(
-            shape.strokeBorder(
-                LinearGradient(
-                    colors: isFocused ? theme.focusRingColors : [theme.borderSubtle, theme.borderSubtle],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: isFocused ? 2.6 : 1
-            )
-        )
-        .shadow(
-            color: isFocused ? theme.focusGlow : Color.black.opacity(0.22),
-            radius: isFocused ? 18 : 8,
-            y: isFocused ? 7 : 4
-        )
-        .scaleEffect(isFocused ? 1.012 : 1.0)
-        .animation(.spring(response: 0.24, dampingFraction: 0.82), value: isFocused)
-        .contentShape(shape)
-        .id(ControllerSettingsFocusItem.openGamepad3D)
-        .onHover { hovering in
-            if hovering { focusedItem = .openGamepad3D }
-        }
-        .onTapGesture {
-            focusedItem = .openGamepad3D
-            onOpenGamepad3D()
-        }
-    }
+                Text("PERFIL:")
+                    .font(.system(size: 10.5, weight: .heavy, design: .rounded))
+                    .tracking(1.1)
+                    .foregroundStyle(theme.textMuted)
+                    .padding(.trailing, 2)
 
-    private var profileSettingsSection: some View {
-        let activeProfile = profileStore.activeProfile
-        return VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("Perfil activo · \(activeProfile.modelName)", systemImage: "slider.horizontal.3")
-
-            row(
-                title: "Zona muerta de sticks",
-                subtitle: "Ajusta la sensibilidad para evitar drift (\(profileStore.profiles.count) perfil(es) guardado(s)) · \(activeProfile.notes)",
-                systemImage: "dial.medium.fill",
-                focusTarget: .cycleDeadzone,
-                action: {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                        profileStore.cycleActiveDeadzone()
+                ForEach(scopes) { scope in
+                    let isSelected = scope.key == selectedScopeKey
+                    let overrideCount = scope.isGlobal ? 0 : (profileStore.activeProfile.perAppBindings[scope.key]?.count ?? 0)
+                    Button {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            selectedScopeKey = scope.key
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: scope.systemImage)
+                                .font(.system(size: 11.5, weight: .bold))
+                            Text(scope.displayName)
+                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                            if overrideCount > 0 {
+                                Text("\(overrideCount)")
+                                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                                    .foregroundStyle(isSelected ? theme.accentPrimary : theme.activeBadgeForeground)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(
+                                        isSelected ? theme.activeBadgeForeground : theme.accentPrimary,
+                                        in: Capsule()
+                                    )
+                            }
+                        }
+                        .foregroundStyle(isSelected ? theme.activeBadgeForeground : theme.textPrimary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(isSelected ? theme.activeBadgeBackground : theme.surfacePanel, in: Capsule())
+                        .overlay(Capsule().strokeBorder(isSelected ? Color.clear : theme.borderSubtle, lineWidth: 1))
                     }
+                    .buttonStyle(.plain)
                 }
-            ) {
-                actionCapsule(
-                    title: activeProfile.deadzone.displayName,
-                    isFocused: focusedItem == .cycleDeadzone
-                )
-            }
-            .id(ControllerSettingsFocusItem.cycleDeadzone)
 
-            row(
-                title: "Velocidad del puntero de rescate (stick derecho)",
-                subtitle: "Controla la rapidez del cursor virtual al usar el stick derecho en Infuse o Plex HTPC",
-                systemImage: "cursorarrow.motionlines",
-                focusTarget: .cycleRescueCursorSpeed,
-                action: {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                        profileStore.cycleActiveRescueCursorSpeed()
-                    }
+                Spacer(minLength: 12)
+
+                if !activeScope.isGlobal {
+                    Text("Las casillas tenues heredan los ajustes Globales")
+                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                        .foregroundStyle(theme.textMuted)
                 }
-            ) {
-                actionCapsule(
-                    title: activeProfile.rescueCursorSpeed.displayName,
-                    isFocused: focusedItem == .cycleRescueCursorSpeed
-                )
             }
-            .id(ControllerSettingsFocusItem.cycleRescueCursorSpeed)
         }
     }
 
-    private var systemCaptureSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("Comportamiento en macOS", systemImage: "house.circle.fill")
+    private var fixedNavigationHintStrip: some View {
+        HStack(spacing: 10) {
+            Text("FIJOS:")
+                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                .tracking(1.0)
+                .foregroundStyle(theme.textMuted)
 
-            row(
-                title: "Capturar botón Home en Slumber",
-                subtitle: "Solicita a macOS ceder Home a Slumber (desactívalo también en Ajustes del Sistema → Mandos si Apple Games lo abre)",
-                systemImage: "house.circle.fill",
-                focusTarget: .toggleCaptureHomeButton,
-                action: {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                        settings.captureHomeButton.toggle()
-                    }
-                }
-            ) {
-                consoleTogglePill(isOn: settings.captureHomeButton)
-            }
-            .id(ControllerSettingsFocusItem.toggleCaptureHomeButton)
+            fixedChip("Cruceta / Stick Izq.", "Moverse")
+            fixedChip("A", "Confirmar (en menús)")
+            fixedChip("B", "Atrás (en menús)")
+            fixedChip("Stick Der.", "Puntero de rescate")
+            fixedChip("Mantener View + Menú", "Volver al Hub")
+            fixedChip("View + Y", "Pantalla completa")
+            Spacer()
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(theme.surfacePanel.opacity(0.68), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.borderSubtle.opacity(0.7), lineWidth: 1))
     }
 
-    private var shortcutsInfoCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("Atajos globales y próximas funciones", systemImage: "sparkles")
-
-            VStack(alignment: .leading, spacing: 8) {
-                shortcutLine(combo: "Mantener View (-) + Menú (+)", description: "Volver al Hub de Slumber desde cualquier app externa")
-                shortcutLine(combo: "View (-) + Y", description: "Alternar pantalla completa nativa de la app activa")
-                shortcutLine(combo: "Stick derecho + RSB / RT", description: "Puntero de rescate y clic izquierdo dentro de Infuse o Plex HTPC")
-                shortcutLine(combo: "Próximamente", description: "Remapeo personalizado (subir/bajar volumen y brillo) + catálogo de modelos y colores 3D")
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(theme.surfacePanel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(theme.borderSubtle, lineWidth: 1)
-            )
-        }
-    }
-
-    private func shortcutLine(combo: String, description: String) -> some View {
-        HStack(spacing: 12) {
-            Text(combo)
-                .font(.system(size: 12, weight: .bold, design: .rounded))
+    private func fixedChip(_ key: String, _ label: String) -> some View {
+        HStack(spacing: 5) {
+            Text(key)
+                .font(.system(size: 10, weight: .heavy, design: .rounded))
                 .foregroundStyle(theme.accentPrimary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(theme.surfacePill, in: Capsule())
-
-            Text(description)
-                .font(.system(size: 12.5, weight: .medium, design: .rounded))
+            Text(label)
+                .font(.system(size: 10, weight: .medium, design: .rounded))
                 .foregroundStyle(theme.textSecondary)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(theme.backgroundBase.opacity(0.48), in: Capsule())
+    }
 
-            Spacer()
+    // MARK: - Yuzu-Style 3-Column Interactive Workspace
+
+    private var yuzuCanvas: some View {
+        HStack(spacing: 16) {
+            // Columna izquierda: hombros izq, L3, PL y combos View ↑↓
+            VStack(spacing: 12) {
+                groupCard("Hombros izq.") {
+                    bindingBox(.lb)
+                    bindingBox(.lt)
+                    bindingBox(.l4)
+                }
+
+                groupCard("Stick y trasera izq.") {
+                    bindingBox(.l3)
+                    bindingBox(.pl)
+                }
+
+                macrosCard
+
+                Spacer(minLength: 0)
+            }
+            .frame(width: 242)
+
+            // Columna central: botones centrales + mando 3D en vivo
+            VStack(spacing: 12) {
+                HStack(spacing: 10) {
+                    bindingBox(.view, compact: true)
+                    bindingBox(.home, compact: true)
+                    bindingBox(.menu, compact: true)
+                    bindingBox(.square, compact: true)
+                }
+
+                ZStack {
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [theme.surfaceCardTop, theme.surfaceCardBottom],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                .strokeBorder(
+                                    isCapturingButton ? theme.accentPrimary : theme.borderSubtle,
+                                    lineWidth: isCapturingButton ? 2 : 1
+                                )
+                        )
+
+                    Gamepad3DSceneView(
+                        snapshot: gamepadManager.state,
+                        theme: theme,
+                        cameraPreset: cameraPreset,
+                        highlightedButton: highlightedButton,
+                        onAutoFocusLabelChanged: { label in
+                            autoFocusLabel = label
+                        }
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+
+                    VStack {
+                        HStack {
+                            if isCapturingButton {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "dot.radiowaves.left.and.right")
+                                        .font(.system(size: 11.5, weight: .bold))
+                                    Text("Pulsa cualquier botón en tu mando…")
+                                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                                }
+                                .foregroundStyle(theme.activeBadgeForeground)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(theme.activeBadgeBackground, in: Capsule())
+                            } else if let label = autoFocusLabel ?? highlightedButton?.displayName {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "scope")
+                                        .font(.system(size: 11, weight: .bold))
+                                    Text(label)
+                                        .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                }
+                                .foregroundStyle(theme.textPrimary)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 5)
+                                .background(theme.backgroundBase.opacity(0.76), in: Capsule())
+                                .overlay(Capsule().strokeBorder(theme.borderSubtle, lineWidth: 1))
+                            }
+
+                            Spacer()
+
+                            HStack(spacing: 5) {
+                                ForEach(Gamepad3DCameraPreset.allCases) { preset in
+                                    let selected = cameraPreset == preset
+                                    Button {
+                                        cameraPreset = preset
+                                    } label: {
+                                        Image(systemName: preset.systemImage)
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundStyle(selected ? theme.activeBadgeForeground : theme.textSecondary)
+                                            .frame(width: 28, height: 26)
+                                            .background(
+                                                selected ? theme.activeBadgeBackground : theme.backgroundBase.opacity(0.72),
+                                                in: Capsule()
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help(preset.label)
+                                }
+                            }
+                        }
+
+                        Spacer()
+
+                        HStack(spacing: 10) {
+                            telemetryChip("LS", String(format: "%.1f,%.1f", gamepadManager.state.leftX, gamepadManager.state.leftY))
+                            telemetryChip("RS", String(format: "%.1f,%.1f", gamepadManager.state.rightX, gamepadManager.state.rightY))
+                            telemetryChip("LT", "\(Int(gamepadManager.state.leftTrigger * 100))%")
+                            telemetryChip("RT", "\(Int(gamepadManager.state.rightTrigger * 100))%")
+                            Spacer()
+                            if let latest = gamepadManager.eventLog.first {
+                                Text(latest)
+                                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(theme.textSecondary)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .background(theme.backgroundBase.opacity(0.72), in: Capsule())
+                            }
+                        }
+                    }
+                    .padding(12)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+
+            // Columna derecha: hombros der, A/B/X/Y, R3, PR y combos View ←→
+            VStack(spacing: 12) {
+                groupCard("Hombros der.") {
+                    bindingBox(.rb)
+                    bindingBox(.rt)
+                    bindingBox(.r4)
+                }
+
+                groupCard("Botones frontales") {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
+                        bindingBox(.y, compact: true)
+                        bindingBox(.x, compact: true)
+                        bindingBox(.b, compact: true)
+                        bindingBox(.a, compact: true)
+                    }
+                }
+
+                groupCard("Stick y trasera der.") {
+                    bindingBox(.r3)
+                    bindingBox(.pr)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .frame(width: 242)
         }
     }
 
-    private func row<Trailing: View>(
-        title: String,
-        subtitle: String,
-        systemImage: String,
-        focusTarget: ControllerSettingsFocusItem,
-        action: @escaping () -> Void,
-        @ViewBuilder trailing: () -> Trailing
-    ) -> some View {
-        let isFocused = focusedItem == focusTarget
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+    // MARK: - Macros Card & Creator Modal
 
-        return HStack(spacing: 16) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isFocused ? theme.activeBadgeBackground : theme.surfacePill)
-                    .frame(width: 42, height: 42)
-
-                Image(systemName: systemImage)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+    private var macrosCard: some View {
+        let scopeMacros = profileStore.activeProfile.customMacros.filter { $0.scopeKey == selectedScopeKey }
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text("Macros / Combos")
+                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+                    .tracking(1.0)
+                    .textCase(.uppercase)
+                    .foregroundStyle(theme.textMuted)
+                Spacer()
+                Button {
+                    openNewMacroEditor()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 10, weight: .heavy))
+                        Text("Añadir")
+                            .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                    }
+                    .foregroundStyle(theme.activeBadgeForeground)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(theme.activeBadgeBackground, in: Capsule())
+                }
+                .buttonStyle(.plain)
             }
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: 16, weight: .semibold, design: .rounded))
-                    .foregroundStyle(theme.textPrimary)
+            if scopeMacros.isEmpty {
+                Text("Crea tus propios combos (ej. LB + RB o LT + A) con «+ Añadir».")
+                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(theme.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 4)
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 5) {
+                        ForEach(scopeMacros) { macro in
+                            HStack(spacing: 6) {
+                                Button {
+                                    openEditMacroEditor(macro)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(spacing: 4) {
+                                            Text(macro.comboLabel)
+                                                .font(.system(size: 10.5, weight: .heavy, design: .rounded))
+                                                .foregroundStyle(theme.textPrimary)
+                                                .lineLimit(1)
+                                            if macro.requiresHold {
+                                                Text("0,5s")
+                                                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                                                    .foregroundStyle(theme.accentPrimary)
+                                                    .padding(.horizontal, 4)
+                                                    .padding(.vertical, 1)
+                                                    .background(theme.surfacePill, in: Capsule())
+                                            }
+                                        }
+                                        Text(macro.action.shortLabel)
+                                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                            .foregroundStyle(theme.accentPrimary)
+                                            .lineLimit(1)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .buttonStyle(.plain)
 
-                Text(subtitle)
-                    .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(theme.textSecondary)
+                                Button {
+                                    profileStore.removeMacro(id: macro.id)
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 9.5, weight: .bold))
+                                        .foregroundStyle(theme.textMuted)
+                                        .frame(width: 20, height: 20)
+                                        .background(theme.surfacePill, in: Circle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .background(theme.backgroundBase.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(theme.accentPrimary.opacity(0.3), lineWidth: 1)
+                            )
+                        }
+                    }
+                }
+                .frame(maxHeight: 165)
             }
-
-            Spacer()
-
-            trailing()
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
-        .background(
-            LinearGradient(
-                colors: isFocused
-                    ? [theme.surfaceCardFocusedTop, theme.surfaceCardFocusedBottom]
-                    : [theme.surfaceCardTop, theme.surfaceCardBottom],
-                startPoint: .leading,
-                endPoint: .trailing
-            ),
-            in: shape
-        )
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(theme.surfacePanel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
-            shape.strokeBorder(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(theme.borderSubtle, lineWidth: 1)
+        )
+    }
+
+    private func openNewMacroEditor() {
+        editingMacroID = nil
+        draftMacroKeys = []
+        draftMacroAction = .openQuickMenu
+        draftMacroRequiresHold = false
+        isRecordingMacro = false
+        withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
+            isMacroEditorVisible = true
+        }
+    }
+
+    private func openEditMacroEditor(_ macro: ControllerMacro) {
+        editingMacroID = macro.id
+        draftMacroKeys = macro.keys
+        draftMacroAction = macro.action
+        draftMacroRequiresHold = macro.requiresHold
+        isRecordingMacro = false
+        withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
+            isMacroEditorVisible = true
+        }
+    }
+
+    private func closeMacroEditor() {
+        isRecordingMacro = false
+        withAnimation(.easeOut(duration: 0.16)) {
+            isMacroEditorVisible = false
+        }
+    }
+
+    private func toggleDraftMacroKey(_ key: MacroTriggerKey) {
+        if let idx = draftMacroKeys.firstIndex(of: key) {
+            draftMacroKeys.remove(at: idx)
+        } else if draftMacroKeys.count < 3 {
+            draftMacroKeys.append(key)
+        }
+    }
+
+    private var macroEditorOverlay: some View {
+        let canSave = draftMacroKeys.count >= 2 && draftMacroAction != .none
+        return ZStack {
+            Color.black.opacity(0.62)
+                .ignoresSafeArea()
+                .onTapGesture(perform: closeMacroEditor)
+
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(editingMacroID == nil ? "Nueva macro / combo" : "Editar macro / combo")
+                            .font(.system(size: 20, weight: .bold, design: .rounded))
+                            .foregroundStyle(theme.textPrimary)
+                        Text("Ámbito: \(activeScope.displayName) · Elige 2 o 3 botones simultáneos")
+                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .foregroundStyle(theme.textSecondary)
+                    }
+                    Spacer()
+                    Button(action: closeMacroEditor) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(theme.textSecondary)
+                            .frame(width: 28, height: 28)
+                            .background(theme.surfacePill, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // 1. Selección / grabación de botones de la macro
+                HStack(spacing: 10) {
+                    Text(draftMacroKeys.isEmpty ? "Ningún botón elegido aún" : draftMacroKeys.map(\.label).joined(separator: " + "))
+                        .font(.system(size: 15, weight: .heavy, design: .rounded))
+                        .foregroundStyle(draftMacroKeys.isEmpty ? theme.textMuted : theme.accentPrimary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(theme.backgroundBase.opacity(0.7), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(isRecordingMacro ? theme.accentPrimary : theme.borderSubtle, lineWidth: isRecordingMacro ? 2 : 1)
+                        )
+
+                    Button {
+                        isRecordingMacro.toggle()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: isRecordingMacro ? "stop.circle.fill" : "record.circle")
+                                .font(.system(size: 13, weight: .bold))
+                            Text(isRecordingMacro ? "Listo" : "Grabar mando")
+                                .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                        }
+                        .foregroundStyle(isRecordingMacro ? theme.activeBadgeForeground : theme.textPrimary)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 10)
+                        .background(isRecordingMacro ? theme.activeBadgeBackground : theme.surfacePill, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 8), spacing: 6) {
+                    ForEach(MacroTriggerKey.allCases) { key in
+                        let selected = draftMacroKeys.contains(key)
+                        Button {
+                            isRecordingMacro = false
+                            toggleDraftMacroKey(key)
+                        } label: {
+                            Text(key.label)
+                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                .foregroundStyle(selected ? theme.activeBadgeForeground : theme.textPrimary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                                .background(selected ? theme.activeBadgeBackground : theme.surfacePill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                // 2. Modo de activación
+                HStack(spacing: 10) {
+                    Text("Activación:")
+                        .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(theme.textSecondary)
+
+                    Button {
+                        draftMacroRequiresHold = false
+                    } label: {
+                        Text("Al pulsar")
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .foregroundStyle(!draftMacroRequiresHold ? theme.activeBadgeForeground : theme.textPrimary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(!draftMacroRequiresHold ? theme.activeBadgeBackground : theme.surfacePill, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        draftMacroRequiresHold = true
+                    } label: {
+                        Text("Mantener 0,5 s (anti-accidente)")
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .foregroundStyle(draftMacroRequiresHold ? theme.activeBadgeForeground : theme.textPrimary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(draftMacroRequiresHold ? theme.activeBadgeBackground : theme.surfacePill, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // 3. Acción a ejecutar
+                HStack {
+                    Text("Acción:")
+                        .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(theme.textSecondary)
+
+                    Picker("Acción", selection: $draftMacroAction) {
+                        ForEach(SystemControlCategory.categories(forScopeKey: selectedScopeKey)) { category in
+                            Section(category.rawValue) {
+                                ForEach(SystemControlAction.actions(in: category)) { action in
+                                    Text(action.displayName).tag(action)
+                                }
+                            }
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                HStack {
+                    Spacer()
+                    Button("Cancelar", action: closeMacroEditor)
+                        .buttonStyle(.plain)
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .foregroundStyle(theme.textSecondary)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(theme.surfacePill, in: Capsule())
+
+                    Button {
+                        let macro = ControllerMacro(
+                            id: editingMacroID ?? UUID(),
+                            keys: draftMacroKeys,
+                            scopeKey: selectedScopeKey,
+                            action: draftMacroAction,
+                            requiresHold: draftMacroRequiresHold
+                        )
+                        profileStore.addOrUpdateMacro(macro)
+                        closeMacroEditor()
+                    } label: {
+                        Text("Guardar macro")
+                            .font(.system(size: 13, weight: .bold, design: .rounded))
+                            .foregroundStyle(theme.activeBadgeForeground)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 9)
+                            .background(canSave ? theme.activeBadgeBackground : theme.surfacePill, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSave)
+                    .opacity(canSave ? 1.0 : 0.45)
+                }
+            }
+            .padding(24)
+            .frame(width: 580)
+            .background(
                 LinearGradient(
-                    colors: isFocused ? theme.focusRingColors : [theme.borderSubtle, theme.borderSubtle],
+                    colors: [theme.surfaceCardFocusedTop, theme.backgroundBase],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 ),
-                lineWidth: isFocused ? 2.2 : 1
+                in: RoundedRectangle(cornerRadius: 24, style: .continuous)
             )
-        )
-        .shadow(
-            color: isFocused ? theme.focusGlow : .clear,
-            radius: isFocused ? 14 : 0,
-            y: isFocused ? 5 : 0
-        )
-        .scaleEffect(isFocused ? 1.008 : 1.0)
-        .animation(.spring(response: 0.24, dampingFraction: 0.84), value: isFocused)
-        .contentShape(shape)
-        .onHover { hovering in
-            if hovering { focusedItem = focusTarget }
-        }
-        .onTapGesture {
-            focusedItem = focusTarget
-            action()
-        }
-    }
-
-    private func actionCapsule(title: String, isFocused: Bool) -> some View {
-        Text(title)
-            .font(.system(size: 12.5, weight: .bold, design: .rounded))
-            .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-            .background(isFocused ? theme.activeBadgeBackground : theme.surfacePill, in: Capsule())
-    }
-
-    private func consoleTogglePill(isOn: Bool) -> some View {
-        HStack(spacing: 8) {
-            Text(isOn ? "Activado" : "Desactivado")
-                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(isOn ? theme.textPrimary : theme.textMuted)
-
-            ZStack(alignment: isOn ? .trailing : .leading) {
-                Capsule()
-                    .fill(isOn ? theme.activeBadgeBackground : theme.surfacePill)
-                    .frame(width: 48, height: 26)
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(isOn ? Color.clear : theme.borderSubtle, lineWidth: 1)
+            .overlay(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(colors: theme.focusRingColors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                        lineWidth: 2
                     )
+            )
+            .shadow(color: theme.focusGlow, radius: 24, y: 8)
+        }
+    }
 
-                Circle()
-                    .fill(isOn ? theme.activeBadgeForeground : theme.textSecondary)
-                    .frame(width: 20, height: 20)
-                    .padding(3)
+    private func groupCard<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                .tracking(1.0)
+                .textCase(.uppercase)
+                .foregroundStyle(theme.textMuted)
+                .padding(.leading, 2)
+
+            content()
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(theme.surfacePanel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(theme.borderSubtle, lineWidth: 1)
+        )
+    }
+
+    private func bindingBox(_ button: MappableControllerButton, compact: Bool = false) -> some View {
+        let resolved = profileStore.activeProfile.resolvedAction(for: button, scopeKey: selectedScopeKey)
+        let isFocused = focusedButton == button || hoveredButton == button
+        let isAssigned = resolved.action != .none
+        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+
+        return Button {
+            openPicker(for: button)
+        } label: {
+            Group {
+                if compact {
+                    VStack(spacing: 3) {
+                        Text(button.badge)
+                            .font(.system(size: 11, weight: .heavy, design: .rounded))
+                            .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+                            .lineLimit(1)
+
+                        Text(resolved.action.shortLabel)
+                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .foregroundStyle(
+                                isFocused
+                                    ? theme.activeBadgeForeground.opacity(0.9)
+                                    : (isAssigned ? (resolved.isInherited ? theme.textSecondary : theme.accentPrimary) : theme.textMuted)
+                            )
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 7)
+                } else {
+                    HStack(spacing: 8) {
+                        Text(button.badge)
+                            .font(.system(size: 11.5, weight: .heavy, design: .rounded))
+                            .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+                            .frame(minWidth: 52, alignment: .leading)
+
+                        Spacer(minLength: 4)
+
+                        HStack(spacing: 4) {
+                            if isAssigned {
+                                Image(systemName: resolved.action.systemImage)
+                                    .font(.system(size: 10.5, weight: .bold))
+                            }
+                            Text(resolved.action.shortLabel)
+                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                .lineLimit(1)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .opacity(0.7)
+                        }
+                        .foregroundStyle(
+                            isFocused
+                                ? theme.activeBadgeForeground
+                                : (isAssigned ? (resolved.isInherited ? theme.textSecondary : theme.accentPrimary) : theme.textMuted)
+                        )
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                }
+            }
+            .background(
+                isFocused
+                    ? AnyShapeStyle(theme.activeBadgeBackground)
+                    : AnyShapeStyle(isAssigned ? theme.surfaceCardFocusedTop.opacity(resolved.isInherited ? 0.45 : 0.9) : theme.backgroundBase.opacity(0.55)),
+                in: shape
+            )
+            .overlay(
+                shape.strokeBorder(
+                    isFocused
+                        ? theme.accentPrimary
+                        : (isAssigned && !resolved.isInherited ? theme.accentPrimary.opacity(0.45) : theme.borderSubtle),
+                    lineWidth: isFocused ? 1.8 : 1
+                )
+            )
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            if hovering {
+                hoveredButton = button
+                focusedButton = button
+            } else if hoveredButton == button {
+                hoveredButton = nil
             }
         }
     }
 
-    private func sectionTitle(_ title: String, systemImage: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: systemImage)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(theme.accentSecondary)
-
+    private func telemetryChip(_ title: String, _ value: String) -> some View {
+        HStack(spacing: 4) {
             Text(title)
-                .font(.system(size: 13, weight: .bold, design: .rounded))
-                .tracking(1.1)
-                .textCase(.uppercase)
-                .foregroundStyle(theme.textSecondary)
+                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                .foregroundStyle(theme.accentPrimary)
+            Text(value)
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .foregroundStyle(theme.textPrimary)
         }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(theme.backgroundBase.opacity(0.74), in: Capsule())
     }
 
-    private var footerBar: some View {
-        HStack(spacing: 22) {
-            ConsoleKeycapHint(key: "↑↓←→", label: "Navegar / Cambiar", theme: theme)
-            ConsoleKeycapHint(key: "A", label: "Seleccionar", theme: theme, emphasized: true)
-            ConsoleKeycapHint(key: "B", label: backLabel, theme: theme)
+    // MARK: - Bottom Bar (Deadzone, Rescue Cursor, Home Capture, Reset, Hints)
+
+    private var bottomControlsBar: some View {
+        let profile = profileStore.activeProfile
+        return HStack(spacing: 12) {
+            miniSettingPill(
+                icon: "dial.medium.fill",
+                label: "Zona muerta: \(profile.deadzone.displayName)"
+            ) {
+                profileStore.cycleActiveDeadzone()
+            }
+
+            miniSettingPill(
+                icon: "cursorarrow.motionlines",
+                label: "Puntero: \(profile.rescueCursorSpeed.displayName)"
+            ) {
+                profileStore.cycleActiveRescueCursorSpeed()
+            }
+
+            miniSettingPill(
+                icon: "house.circle.fill",
+                label: "Home: \(settings.captureHomeButton ? "Slumber" : "macOS")"
+            ) {
+                settings.captureHomeButton.toggle()
+            }
+
+            miniSettingPill(
+                icon: "arrow.counterclockwise",
+                label: activeScope.isGlobal
+                    ? "Restablecer Global"
+                    : (selectedScopeKey == ControllerBindingScope.youtubeKey ? "Restablecer YouTube" : "Limpiar app")
+            ) {
+                profileStore.resetBindings(forScopeKey: selectedScopeKey)
+            }
+
             Spacer()
+
+            HStack(spacing: 14) {
+                ConsoleKeycapHint(key: "A", label: "Asignar", theme: theme, emphasized: true)
+                ConsoleKeycapHint(key: "Y", label: "Detectar", theme: theme)
+                ConsoleKeycapHint(key: "B", label: "Volver", theme: theme)
+            }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
         .background(theme.surfacePanel, in: Capsule())
         .overlay(Capsule().strokeBorder(theme.borderSubtle, lineWidth: 1))
+    }
+
+    private func miniSettingPill(icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundStyle(theme.accentPrimary)
+                Text(label)
+                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(theme.textPrimary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .background(theme.surfacePill, in: Capsule())
+            .overlay(Capsule().strokeBorder(theme.borderSubtle, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Dropdown Action Picker (Mouse + Gamepad)
+
+    private func openPicker(for button: MappableControllerButton) {
+        isCapturingButton = false
+        focusedButton = button
+        let resolved = profileStore.activeProfile.resolvedAction(for: button, scopeKey: selectedScopeKey)
+        if !activeScope.isGlobal && resolved.isInherited {
+            pickerSelection = .inheritGlobal
+        } else {
+            pickerSelection = .action(resolved.action)
+        }
+        withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
+            pickerButton = button
+        }
+    }
+
+    private func applyChoice(_ choice: ControllerPickerChoice, to button: MappableControllerButton) {
+        switch choice {
+        case .inheritGlobal:
+            profileStore.clearOverride(for: button, scopeKey: selectedScopeKey)
+        case .action(let action):
+            profileStore.setBinding(action, for: button, scopeKey: selectedScopeKey)
+        }
+        withAnimation(.easeOut(duration: 0.16)) {
+            pickerButton = nil
+        }
+    }
+
+    private func actionDropdownOverlay(for button: MappableControllerButton) -> some View {
+        let resolved = profileStore.activeProfile.resolvedAction(for: button, scopeKey: selectedScopeKey)
+        let globalAction = profileStore.activeProfile.action(for: button, scopeKey: ControllerBindingScope.globalKey)
+
+        return ZStack {
+            Color.black.opacity(0.58)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        pickerButton = nil
+                    }
+                }
+
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    Text(button.badge)
+                        .font(.system(size: 15, weight: .heavy, design: .rounded))
+                        .foregroundStyle(theme.activeBadgeForeground)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(theme.activeBadgeBackground, in: Capsule())
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(button.displayName)
+                            .font(.system(size: 18, weight: .bold, design: .rounded))
+                            .foregroundStyle(theme.textPrimary)
+                        Text("Ámbito: \(activeScope.displayName)")
+                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .foregroundStyle(theme.textSecondary)
+                    }
+
+                    Spacer()
+
+                    Button {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            pickerButton = nil
+                        }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(theme.textSecondary)
+                            .frame(width: 28, height: 28)
+                            .background(theme.surfacePill, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: true) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            if !activeScope.isGlobal {
+                                pickerRow(
+                                    choice: .inheritGlobal,
+                                    title: "Usar ajuste global (\(globalAction.displayName))",
+                                    icon: "globe",
+                                    isCurrent: resolved.isInherited
+                                ) {
+                                    applyChoice(.inheritGlobal, to: button)
+                                }
+                                .id(ControllerPickerChoice.inheritGlobal)
+                            }
+
+                            pickerRow(
+                                choice: .action(.none),
+                                title: activeScope.isGlobal ? "Sin asignar (comportamiento normal)" : "Desactivar en \(activeScope.displayName)",
+                                icon: "minus.circle",
+                                isCurrent: !resolved.isInherited && resolved.action == .none
+                            ) {
+                                applyChoice(.action(.none), to: button)
+                            }
+                            .id(ControllerPickerChoice.action(.none))
+
+                            ForEach(SystemControlCategory.categories(forScopeKey: selectedScopeKey)) { category in
+                                Text(category.rawValue)
+                                    .font(.system(size: 10.5, weight: .heavy, design: .rounded))
+                                    .tracking(1.0)
+                                    .textCase(.uppercase)
+                                    .foregroundStyle(theme.textMuted)
+                                    .padding(.top, 8)
+                                    .padding(.leading, 4)
+
+                                ForEach(SystemControlAction.actions(in: category)) { action in
+                                    let choice = ControllerPickerChoice.action(action)
+                                    pickerRow(
+                                        choice: choice,
+                                        title: action.displayName,
+                                        icon: action.systemImage,
+                                        isCurrent: !resolved.isInherited && resolved.action == action
+                                    ) {
+                                        applyChoice(choice, to: button)
+                                    }
+                                    .id(choice)
+                                }
+                            }
+                        }
+                        .padding(.vertical, 2)
+                        .padding(.trailing, 4)
+                    }
+                    .frame(maxHeight: 400)
+                    .onChange(of: pickerSelection) { _, target in
+                        withAnimation(.easeOut(duration: 0.14)) {
+                            proxy.scrollTo(target, anchor: .center)
+                        }
+                    }
+                }
+
+                HStack(spacing: 16) {
+                    ConsoleKeycapHint(key: "↑↓", label: "Elegir", theme: theme)
+                    ConsoleKeycapHint(key: "A", label: "Guardar", theme: theme, emphasized: true)
+                    ConsoleKeycapHint(key: "B / Esc", label: "Cancelar", theme: theme)
+                }
+            }
+            .padding(22)
+            .frame(width: 500)
+            .background(
+                LinearGradient(
+                    colors: [theme.surfaceCardFocusedTop, theme.backgroundBase],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                in: RoundedRectangle(cornerRadius: 24, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: theme.focusRingColors,
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 2
+                    )
+            )
+            .shadow(color: theme.focusGlow, radius: 24, y: 8)
+        }
+    }
+
+    private func pickerRow(
+        choice: ControllerPickerChoice,
+        title: String,
+        icon: String,
+        isCurrent: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        let isHighlighted = pickerSelection == choice
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+
+        return Button(action: action) {
+            HStack(spacing: 11) {
+                Image(systemName: icon)
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundStyle(isHighlighted ? theme.activeBadgeForeground : theme.accentPrimary)
+                    .frame(width: 24)
+
+                Text(title)
+                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(isHighlighted ? theme.activeBadgeForeground : theme.textPrimary)
+
+                Spacer()
+
+                if isCurrent {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(isHighlighted ? theme.activeBadgeForeground : theme.accentPrimary)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(
+                isHighlighted ? AnyShapeStyle(theme.activeBadgeBackground) : AnyShapeStyle(theme.surfaceCardTop.opacity(0.65)),
+                in: shape
+            )
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            if hovering { pickerSelection = choice }
+        }
     }
 }

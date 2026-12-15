@@ -115,25 +115,57 @@ final class AccessibilityControlService {
         }
     }
 
-    /// Alterna pantalla completa en la app que esté actualmente en primer plano (atajo de mando View + Y).
+    /// Alterna pantalla completa en la app que esté actualmente en primer plano (atajo de mando o botón remapeado).
     func toggleFrontmostAppFullScreen() {
         refreshPermissionStatus()
         guard isAccessibilityGranted else { return }
 
-        if let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
-           let window = Self.primaryAXWindow(for: pid) {
-            let currentlyFull = Self.isWindowFullScreen(window)
-            let result = AXUIElementSetAttributeValue(
-                window,
-                "AXFullScreen" as CFString,
-                currentlyFull ? kCFBooleanFalse : kCFBooleanTrue
-            )
-            if result == .success {
-                return
+        Task { @MainActor in
+            if let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+               let window = Self.primaryAXWindow(for: pid) {
+                let currentlyFull = Self.isWindowFullScreen(window)
+                let result = AXUIElementSetAttributeValue(
+                    window,
+                    "AXFullScreen" as CFString,
+                    currentlyFull ? kCFBooleanFalse : kCFBooleanTrue
+                )
+                if result == .success {
+                    try? await Task.sleep(for: .milliseconds(320))
+                    if Self.isWindowFullScreen(window) != currentlyFull {
+                        return
+                    }
+                }
+                if Self.pressFullScreenButton(on: window) {
+                    return
+                }
             }
+
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_F), flags: [.maskControl, .maskCommand])
+        }
+    }
+
+    /// Cierra limpiamente la aplicación externa que esté al frente (nunca cierra Slumber ni procesos críticos de macOS).
+    /// Devuelve el nombre de la app cerrada si se envió la orden de cierre.
+    func quitFrontmostExternalApp() -> String? {
+        guard let front = NSWorkspace.shared.frontmostApplication,
+              let bundleID = front.bundleIdentifier else {
+            return nil
         }
 
-        Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_F), flags: [.maskControl, .maskCommand])
+        let protected: Set<String> = [
+            Bundle.main.bundleIdentifier ?? "com.alvarowadpersonalteam.slumber",
+            "com.apple.finder",
+            "com.apple.dock",
+            "com.apple.WindowManager",
+            "com.apple.loginwindow",
+            "com.apple.SystemUIServer",
+            "com.apple.controlcenter",
+        ]
+        guard !protected.contains(bundleID) else { return nil }
+
+        let appName = front.localizedName ?? "la aplicación"
+        front.terminate()
+        return appName
     }
 
     // MARK: - Parte 4: Control con mando para Infuse y Plex HTPC + puntero de rescate
@@ -143,10 +175,19 @@ final class AccessibilityControlService {
         AppLauncherService.plexHTPCBundleID,
     ]
 
-    func handleExternalMediaAppAction(_ action: GamepadAction) {
+    func handleExternalMediaAppAction(_ action: GamepadAction, isVacuumTubeManaged: Bool = false) {
         guard isAccessibilityGranted,
-              let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-              Self.gamepadControlledExternalBundleIDs.contains(frontBundle) else {
+              let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier else {
+            return
+        }
+
+        if frontBundle == AppLauncherService.vacuumTubeBundleID {
+            guard isVacuumTubeManaged else { return }
+            handleVacuumTubeAction(action)
+            return
+        }
+
+        guard Self.gamepadControlledExternalBundleIDs.contains(frontBundle) else {
             return
         }
 
@@ -171,9 +212,79 @@ final class AccessibilityControlService {
             Self.postKeyPress(keyCode: CGKeyCode(kVK_RightArrow))
         case .tertiary:
             Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_I))
-        case .menu, .options, .home, .share, .profile, .pl, .pr:
+        case .menu, .options, .home, .share, .profile, .pl, .pr, .rightStickClick:
             break
         }
+    }
+
+    /// Mapeo limpio para VacuumTube cuando `controller_support` está desactivado en su `config.json`:
+    /// evita que `Menú`, `View` o `L3` alteren el volumen interno de VacuumTube y deja esos botones 100 % para Slumber.
+    private func handleVacuumTubeAction(_ action: GamepadAction) {
+        switch action {
+        case .up:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_UpArrow))
+        case .down:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_DownArrow))
+        case .left:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_LeftArrow))
+        case .right:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_RightArrow))
+        case .confirm:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_Return))
+        case .back:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_Escape))
+        case .secondary:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_Space))
+        case .tertiary:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_S))
+        case .leftShoulder:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_LeftArrow))
+        case .rightShoulder:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_RightArrow))
+        case .rightStickClick:
+            // Atajo de pulsación larga en VacuumTube (`keybinds.js`): abre menú contextual del vídeo (Ver más tarde, cola, canal…).
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_Return), flags: .maskShift)
+        case .share:
+            // Atajo nativo de VacuumTube para alternar subtítulos (CC).
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_C))
+        case .menu, .options, .home, .profile, .l4, .r4, .pl, .pr:
+            break
+        }
+    }
+
+    /// Ejecuta acciones específicas de YouTube / VacuumTube asignadas en el perfil de YouTube TV.
+    func performYouTubeAction(_ action: SystemControlAction) {
+        guard isAccessibilityGranted,
+              let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+              frontBundle == AppLauncherService.vacuumTubeBundleID || frontBundle == AppLauncherService.braveBundleID else {
+            return
+        }
+
+        switch action {
+        case .youtubePlayPause:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_Space))
+        case .youtubeToggleCaptions:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_C))
+        case .youtubeOpenSearch:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_S))
+        case .youtubeSpeedDown:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_A))
+        case .youtubeSpeedUp:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_D))
+        case .vacuumTubeOpenSettings:
+            guard frontBundle == AppLauncherService.vacuumTubeBundleID else { return }
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_O), flags: .maskControl)
+        case .youtubeCopyVideoURL:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_C), flags: [.maskControl, .maskShift])
+        default:
+            break
+        }
+    }
+
+    func stopRescueCursor() {
+        stopRescueCursorLoop()
+        previousRightTriggerPressed = false
+        previousRightStickClicked = false
     }
 
     func updateRescueCursor(from snapshot: GamepadSnapshot, isControlledAppFrontmost: Bool) {

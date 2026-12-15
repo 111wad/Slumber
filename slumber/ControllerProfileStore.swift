@@ -75,13 +75,568 @@ enum RescueCursorSpeedPreset: String, CaseIterable, Codable, Identifiable, Senda
     }
 }
 
+nonisolated enum MappableControllerButton: String, CaseIterable, Codable, Identifiable, Hashable, Sendable {
+    // Hombros y gatillos
+    case lb
+    case lt
+    case l4
+    case rb
+    case rt
+    case r4
+    // Sticks (click) y palancas traseras
+    case l3
+    case r3
+    case pl
+    case pr
+    // Botones centrales
+    case view
+    case home
+    case menu
+    case square
+    // Botones frontales
+    case y
+    case x
+    case b
+    case a
+
+    var id: String { rawValue }
+
+    var badge: String {
+        switch self {
+        case .lb: "LB / L1"
+        case .lt: "LT / L2"
+        case .l4: "L4"
+        case .rb: "RB / R1"
+        case .rt: "RT / R2"
+        case .r4: "R4"
+        case .l3: "L3"
+        case .r3: "R3"
+        case .pl: "PL"
+        case .pr: "PR"
+        case .view: "View (-)"
+        case .home: "Home"
+        case .menu: "Menú (+)"
+        case .square: "Square"
+        case .y: "Y"
+        case .x: "X"
+        case .b: "B"
+        case .a: "A"
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .lb: "Botón superior LB / L1"
+        case .lt: "Gatillo izquierdo LT / L2"
+        case .l4: "Botón extra superior L4"
+        case .rb: "Botón superior RB / R1"
+        case .rt: "Gatillo derecho RT / R2"
+        case .r4: "Botón extra superior R4"
+        case .l3: "Click stick izquierdo (L3)"
+        case .r3: "Click stick derecho (R3)"
+        case .pl: "Palanca trasera izquierda (PL)"
+        case .pr: "Palanca trasera derecha (PR)"
+        case .view: "Botón View (-)"
+        case .home: "Botón Home"
+        case .menu: "Botón Menú (+)"
+        case .square: "Botón Square / Compartir"
+        case .y: "Botón Y / Triángulo"
+        case .x: "Botón X / Cuadrado"
+        case .b: "Botón B / Círculo"
+        case .a: "Botón A / Equis"
+        }
+    }
+
+    /// Clave del botón en `Gamepad3DCoordinator` para iluminarlo y hacerle mini zoom al seleccionarlo.
+    var model3DKey: String? {
+        switch self {
+        case .lb: "LB"
+        case .lt: "LT"
+        case .l4: "L4"
+        case .rb: "RB"
+        case .rt: "RT"
+        case .r4: "R4"
+        case .l3: "L3"
+        case .r3: "R3"
+        case .pl: "PL"
+        case .pr: "PR"
+        case .view: "View"
+        case .home: "Home"
+        case .menu: "Menu"
+        case .square: "Square"
+        case .y: "Y"
+        case .x: "X"
+        case .b: "B"
+        case .a: "A"
+        }
+    }
+
+    /// Aplica solo botones físicos sueltos (excluye combos) para la detección automática tipo Yuzu.
+    static let singlePhysicalButtons: [MappableControllerButton] = [
+        .l4, .r4, .pl, .pr, .l3, .r3,
+        .lb, .rb, .lt, .rt,
+        .a, .b, .x, .y,
+        .view, .menu, .home, .square,
+    ]
+}
+
+nonisolated enum MacroTriggerKey: String, CaseIterable, Codable, Identifiable, Hashable, Sendable {
+    case lb, rb, lt, rt, l4, r4, pl, pr, l3, r3
+    case a, b, x, y
+    case view, menu, home, square
+    case dpadUp, dpadDown, dpadLeft, dpadRight
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .lb: "LB"
+        case .rb: "RB"
+        case .lt: "LT"
+        case .rt: "RT"
+        case .l4: "L4"
+        case .r4: "R4"
+        case .pl: "PL"
+        case .pr: "PR"
+        case .l3: "L3"
+        case .r3: "R3"
+        case .a: "A"
+        case .b: "B"
+        case .x: "X"
+        case .y: "Y"
+        case .view: "View"
+        case .menu: "Menú"
+        case .home: "Home"
+        case .square: "Square"
+        case .dpadUp: "↑"
+        case .dpadDown: "↓"
+        case .dpadLeft: "←"
+        case .dpadRight: "→"
+        }
+    }
+
+    var mappableButton: MappableControllerButton? {
+        MappableControllerButton(rawValue: rawValue)
+    }
+
+    var isDPad: Bool {
+        switch self {
+        case .dpadUp, .dpadDown, .dpadLeft, .dpadRight: true
+        default: false
+        }
+    }
+}
+
+struct ControllerMacro: Identifiable, Codable, Equatable, Hashable, Sendable {
+    var id: UUID = UUID()
+    var keys: [MacroTriggerKey]
+    var scopeKey: String = ControllerBindingScope.globalKey
+    var action: SystemControlAction
+    var requiresHold: Bool = false
+
+    var comboLabel: String {
+        keys.map(\.label).joined(separator: " + ")
+    }
+}
+
+nonisolated enum SystemControlCategory: String, CaseIterable, Identifiable, Sendable {
+    case youtube = "YouTube / VacuumTube"
+    case audio = "Audio"
+    case display = "Pantalla"
+    case app = "App y menú rápido"
+    case media = "Multimedia"
+    case system = "Sistema"
+
+    var id: String { rawValue }
+}
+
+extension SystemControlCategory {
+    /// Muestra la categoría de YouTube / VacuumTube arriba solo al editar el perfil de YouTube TV.
+    static func categories(forScopeKey scopeKey: String) -> [SystemControlCategory] {
+        let general: [SystemControlCategory] = [.audio, .display, .app, .media, .system]
+        return scopeKey == ControllerBindingScope.youtubeKey ? [.youtube] + general : general
+    }
+}
+
+nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiable, Hashable, Sendable {
+    case none
+    case youtubePlayPause
+    case youtubeToggleCaptions
+    case youtubeOpenSearch
+    case youtubeSpeedDown
+    case youtubeSpeedUp
+    case vacuumTubeOpenSettings
+    case youtubeCopyVideoURL
+    case volumeUp
+    case volumeDown
+    case volumeMute
+    case cycleAudioOutput
+    case brightnessUp
+    case brightnessDown
+    case toggleFullScreen
+    case toggleDisplayMode
+    case openQuickMenu
+    case openSettings
+    case openAppOptions
+    case reloadPage
+    case focusSlumber
+    case returnToHub
+    case quitCurrentApp
+    case mediaPlayPause
+    case mediaNext
+    case mediaPrevious
+    case switchPalette
+    case hideCursor
+    case sleepMac
+
+    var id: String { rawValue }
+
+    var category: SystemControlCategory? {
+        switch self {
+        case .none: nil
+        case .youtubePlayPause, .youtubeToggleCaptions, .youtubeOpenSearch, .youtubeSpeedDown, .youtubeSpeedUp, .vacuumTubeOpenSettings, .youtubeCopyVideoURL: .youtube
+        case .volumeUp, .volumeDown, .volumeMute, .cycleAudioOutput: .audio
+        case .brightnessUp, .brightnessDown, .toggleFullScreen, .toggleDisplayMode: .display
+        case .openQuickMenu, .openSettings, .openAppOptions, .reloadPage, .focusSlumber, .returnToHub, .quitCurrentApp: .app
+        case .mediaPlayPause, .mediaNext, .mediaPrevious: .media
+        case .switchPalette, .hideCursor, .sleepMac: .system
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .none: "Sin asignar"
+        case .youtubePlayPause: "Play / Pausa (YouTube)"
+        case .youtubeToggleCaptions: "Activar / desactivar subtítulos (CC)"
+        case .youtubeOpenSearch: "Abrir búsqueda"
+        case .youtubeSpeedDown: "Bajar velocidad (−0,25×)"
+        case .youtubeSpeedUp: "Subir velocidad (+0,25×)"
+        case .vacuumTubeOpenSettings: "Abrir ajustes propios de VacuumTube"
+        case .youtubeCopyVideoURL: "Copiar URL del vídeo"
+        case .volumeUp: "Subir volumen"
+        case .volumeDown: "Bajar volumen"
+        case .volumeMute: "Mutear sonido"
+        case .cycleAudioOutput: "Elegir salida de audio (lista)"
+        case .brightnessUp: "Subir brillo"
+        case .brightnessDown: "Bajar brillo"
+        case .toggleFullScreen: "Pantalla completa de la app"
+        case .toggleDisplayMode: "Alternar modo MacBook / TV"
+        case .openQuickMenu: "Abrir menú rápido (salir / recargar / audio)"
+        case .openSettings: "Abrir Ajustes (en el Hub)"
+        case .openAppOptions: "Opciones de la app enfocada (en el Hub)"
+        case .reloadPage: "Recargar página"
+        case .focusSlumber: "Enfocar Slumber (traer al frente)"
+        case .returnToHub: "Volver al Hub (sin cerrar app)"
+        case .quitCurrentApp: "Cerrar aplicación rápidamente"
+        case .mediaPlayPause: "Play / Pausa"
+        case .mediaNext: "Siguiente pista / vídeo"
+        case .mediaPrevious: "Pista / vídeo anterior"
+        case .switchPalette: "Cambiar paleta de color"
+        case .hideCursor: "Ocultar ratón"
+        case .sleepMac: "Poner Mac en reposo"
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .none: "—"
+        case .youtubePlayPause: "Play / Pausa"
+        case .youtubeToggleCaptions: "Subtítulos"
+        case .youtubeOpenSearch: "Buscar"
+        case .youtubeSpeedDown: "Velocidad −"
+        case .youtubeSpeedUp: "Velocidad +"
+        case .vacuumTubeOpenSettings: "Ajustes VT"
+        case .youtubeCopyVideoURL: "Copiar URL"
+        case .volumeUp: "Volumen +"
+        case .volumeDown: "Volumen −"
+        case .volumeMute: "Mutear"
+        case .cycleAudioOutput: "Audio (lista)"
+        case .brightnessUp: "Brillo +"
+        case .brightnessDown: "Brillo −"
+        case .toggleFullScreen: "Pant. completa"
+        case .toggleDisplayMode: "MacBook / TV"
+        case .openQuickMenu: "Menú rápido"
+        case .openSettings: "Ajustes"
+        case .openAppOptions: "Opciones app"
+        case .reloadPage: "Recargar"
+        case .focusSlumber: "Enfocar Slumber"
+        case .returnToHub: "Volver al Hub"
+        case .quitCurrentApp: "Cerrar app"
+        case .mediaPlayPause: "Play / Pausa"
+        case .mediaNext: "Siguiente"
+        case .mediaPrevious: "Anterior"
+        case .switchPalette: "Paleta"
+        case .hideCursor: "Ocultar ratón"
+        case .sleepMac: "Reposo Mac"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .none: "minus.circle"
+        case .youtubePlayPause: "playpause.circle.fill"
+        case .youtubeToggleCaptions: "captions.bubble.fill"
+        case .youtubeOpenSearch: "magnifyingglass"
+        case .youtubeSpeedDown: "tortoise.fill"
+        case .youtubeSpeedUp: "hare.fill"
+        case .vacuumTubeOpenSettings: "slider.horizontal.3"
+        case .youtubeCopyVideoURL: "link"
+        case .volumeUp: "speaker.wave.3.fill"
+        case .volumeDown: "speaker.wave.1.fill"
+        case .volumeMute: "speaker.slash.fill"
+        case .cycleAudioOutput: "hifispeaker.2.fill"
+        case .brightnessUp: "sun.max.fill"
+        case .brightnessDown: "sun.min.fill"
+        case .toggleFullScreen: "arrow.up.left.and.arrow.down.right"
+        case .toggleDisplayMode: "display"
+        case .openQuickMenu: "line.3.horizontal.circle.fill"
+        case .openSettings: "gearshape.fill"
+        case .openAppOptions: "ellipsis.circle.fill"
+        case .reloadPage: "arrow.clockwise"
+        case .focusSlumber: "macwindow.on.rectangle"
+        case .returnToHub: "moon.stars.fill"
+        case .quitCurrentApp: "xmark.circle.fill"
+        case .mediaPlayPause: "playpause.fill"
+        case .mediaNext: "forward.fill"
+        case .mediaPrevious: "backward.fill"
+        case .switchPalette: "paintpalette.fill"
+        case .hideCursor: "cursorarrow.slash"
+        case .sleepMac: "powersleep"
+        }
+    }
+
+    /// Permite mantener pulsado el botón para subir/bajar de forma continua.
+    var supportsHoldRepeat: Bool {
+        switch self {
+        case .volumeUp, .volumeDown, .brightnessUp, .brightnessDown: true
+        default: false
+        }
+    }
+
+    /// Acciones de volumen/brillo que siguen activas mientras el Menú rápido está abierto.
+    var isQuickLevelControl: Bool {
+        switch self {
+        case .volumeUp, .volumeDown, .volumeMute, .brightnessUp, .brightnessDown: true
+        default: false
+        }
+    }
+
+    /// Acciones que solo tienen sentido dentro de los menús de Slumber (no deben robar X/Y/View dentro de YouTube o Infuse).
+    var isSlumberMenuOnly: Bool {
+        switch self {
+        case .openSettings, .openAppOptions, .switchPalette, .toggleDisplayMode: true
+        default: false
+        }
+    }
+
+    /// Acciones que solo deben ejecutarse dentro de YouTube TV / VacuumTube / Brave TV.
+    var isYouTubeOnly: Bool {
+        category == .youtube
+    }
+
+    static func actions(in category: SystemControlCategory) -> [SystemControlAction] {
+        allCases.filter { $0.category == category }
+    }
+}
+
+struct ControllerBindingScope: Identifiable, Equatable, Hashable, Sendable {
+    static let globalKey = "global"
+    static let youtubeKey = "app.youtube"
+    static let infuseKey = "com.firecore.infuse"
+    static let plexHTPCKey = "tv.plex.htpc"
+
+    let key: String
+    let displayName: String
+    let systemImage: String
+
+    var id: String { key }
+    var isGlobal: Bool { key == Self.globalKey }
+
+    static func allScopes(customApps: [CustomHubApp]) -> [ControllerBindingScope] {
+        var list: [ControllerBindingScope] = [
+            ControllerBindingScope(key: globalKey, displayName: "Global (por defecto)", systemImage: "globe"),
+            ControllerBindingScope(key: youtubeKey, displayName: "YouTube TV", systemImage: "play.rectangle.fill"),
+            ControllerBindingScope(key: infuseKey, displayName: "Infuse", systemImage: "film.fill"),
+            ControllerBindingScope(key: plexHTPCKey, displayName: "Plex HTPC", systemImage: "tv.fill"),
+        ]
+        for app in customApps {
+            let key = app.bundleIdentifier ?? "custom.\(app.id)"
+            list.append(ControllerBindingScope(key: key, displayName: app.name, systemImage: "app.fill"))
+        }
+        return list
+    }
+
+    /// Determina la clave de ámbito activa a partir de la ruta de Slumber y la app en primer plano de macOS.
+    static func activeScopeKey(isInYouTubeTV: Bool, frontmostBundleID: String?) -> String {
+        if isInYouTubeTV {
+            return youtubeKey
+        }
+        guard let bundleID = frontmostBundleID,
+              bundleID != Bundle.main.bundleIdentifier else {
+            return globalKey
+        }
+        if bundleID == "com.brave.Browser" || bundleID.lowercased().contains("vacuumtube") {
+            return youtubeKey
+        }
+        if bundleID == infuseKey {
+            return infuseKey
+        }
+        if bundleID == plexHTPCKey {
+            return plexHTPCKey
+        }
+        return bundleID
+    }
+}
+
 struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
+    static let currentBindingsVersion = 4
+
     let id: String
     var modelName: String
     var deadzone: StickDeadzonePreset
     var rescueCursorSpeed: RescueCursorSpeedPreset
     var repeatIntervalMs: Int
     var notes: String
+    var bindingsVersion: Int
+    /// Asignaciones globales (por defecto para todas las apps).
+    var buttonBindings: [String: SystemControlAction]
+    /// Sobrescrituras por aplicación (`scopeKey` -> `button.rawValue` -> `action`).
+    var perAppBindings: [String: [String: SystemControlAction]]
+    /// Macros / combos personalizados creados por el usuario (2–3 botones simultáneos).
+    var customMacros: [ControllerMacro]
+
+    init(
+        id: String,
+        modelName: String,
+        deadzone: StickDeadzonePreset,
+        rescueCursorSpeed: RescueCursorSpeedPreset,
+        repeatIntervalMs: Int,
+        notes: String,
+        bindingsVersion: Int = ControllerProfile.currentBindingsVersion,
+        buttonBindings: [String: SystemControlAction]? = nil,
+        perAppBindings: [String: [String: SystemControlAction]] = [:],
+        customMacros: [ControllerMacro] = []
+    ) {
+        self.id = id
+        self.modelName = modelName
+        self.deadzone = deadzone
+        self.rescueCursorSpeed = rescueCursorSpeed
+        self.repeatIntervalMs = repeatIntervalMs
+        self.notes = notes
+        self.bindingsVersion = bindingsVersion
+        self.buttonBindings = buttonBindings ?? Self.defaultBindings(for: modelName)
+        self.perAppBindings = perAppBindings
+        self.customMacros = customMacros
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        let decodedModel = try container.decode(String.self, forKey: .modelName)
+        self.modelName = decodedModel
+        self.deadzone = try container.decode(StickDeadzonePreset.self, forKey: .deadzone)
+        self.rescueCursorSpeed = try container.decode(RescueCursorSpeedPreset.self, forKey: .rescueCursorSpeed)
+        self.repeatIntervalMs = try container.decode(Int.self, forKey: .repeatIntervalMs)
+        self.notes = try container.decode(String.self, forKey: .notes)
+        let decodedVersion = try container.decodeIfPresent(Int.self, forKey: .bindingsVersion) ?? 1
+        var loaded = try container.decodeIfPresent([String: SystemControlAction].self, forKey: .buttonBindings)
+            ?? Self.defaultBindings(for: decodedModel)
+
+        // Migración hasta v3: hace visibles los atajos predefinidos (incluido Home -> Enfocar Slumber)
+        // sin sobrescribir personalizaciones previas, y elimina los antiguos combos rígidos View + cruceta.
+        if decodedVersion < Self.currentBindingsVersion {
+            let defaults = Self.defaultBindings(for: decodedModel)
+            for (key, value) in defaults where loaded[key] == nil {
+                loaded[key] = value
+            }
+            for legacyKey in ["comboViewUp", "comboViewDown", "comboViewLeft", "comboViewRight"] {
+                loaded.removeValue(forKey: legacyKey)
+            }
+        }
+
+        self.bindingsVersion = Self.currentBindingsVersion
+        self.buttonBindings = loaded
+        var loadedPerApp = try container.decodeIfPresent([String: [String: SystemControlAction]].self, forKey: .perAppBindings)
+            ?? [:]
+        // Migración v4: hace visibles en el perfil YouTube TV los controles por defecto (X/Y/Square)
+        // sin sobrescribir personalizaciones previas del usuario.
+        if decodedVersion < 4 {
+            for (scopeKey, defaults) in Self.defaultPerAppBindings() {
+                var existing = loadedPerApp[scopeKey] ?? [:]
+                for (buttonKey, action) in defaults where existing[buttonKey] == nil {
+                    existing[buttonKey] = action
+                }
+                loadedPerApp[scopeKey] = existing
+            }
+        }
+        self.perAppBindings = loadedPerApp
+        self.customMacros = try container.decodeIfPresent([ControllerMacro].self, forKey: .customMacros)
+            ?? []
+    }
+
+    func action(for button: MappableControllerButton, scopeKey: String = ControllerBindingScope.globalKey) -> SystemControlAction {
+        resolvedAction(for: button, scopeKey: scopeKey).action
+    }
+
+    func resolvedAction(for button: MappableControllerButton, scopeKey: String) -> (action: SystemControlAction, isInherited: Bool) {
+        if scopeKey != ControllerBindingScope.globalKey,
+           let overrides = perAppBindings[scopeKey],
+           let explicit = overrides[button.rawValue] {
+            return (explicit, false)
+        }
+        let globalAction = buttonBindings[button.rawValue] ?? .none
+        return (globalAction, scopeKey != ControllerBindingScope.globalKey)
+    }
+
+    func effectiveBindings(forScopeKey scopeKey: String) -> [String: SystemControlAction] {
+        var result = buttonBindings
+        if scopeKey != ControllerBindingScope.globalKey, let overrides = perAppBindings[scopeKey] {
+            for (buttonKey, action) in overrides {
+                if action == .none {
+                    result.removeValue(forKey: buttonKey)
+                } else {
+                    result[buttonKey] = action
+                }
+            }
+        }
+        return result
+    }
+
+    func activeMacros(forScopeKey scopeKey: String) -> [ControllerMacro] {
+        let appSpecific = customMacros.filter { $0.scopeKey == scopeKey && scopeKey != ControllerBindingScope.globalKey }
+        let global = customMacros.filter { $0.scopeKey == ControllerBindingScope.globalKey }
+        return appSpecific + global
+    }
+
+    static func defaultBindings(for modelName: String) -> [String: SystemControlAction] {
+        let normalized = Self.normalizeID(modelName)
+        var map: [String: SystemControlAction] = [
+            // Atajos predefinidos de Slumber visibles y editables en el editor
+            MappableControllerButton.home.rawValue: .focusSlumber,
+            MappableControllerButton.y.rawValue: .openSettings,
+            MappableControllerButton.x.rawValue: .switchPalette,
+            MappableControllerButton.view.rawValue: .openAppOptions,
+            MappableControllerButton.menu.rawValue: .openQuickMenu,
+            MappableControllerButton.l3.rawValue: .quitCurrentApp,
+        ]
+        if normalized.contains("8bitdo") || normalized.contains("ultimate") || normalized.contains("pro-2") || normalized.contains("pro-3") {
+            map[MappableControllerButton.l4.rawValue] = .volumeDown
+            map[MappableControllerButton.r4.rawValue] = .volumeUp
+            map[MappableControllerButton.pl.rawValue] = .brightnessDown
+            map[MappableControllerButton.pr.rawValue] = .brightnessUp
+        }
+        return map
+    }
+
+    static func defaultPerAppBindings() -> [String: [String: SystemControlAction]] {
+        [
+            ControllerBindingScope.youtubeKey: [
+                MappableControllerButton.x.rawValue: .youtubePlayPause,
+                MappableControllerButton.y.rawValue: .youtubeOpenSearch,
+                MappableControllerButton.square.rawValue: .youtubeToggleCaptions,
+            ],
+        ]
+    }
 
     static func defaultTemplate(for modelName: String) -> ControllerProfile {
         let normalized = Self.normalizeID(modelName)
@@ -93,8 +648,10 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
             rescueCursorSpeed: .normal,
             repeatIntervalMs: 145,
             notes: is8BitDo
-                ? "Plantilla 8BitDo Ultimate 2 · View sin delay · Star = LEDs · Profile = perfiles HW"
-                : "Perfil automático creado para \(modelName)"
+                ? "Plantilla 8BitDo Ultimate 2 · L4/R4 Volumen · PL/PR Brillo · View sin delay"
+                : "Perfil automático creado para \(modelName)",
+            buttonBindings: Self.defaultBindings(for: modelName),
+            perAppBindings: Self.defaultPerAppBindings()
         )
     }
 
@@ -104,7 +661,8 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
         deadzone: .balanced,
         rescueCursorSpeed: .normal,
         repeatIntervalMs: 145,
-        notes: "Perfil base aplicado cuando no hay un mando específico conectado"
+        notes: "Perfil base aplicado cuando no hay un mando específico conectado",
+        perAppBindings: ControllerProfile.defaultPerAppBindings()
     )
 
     static func normalizeID(_ name: String) -> String {
@@ -221,6 +779,72 @@ final class ControllerProfileStore {
     func cycleActiveRescueCursorSpeed() {
         updateActiveProfile { profile in
             profile.rescueCursorSpeed = profile.rescueCursorSpeed.next
+        }
+    }
+
+    func setBinding(
+        _ action: SystemControlAction,
+        for button: MappableControllerButton,
+        scopeKey: String
+    ) {
+        updateActiveProfile { profile in
+            if scopeKey == ControllerBindingScope.globalKey {
+                if action == .none {
+                    profile.buttonBindings.removeValue(forKey: button.rawValue)
+                } else {
+                    profile.buttonBindings[button.rawValue] = action
+                }
+            } else {
+                var overrides = profile.perAppBindings[scopeKey] ?? [:]
+                overrides[button.rawValue] = action
+                profile.perAppBindings[scopeKey] = overrides
+            }
+        }
+    }
+
+    func clearOverride(for button: MappableControllerButton, scopeKey: String) {
+        guard scopeKey != ControllerBindingScope.globalKey else { return }
+        updateActiveProfile { profile in
+            guard var overrides = profile.perAppBindings[scopeKey] else { return }
+            overrides.removeValue(forKey: button.rawValue)
+            if overrides.isEmpty {
+                profile.perAppBindings.removeValue(forKey: scopeKey)
+            } else {
+                profile.perAppBindings[scopeKey] = overrides
+            }
+        }
+    }
+
+    func addOrUpdateMacro(_ macro: ControllerMacro) {
+        guard !macro.keys.isEmpty, macro.action != .none else { return }
+        updateActiveProfile { profile in
+            if let idx = profile.customMacros.firstIndex(where: { $0.id == macro.id }) {
+                profile.customMacros[idx] = macro
+            } else {
+                profile.customMacros.append(macro)
+            }
+        }
+    }
+
+    func removeMacro(id: UUID) {
+        updateActiveProfile { profile in
+            profile.customMacros.removeAll { $0.id == id }
+        }
+    }
+
+    func resetBindings(forScopeKey scopeKey: String) {
+        updateActiveProfile { profile in
+            if scopeKey == ControllerBindingScope.globalKey {
+                profile.buttonBindings = ControllerProfile.defaultBindings(for: profile.modelName)
+                profile.customMacros.removeAll { $0.scopeKey == ControllerBindingScope.globalKey }
+            } else {
+                if let defaults = ControllerProfile.defaultPerAppBindings()[scopeKey] {
+                    profile.perAppBindings[scopeKey] = defaults
+                } else {
+                    profile.perAppBindings.removeValue(forKey: scopeKey)
+                }
+                profile.customMacros.removeAll { $0.scopeKey == scopeKey }
+            }
         }
     }
 

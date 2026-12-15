@@ -2,17 +2,27 @@ import Foundation
 import IOKit
 import IOKit.hid
 
-/// Lector pasivo (solo lectura, `kIOHIDOptionsTypeNone`) de batería para mandos que macOS
-/// no expone en `GCController.battery`, como el 8BitDo Ultimate 2 Wireless en Bluetooth LE
-/// (`VID 0x2DC8`, `PID 0x6012`), siguiendo el formato verificado de SDL3 (`SDL_hidapi_8bitdo.c`).
+nonisolated struct HIDExtraButtonsState: Equatable, Sendable {
+    var l4 = false
+    var r4 = false
+    var pl = false
+    var pr = false
+    var share = false
+    var home = false
+}
+
+/// Lector pasivo (solo lectura, `kIOHIDOptionsTypeNone`) de batería y botones extra para mandos
+/// que macOS no expone por completo en `GCController`, como el 8BitDo Ultimate 2 Wireless en
+/// Bluetooth LE (`VID 0x2DC8`, `PID 0x6012`), siguiendo el formato verificado de SDL3 (`SDL_hidapi_8bitdo.c`).
 ///
 /// Se ejecuta en un hilo propio de baja prioridad con su `CFRunLoop` para no despertar el hilo
-/// principal con los reportes de 125 Hz: solo notifica cuando cambia el % o el estado de carga.
+/// principal con los reportes de 125 Hz: solo notifica cuando cambia el %, la carga o algún botón extra.
 nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
     private static let vendorID8BitDo = 0x2DC8
     private static let reportBufferSize = 64
 
-    private let onUpdate: @Sendable (String, ControllerBatteryStatus?) -> Void
+    private let onBatteryUpdate: @Sendable (String, ControllerBatteryStatus?) -> Void
+    private let onExtraButtonsUpdate: @Sendable (String, HIDExtraButtonsState) -> Void
     private let stateLock = NSLock()
 
     private var workerThread: Thread?
@@ -22,12 +32,15 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
 
     private final class TrackedDevice {
         let productName: String
+        let productID: Int
         let buffer: UnsafeMutablePointer<UInt8>
-        var lastRawByte: UInt8?
+        var lastRawBattery: UInt8?
         var lastStatus: ControllerBatteryStatus?
+        var lastExtras = HIDExtraButtonsState()
 
-        init(productName: String) {
+        init(productName: String, productID: Int) {
             self.productName = productName
+            self.productID = productID
             self.buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: HIDBatteryMonitor.reportBufferSize)
             self.buffer.initialize(repeating: 0, count: HIDBatteryMonitor.reportBufferSize)
         }
@@ -37,8 +50,12 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
         }
     }
 
-    init(onUpdate: @escaping @Sendable (String, ControllerBatteryStatus?) -> Void) {
-        self.onUpdate = onUpdate
+    init(
+        onBatteryUpdate: @escaping @Sendable (String, ControllerBatteryStatus?) -> Void,
+        onExtraButtonsUpdate: @escaping @Sendable (String, HIDExtraButtonsState) -> Void = { _, _ in }
+    ) {
+        self.onBatteryUpdate = onBatteryUpdate
+        self.onExtraButtonsUpdate = onExtraButtonsUpdate
     }
 
     func start() {
@@ -136,7 +153,7 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
                 isCharging: false,
                 isFull: percent >= 100
             )
-            onUpdate(productName, status)
+            onBatteryUpdate(productName, status)
         }
 
         // 2. Mandos 8BitDo (VID 0x2DC8): suscripción pasiva al reporte extendido (>= 34 bytes)
@@ -145,10 +162,11 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
         let maxInput = intProperty(device, key: kIOHIDMaxInputReportSizeKey) ?? 0
         guard maxInput >= 34 else { return }
 
+        let productID = intProperty(device, key: kIOHIDProductIDKey) ?? 0
         let key = Unmanaged.passUnretained(device).toOpaque()
         guard trackedDevices[key] == nil else { return }
 
-        let tracked = TrackedDevice(productName: productName)
+        let tracked = TrackedDevice(productName: productName, productID: productID)
         trackedDevices[key] = tracked
 
         let context = Unmanaged.passUnretained(self).toOpaque()
@@ -168,9 +186,12 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
     private func handleDeviceRemoved(_ device: IOHIDDevice) {
         let key = Unmanaged.passUnretained(device).toOpaque()
         if let tracked = trackedDevices.removeValue(forKey: key) {
-            onUpdate(tracked.productName, nil)
+            onBatteryUpdate(tracked.productName, nil)
+            onExtraButtonsUpdate(tracked.productName, HIDExtraButtonsState())
         } else if let productName = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String {
-            onUpdate(productName.trimmingCharacters(in: .whitespacesAndNewlines), nil)
+            let trimmed = productName.trimmingCharacters(in: .whitespacesAndNewlines)
+            onBatteryUpdate(trimmed, nil)
+            onExtraButtonsUpdate(trimmed, HIDExtraButtonsState())
         }
     }
 
@@ -182,27 +203,56 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
 
         guard let tracked = trackedDevices[deviceKey] else { return }
 
-        let rawBattery = report[14]
-        if tracked.lastRawByte == rawBattery {
-            return
+        // 1. Botones extra (SDL_hidapi_8bitdo.c líneas 590–615)
+        // Ultimate 2 Wireless / BT / Pro 2 / Pro 3: PL = b8&0x20, PR = b8&0x04, L4 = b10&0x01, R4 = b10&0x02
+        let b8 = report[8]
+        let b9 = report[9]
+        let b10 = report[10]
+        let isUltimate2C = tracked.productID == 0x301B || tracked.productID == 0x301C || tracked.productID == 0x310A
+        let extras: HIDExtraButtonsState
+        if isUltimate2C {
+            extras = HIDExtraButtonsState(
+                l4: (b8 & 0x04) != 0,
+                r4: (b8 & 0x20) != 0,
+                pl: false,
+                pr: false,
+                share: (b9 & 0x80) != 0,
+                home: (b9 & 0x10) != 0
+            )
+        } else {
+            extras = HIDExtraButtonsState(
+                l4: (b10 & 0x01) != 0,
+                r4: (b10 & 0x02) != 0,
+                pl: (b8 & 0x20) != 0,
+                pr: (b8 & 0x04) != 0,
+                share: (b9 & 0x80) != 0,
+                home: (b9 & 0x10) != 0
+            )
         }
-        tracked.lastRawByte = rawBattery
 
-        let level = Int(rawBattery & 0x7F)
-        guard level <= 100 else { return }
+        if tracked.lastExtras != extras {
+            tracked.lastExtras = extras
+            onExtraButtonsUpdate(tracked.productName, extras)
+        }
 
-        let isFull = level == 100
-        let isCharging = !isFull && ((rawBattery >> 7) == 1)
-
-        let status = ControllerBatteryStatus(
-            level: Float(level) / 100.0,
-            isCharging: isCharging,
-            isFull: isFull
-        )
-
-        if tracked.lastStatus != status {
-            tracked.lastStatus = status
-            onUpdate(tracked.productName, status)
+        // 2. Batería (byte 14: bit 7 = cargando, bits 0..6 = porcentaje 0..100)
+        let rawBattery = report[14]
+        if tracked.lastRawBattery != rawBattery {
+            tracked.lastRawBattery = rawBattery
+            let level = Int(rawBattery & 0x7F)
+            if level <= 100 {
+                let isFull = level == 100
+                let isCharging = !isFull && ((rawBattery >> 7) == 1)
+                let status = ControllerBatteryStatus(
+                    level: Float(level) / 100.0,
+                    isCharging: isCharging,
+                    isFull: isFull
+                )
+                if tracked.lastStatus != status {
+                    tracked.lastStatus = status
+                    onBatteryUpdate(tracked.productName, status)
+                }
+            }
         }
     }
 

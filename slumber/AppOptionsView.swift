@@ -95,7 +95,7 @@ struct AppOptionsView: View {
                 AppOptionActionItem(
                     id: 2,
                     title: packageManager.installedVacuumTubeVersion != nil ? "Actualizar VacuumTube" : "Instalar VacuumTube (Recomendado)",
-                    subtitle: "Cliente open-source de YouTube TV con AdBlock, SponsorBlock, DeArrow y mando nativo",
+                    subtitle: "Cliente open-source de YouTube TV con AdBlock, SponsorBlock, DeArrow y mando gestionado por Slumber",
                     systemImage: "arrow.down.app.fill",
                     trailingLabel: vacuumStatus,
                     perform: { Task { await packageManager.preparePackage(.vacuumTube) } }
@@ -340,6 +340,7 @@ struct AppOptionsView: View {
             focusedIndex = 0
             accessibilityControl.refreshPermissionStatus()
             packageManager.refreshLocalStatus()
+            launcher.refreshVacuumTubeStatus(accessibilityGranted: accessibilityControl.isAccessibilityGranted)
             if item.action == .launchExternal(.plex) {
                 Task { await packageManager.loadPlexLibraries() }
             }

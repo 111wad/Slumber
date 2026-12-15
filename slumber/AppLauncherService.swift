@@ -49,12 +49,24 @@ final class AppLauncherService {
     static let plexDesktopBundleID = "tv.plex.desktop"
     static let plexServerBundleID = "com.plexapp.plexmediaserver"
     static let braveBundleID = "com.brave.Browser"
+    static let vacuumTubeBundleID = "rocks.shy.VacuumTube"
     static let vacuumTubeAppPath = "/Applications/VacuumTube.app"
+
+    static var vacuumTubeConfigURL: URL {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support", isDirectory: true)
+        return appSupport.appendingPathComponent("VacuumTube/config.json")
+    }
 
     var activeExternalApp: ExternalAppTarget?
     var activeExternalBundleID: String?
     var isStrictPassthroughActive: Bool = false
     var isControlledMediaAppFrontmost: Bool = false
+    var isRescueCursorAppFrontmost: Bool = false
+    var isVacuumTubeRunning: Bool = false
+    var isVacuumTubeManagedActive: Bool = false
+    var isVacuumTubeRestartNeeded: Bool = false
+    var vacuumTubeNativeControllerEnabledOnDisk: Bool?
     var installedTargets: Set<ExternalAppTarget> = []
     var isPlexHTPCInstalled: Bool = false
     var isPlexServerInstalled: Bool = false
@@ -75,7 +87,14 @@ final class AppLauncherService {
     /// Notificación tras lanzar una app externa que debe abrirse en pantalla completa automática.
     @ObservationIgnored var onRequestAutoFullScreen: ((String) -> Void)?
 
+    /// Notificación cuando Slumber recupera foco real para reactivar la vista y el mando sin hacer clic.
+    @ObservationIgnored var onFocusRestored: (() -> Void)?
+
     @ObservationIgnored private var workspaceObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private var lastLaunchedExternalBundleID: String?
+    @ObservationIgnored private var focusRestoreTask: Task<Void, Never>?
+    @ObservationIgnored private var vacuumTubeBootNativeControllerEnabled: Bool?
+    @ObservationIgnored private var isAccessibilityGrantedForVT: Bool = false
 
     init() {
         refreshInstalledApps()
@@ -132,6 +151,8 @@ final class AppLauncherService {
             return .failed(message: "No se pudo abrir \(customApp.name).")
         }
 
+        focusRestoreTask?.cancel()
+        lastLaunchedExternalBundleID = customApp.bundleIdentifier
         activeExternalBundleID = customApp.bundleIdentifier
         if forceFullScreen, let bundleID = customApp.bundleIdentifier {
             onRequestAutoFullScreen?(bundleID)
@@ -164,26 +185,153 @@ final class AppLauncherService {
             return .failed(message: "No se pudo abrir Brave en modo YouTube TV.")
         }
 
+        focusRestoreTask?.cancel()
+        lastLaunchedExternalBundleID = Self.braveBundleID
         if forceFullScreen {
             onRequestAutoFullScreen?(Self.braveBundleID)
         }
         return .launched(message: "Abriendo YouTube TV en Brave (AdBlock Shields) · View (-) + Menú (+) para volver")
     }
 
-    /// Motor YouTube 3: VacuumTube (Electron + AdBlock + SponsorBlock + DeArrow + mando nativo).
-    func launchVacuumTube(forceFullScreen: Bool = true) -> LaunchOutcome {
+    /// Motor YouTube 3: VacuumTube (Electron + AdBlock + SponsorBlock + DeArrow).
+    /// Integra automáticamente el mando gestionado por Slumber cuando hay permiso de Accesibilidad:
+    /// desactiva `controller_support` en `config.json` (sin tocar `app.asar`) y, si VacuumTube ya
+    /// estaba ejecutándose con su mando interno activo, lo reinicia limpiamente una sola vez.
+    func launchVacuumTube(
+        forceFullScreen: Bool = true,
+        accessibilityGranted: Bool = false
+    ) async -> LaunchOutcome {
         guard FileManager.default.fileExists(atPath: Self.vacuumTubeAppPath) else {
             return .notInstalled(message: "VacuumTube no está instalado. Instálalo desde el Gestor de Paquetes.")
+        }
+
+        isAccessibilityGrantedForVT = accessibilityGranted
+        let runningApps = NSRunningApplication.runningApplications(withBundleIdentifier: Self.vacuumTubeBundleID)
+        let alreadyRunning = !runningApps.isEmpty
+        var restarted = false
+
+        if accessibilityGranted {
+            if !alreadyRunning {
+                _ = syncVacuumTubeConfigForSlumber()
+                vacuumTubeBootNativeControllerEnabled = false
+            } else {
+                refreshVacuumTubeStatus(accessibilityGranted: accessibilityGranted)
+                if isVacuumTubeRestartNeeded {
+                    // Reinicio transparente único para aplicar `controller_support: false` sin intervención del usuario.
+                    if lastLaunchedExternalBundleID == Self.vacuumTubeBundleID {
+                        lastLaunchedExternalBundleID = nil
+                    }
+                    for app in runningApps {
+                        app.terminate()
+                    }
+                    for _ in 0..<50 {
+                        if runningApps.allSatisfy(\.isTerminated) { break }
+                        try? await Task.sleep(for: .milliseconds(50))
+                    }
+                    try? await Task.sleep(for: .milliseconds(120))
+                    _ = syncVacuumTubeConfigForSlumber()
+                    vacuumTubeBootNativeControllerEnabled = false
+                    restarted = true
+                }
+            }
         }
 
         guard runCleanOpen(arguments: ["-a", Self.vacuumTubeAppPath]) else {
             return .failed(message: "No se pudo abrir VacuumTube.")
         }
 
-        if forceFullScreen, let bundleID = Bundle(path: Self.vacuumTubeAppPath)?.bundleIdentifier {
-            onRequestAutoFullScreen?(bundleID)
+        focusRestoreTask?.cancel()
+        let vtBundleID = Bundle(path: Self.vacuumTubeAppPath)?.bundleIdentifier ?? Self.vacuumTubeBundleID
+        lastLaunchedExternalBundleID = vtBundleID
+        refreshVacuumTubeStatus(accessibilityGranted: accessibilityGranted)
+        if forceFullScreen {
+            onRequestAutoFullScreen?(vtBundleID)
         }
-        return .launched(message: "Abriendo VacuumTube · Mantén View (-) + Menú (+) para volver")
+
+        if restarted {
+            return .launched(message: "VacuumTube reiniciado con mando integrado de Slumber")
+        }
+        return .launched(message: "Abriendo VacuumTube · Menú (+) para Menú rápido")
+    }
+
+    func refreshVacuumTubeStatus(accessibilityGranted: Bool) {
+        isAccessibilityGrantedForVT = accessibilityGranted
+
+        let running = !NSRunningApplication.runningApplications(withBundleIdentifier: Self.vacuumTubeBundleID).isEmpty
+        var diskNative = Self.readVacuumTubeNativeControllerEnabled()
+
+        // Si VacuumTube está cerrado y hay permiso de Accesibilidad, preparamos `controller_support: false`
+        // automáticamente para que funcione limpio incluso si se abre desde Finder/Dock/Spotlight.
+        if !running && accessibilityGranted && isVacuumTubeInstalled && diskNative != false {
+            if syncVacuumTubeConfigForSlumber() {
+                diskNative = false
+            }
+        }
+
+        isVacuumTubeRunning = running
+        vacuumTubeNativeControllerEnabledOnDisk = diskNative
+
+        if running {
+            if vacuumTubeBootNativeControllerEnabled == nil {
+                // VacuumTube lee `config.json` una sola vez al arrancar; por defecto `controller_support` es `true`.
+                vacuumTubeBootNativeControllerEnabled = diskNative ?? true
+            }
+        } else {
+            vacuumTubeBootNativeControllerEnabled = nil
+        }
+
+        let bootNative = vacuumTubeBootNativeControllerEnabled ?? (diskNative ?? true)
+        isVacuumTubeManagedActive = running && accessibilityGranted && (bootNative == false)
+        isVacuumTubeRestartNeeded = running && accessibilityGranted && (bootNative != false)
+        updateControlledMediaAppState(frontBundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? activeExternalBundleID)
+    }
+
+    /// Desactiva `controller_support` en el `config.json` oficial de VacuumTube (sin tocar `app.asar`).
+    /// Solo restablece `volume` a `100` en la transición desde `controller_support: true` para no pisar ajustes manuales futuros.
+    @discardableResult
+    private func syncVacuumTubeConfigForSlumber() -> Bool {
+        let url = Self.vacuumTubeConfigURL
+        let fm = FileManager.default
+
+        var dict: [String: Any] = [:]
+        if fm.fileExists(atPath: url.path) {
+            guard let data = try? Data(contentsOf: url),
+                  let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return false
+            }
+            dict = parsed
+        } else {
+            try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        }
+
+        let currentNative = dict["controller_support"] as? Bool
+        if currentNative == false {
+            vacuumTubeNativeControllerEnabledOnDisk = false
+            return true
+        }
+
+        dict["controller_support"] = false
+        dict["volume"] = 100
+
+        guard let encoded = try? JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted, .sortedKeys]) else {
+            return false
+        }
+        do {
+            try encoded.write(to: url, options: .atomic)
+            vacuumTubeNativeControllerEnabledOnDisk = false
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private static func readVacuumTubeNativeControllerEnabled() -> Bool? {
+        let url = vacuumTubeConfigURL
+        guard let data = try? Data(contentsOf: url),
+              let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        return parsed["controller_support"] as? Bool
     }
 
     func badgeText(for target: ExternalAppTarget) -> String {
@@ -235,20 +383,54 @@ final class AppLauncherService {
     }
 
     func bringSlumberToFront() {
-        // Usar `open -a <slumber.app>` fuerza a macOS WindowServer a cambiar de Space incluso desde apps en pantalla completa (Plex HTPC, Infuse, etc.)
+        updateActiveSession(nil)
+        lastLaunchedExternalBundleID = nil
+        activateSlumberWindowNow()
+
+        // Cuando macOS cierra una app externa en pantalla completa, la animación de cierre del Space
+        // dura ~300–600 ms y a veces entrega el foco final a Finder/Xcode. Reintentamos suavemente
+        // hasta confirmar que Slumber está activa y su ventana es clave.
+        focusRestoreTask?.cancel()
+        focusRestoreTask = Task { @MainActor [weak self] in
+            let delaysMs = [240, 420, 520]
+            for delay in delaysMs {
+                try? await Task.sleep(for: .milliseconds(delay))
+                guard let self, !Task.isCancelled else { return }
+                let mainWindow = NSApplication.shared.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) })
+                if NSApplication.shared.isActive && (mainWindow?.isKeyWindow ?? true) {
+                    self.onFocusRestored?()
+                    return
+                }
+                self.activateSlumberWindowNow()
+            }
+            self?.onFocusRestored?()
+        }
+    }
+
+    private func activateSlumberWindowNow() {
+        NSApplication.shared.setActivationPolicy(.regular)
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config)
         _ = runCleanOpen(arguments: ["-a", Bundle.main.bundlePath])
         NSRunningApplication.current.activate(options: [.activateAllWindows])
         NSApplication.shared.activate()
-        if let window = NSApplication.shared.windows.first(where: { $0.canBecomeMain }) {
+        if let window = NSApplication.shared.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) {
+            window.makeMain()
             window.makeKeyAndOrderFront(nil)
             window.orderFrontRegardless()
+            if let contentView = window.contentView {
+                window.makeFirstResponder(contentView)
+            }
         }
-        updateActiveSession(nil)
+        onFocusRestored?()
     }
 
     // MARK: - Private Launch Helpers
 
     private func launchSteamBigPicture(appURL: URL) -> LaunchOutcome {
+        focusRestoreTask?.cancel()
+        lastLaunchedExternalBundleID = "com.valvesoftware.steam"
         // Usamos /usr/bin/open con entorno limpio para evitar heredar DYLD_INSERT_LIBRARIES de Xcode
         if runCleanOpen(arguments: ["steam://open/bigpicture"]) {
             updateActiveSession(.steamBigPicture)
@@ -266,10 +448,12 @@ final class AppLauncherService {
     /// Lanza la app mediante `/usr/bin/open` con un entorno limpio sin variables `DYLD_*` ni de Xcode.
     /// Esto evita que apps Mac Catalyst como Infuse hereden `libViewDebuggerSupport.dylib` al depurar desde Xcode.
     private func launchCleanViaOpen(target: ExternalAppTarget, appURL: URL) -> LaunchOutcome {
+        focusRestoreTask?.cancel()
         guard runCleanOpen(arguments: ["-a", appURL.path]) else {
             return .failed(message: "No se pudo abrir \(target.displayName).")
         }
 
+        lastLaunchedExternalBundleID = Bundle(url: appURL)?.bundleIdentifier ?? target.candidateBundleIdentifiers.first
         updateActiveSession(target)
         let launchedName = target == .plex ? resolvedPlexDisplayName : target.displayName
         return .launched(message: "Abriendo \(launchedName) · Mantén View (-) + Menú (+) para volver")
@@ -348,6 +532,19 @@ final class AppLauncherService {
             }
         }
 
+        let launchObserver = center.addObserver(
+            forName: NSWorkspace.didLaunchApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let bundleID = (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?
+                .bundleIdentifier
+            Task { @MainActor [weak self] in
+                guard let self, bundleID == Self.vacuumTubeBundleID else { return }
+                self.refreshVacuumTubeStatus(accessibilityGranted: self.isAccessibilityGrantedForVT)
+            }
+        }
+
         let terminateObserver = center.addObserver(
             forName: NSWorkspace.didTerminateApplicationNotification,
             object: nil,
@@ -360,21 +557,21 @@ final class AppLauncherService {
             }
         }
 
-        workspaceObservers = [activateObserver, terminateObserver]
+        workspaceObservers = [activateObserver, launchObserver, terminateObserver]
     }
 
     private func handleFrontmostApplicationChange(bundleID: String?) {
         guard let bundleID else { return }
         activeExternalBundleID = bundleID
-
-        let controlledActive = AccessibilityControlService.gamepadControlledExternalBundleIDs.contains(bundleID)
-        if isControlledMediaAppFrontmost != controlledActive {
-            isControlledMediaAppFrontmost = controlledActive
-            onControlledMediaAppChange?(controlledActive)
+        if bundleID == Self.vacuumTubeBundleID {
+            refreshVacuumTubeStatus(accessibilityGranted: isAccessibilityGrantedForVT)
+        } else {
+            updateControlledMediaAppState(frontBundleID: bundleID)
         }
 
         if bundleID == Bundle.main.bundleIdentifier {
             updateActiveSession(nil)
+            onFocusRestored?()
             return
         }
 
@@ -385,10 +582,29 @@ final class AppLauncherService {
         }
     }
 
+    private func updateControlledMediaAppState(frontBundleID: String?) {
+        let rescueActive = frontBundleID.map {
+            AccessibilityControlService.gamepadControlledExternalBundleIDs.contains($0)
+        } ?? false
+        let controlledActive = rescueActive || (frontBundleID == Self.vacuumTubeBundleID && isVacuumTubeManagedActive)
+
+        isRescueCursorAppFrontmost = rescueActive
+        if isControlledMediaAppFrontmost != controlledActive {
+            isControlledMediaAppFrontmost = controlledActive
+            onControlledMediaAppChange?(controlledActive)
+        }
+    }
+
     private func handleApplicationTerminated(bundleID: String?) {
-        guard let bundleID,
-              let terminatedTarget = matchTarget(for: bundleID),
-              activeExternalApp == terminatedTarget else {
+        guard let bundleID else { return }
+        if bundleID == Self.vacuumTubeBundleID {
+            vacuumTubeBootNativeControllerEnabled = nil
+            refreshVacuumTubeStatus(accessibilityGranted: isAccessibilityGrantedForVT)
+        }
+
+        let matchedTrackedTarget = matchTarget(for: bundleID).map { $0 == activeExternalApp } ?? false
+        let matchedLaunchedBundle = (bundleID == lastLaunchedExternalBundleID)
+        guard matchedTrackedTarget || matchedLaunchedBundle else {
             return
         }
 

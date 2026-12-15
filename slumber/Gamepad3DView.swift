@@ -47,6 +47,7 @@ struct Gamepad3DSceneView: NSViewRepresentable {
     let snapshot: GamepadSnapshot
     let theme: SlumberTheme
     let cameraPreset: Gamepad3DCameraPreset
+    var highlightedButton: MappableControllerButton? = nil
     let onAutoFocusLabelChanged: (String?) -> Void
 
     func makeCoordinator() -> Gamepad3DCoordinator {
@@ -81,7 +82,7 @@ struct Gamepad3DSceneView: NSViewRepresentable {
         context.coordinator.onAutoFocusLabelChanged = onAutoFocusLabelChanged
         context.coordinator.applyThemeIfNeeded(theme)
         context.coordinator.applyCameraPresetIfNeeded(cameraPreset)
-        context.coordinator.update(snapshot: snapshot, theme: theme)
+        context.coordinator.update(snapshot: snapshot, theme: theme, highlightedButton: highlightedButton)
     }
 }
 
@@ -680,10 +681,12 @@ final class Gamepad3DCoordinator {
         SCNTransaction.commit()
     }
 
-    func update(snapshot: GamepadSnapshot, theme: SlumberTheme) {
-        // 1. Auto-Zoom y enfoque dinámico sin comandos al pulsar cualquier botón
+    func update(snapshot: GamepadSnapshot, theme: SlumberTheme, highlightedButton: MappableControllerButton? = nil) {
+        let visualSnapshot = Self.applyingHighlight(highlightedButton, to: snapshot)
+
+        // 1. Auto-Zoom y enfoque dinámico sin comandos al pulsar cualquier botón o seleccionarlo en el mapa
         if appliedPreset == .autoFocus {
-            updateAutoFocusCamera(for: snapshot)
+            updateAutoFocusCamera(for: visualSnapshot)
         }
 
         SCNTransaction.begin()
@@ -691,8 +694,8 @@ final class Gamepad3DCoordinator {
 
         // Sutil inclinación física del mando con sticks cuando estamos en vista frontal/auto
         if appliedPreset == .front || appliedPreset == .autoFocus {
-            let tiltX = -CGFloat(snapshot.leftY + snapshot.rightY) * 0.04
-            let tiltY = CGFloat(snapshot.leftX + snapshot.rightX) * 0.055
+            let tiltX = -CGFloat(visualSnapshot.leftY + visualSnapshot.rightY) * 0.04
+            let tiltY = CGFloat(visualSnapshot.leftX + visualSnapshot.rightX) * 0.055
             rigNode.eulerAngles = SCNVector3(tiltX, tiltY, 0)
         } else {
             rigNode.eulerAngles = SCNVector3Zero
@@ -702,53 +705,79 @@ final class Gamepad3DCoordinator {
         updateStick(
             pivot: leftStickPivot,
             basePos: leftStickBasePos,
-            x: snapshot.leftX,
-            y: snapshot.leftY,
-            clicked: snapshot.leftStickClick,
+            x: visualSnapshot.leftX,
+            y: visualSnapshot.leftY,
+            clicked: visualSnapshot.leftStickClick,
             fireRingMaterial: leftFireRingMaterial
         )
         updateStick(
             pivot: rightStickPivot,
             basePos: rightStickBasePos,
-            x: snapshot.rightX,
-            y: snapshot.rightY,
-            clicked: snapshot.rightStickClick,
+            x: visualSnapshot.rightX,
+            y: visualSnapshot.rightY,
+            clicked: visualSnapshot.rightStickClick,
             fireRingMaterial: rightFireRingMaterial
         )
 
         // Cruceta basculante + iluminación direccional
-        let dpadPitch = (snapshot.dpadUp ? -0.18 : 0.0) + (snapshot.dpadDown ? 0.18 : 0.0)
-        let dpadYaw = (snapshot.dpadLeft ? -0.18 : 0.0) + (snapshot.dpadRight ? 0.18 : 0.0)
+        let dpadPitch = (visualSnapshot.dpadUp ? -0.18 : 0.0) + (visualSnapshot.dpadDown ? 0.18 : 0.0)
+        let dpadYaw = (visualSnapshot.dpadLeft ? -0.18 : 0.0) + (visualSnapshot.dpadRight ? 0.18 : 0.0)
         dpadPivot.eulerAngles = SCNVector3(dpadPitch, dpadYaw, 0)
-        setEmission(dpadArmMaterials["up"], active: snapshot.dpadUp)
-        setEmission(dpadArmMaterials["down"], active: snapshot.dpadDown)
-        setEmission(dpadArmMaterials["left"], active: snapshot.dpadLeft)
-        setEmission(dpadArmMaterials["right"], active: snapshot.dpadRight)
+        setEmission(dpadArmMaterials["up"], active: visualSnapshot.dpadUp)
+        setEmission(dpadArmMaterials["down"], active: visualSnapshot.dpadDown)
+        setEmission(dpadArmMaterials["left"], active: visualSnapshot.dpadLeft)
+        setEmission(dpadArmMaterials["right"], active: visualSnapshot.dpadRight)
 
         // Botones frontales, sistema, hombros y palancas traseras
-        updateButton("A", active: snapshot.buttonA)
-        updateButton("B", active: snapshot.buttonB)
-        updateButton("X", active: snapshot.buttonX)
-        updateButton("Y", active: snapshot.buttonY)
-        updateButton("View", active: snapshot.buttonOptions)
-        updateButton("Home", active: snapshot.buttonHome)
-        updateButton("Menu", active: snapshot.buttonMenu)
-        updateButton("Square", active: snapshot.buttonShare)
-        updateButton("Profile", active: snapshot.buttonProfile)
-        updateButton("LB", active: snapshot.leftShoulder)
-        updateButton("RB", active: snapshot.rightShoulder)
-        updateButton("L4", active: snapshot.buttonL4)
-        updateButton("R4", active: snapshot.buttonR4)
-        updateButton("PL", active: snapshot.buttonPL)
-        updateButton("PR", active: snapshot.buttonPR)
+        updateButton("A", active: visualSnapshot.buttonA)
+        updateButton("B", active: visualSnapshot.buttonB)
+        updateButton("X", active: visualSnapshot.buttonX)
+        updateButton("Y", active: visualSnapshot.buttonY)
+        updateButton("View", active: visualSnapshot.buttonOptions)
+        updateButton("Home", active: visualSnapshot.buttonHome)
+        updateButton("Menu", active: visualSnapshot.buttonMenu)
+        updateButton("Square", active: visualSnapshot.buttonShare)
+        updateButton("Profile", active: visualSnapshot.buttonProfile)
+        updateButton("LB", active: visualSnapshot.leftShoulder)
+        updateButton("RB", active: visualSnapshot.rightShoulder)
+        updateButton("L4", active: visualSnapshot.buttonL4)
+        updateButton("R4", active: visualSnapshot.buttonR4)
+        updateButton("PL", active: visualSnapshot.buttonPL)
+        updateButton("PR", active: visualSnapshot.buttonPR)
 
         // Gatillos analógicos LT / RT
-        leftTriggerPivot.eulerAngles = SCNVector3(CGFloat(snapshot.leftTrigger) * 0.44, 0, 0)
-        leftTriggerMaterial.emission.contents = activeEmitColor.withAlphaComponent(CGFloat(snapshot.leftTrigger) * 0.95)
-        rightTriggerPivot.eulerAngles = SCNVector3(CGFloat(snapshot.rightTrigger) * 0.44, 0, 0)
-        rightTriggerMaterial.emission.contents = activeEmitColor.withAlphaComponent(CGFloat(snapshot.rightTrigger) * 0.95)
+        leftTriggerPivot.eulerAngles = SCNVector3(CGFloat(visualSnapshot.leftTrigger) * 0.44, 0, 0)
+        leftTriggerMaterial.emission.contents = activeEmitColor.withAlphaComponent(CGFloat(visualSnapshot.leftTrigger) * 0.95)
+        rightTriggerPivot.eulerAngles = SCNVector3(CGFloat(visualSnapshot.rightTrigger) * 0.44, 0, 0)
+        rightTriggerMaterial.emission.contents = activeEmitColor.withAlphaComponent(CGFloat(visualSnapshot.rightTrigger) * 0.95)
 
         SCNTransaction.commit()
+    }
+
+    private static func applyingHighlight(_ button: MappableControllerButton?, to base: GamepadSnapshot) -> GamepadSnapshot {
+        guard let button else { return base }
+        var s = base
+        switch button {
+        case .lb: s.leftShoulder = true
+        case .lt: s.leftTrigger = max(s.leftTrigger, 0.92)
+        case .l4: s.buttonL4 = true
+        case .rb: s.rightShoulder = true
+        case .rt: s.rightTrigger = max(s.rightTrigger, 0.92)
+        case .r4: s.buttonR4 = true
+        case .l3: s.leftStickClick = true
+        case .r3: s.rightStickClick = true
+        case .pl: s.buttonPL = true
+        case .pr: s.buttonPR = true
+        case .view: s.buttonOptions = true
+        case .home: s.buttonHome = true
+        case .menu: s.buttonMenu = true
+        case .square: s.buttonShare = true
+        case .y: s.buttonY = true
+        case .x: s.buttonX = true
+        case .b: s.buttonB = true
+        case .a: s.buttonA = true
+        }
+        return s
     }
 
     private func updateAutoFocusCamera(for snapshot: GamepadSnapshot) {

@@ -1,3 +1,5 @@
+import AppKit
+import CoreGraphics
 import SwiftUI
 
 enum HubRoute: Equatable {
@@ -18,17 +20,32 @@ struct ContentView: View {
     @State private var launcher = AppLauncherService()
     @State private var packageManager = PackageManagerService()
     @State private var accessibilityControl = AccessibilityControlService()
+    @State private var mediaControl = SystemMediaControlService()
+    @State private var audioOutput = AudioOutputService()
+    @State private var networkMonitor = NetworkStatusMonitor()
     @State private var youtubeController = YouTubeTVController()
 
     @State private var route: HubRoute = .hub
     @State private var hubFocusedIndex: Int = 0
     @State private var settingsFocusedItem: SettingsFocusItem = .paletteCarbonSalvia
-    @State private var controllerSettingsFocusedItem: ControllerSettingsFocusItem = .openGamepad3D
     @State private var packagesFocusedItem: PackagesFocusItem = .plexHTPCPackage
     @State private var appOptionsItem: HubAppItem?
     @State private var appOptionsFocusedIndex: Int = 0
-    @State private var isYouTubeOverlayVisible: Bool = false
-    @State private var youtubeOverlaySelection: YouTubeOverlayOption = .returnToHub
+
+    // Estado del editor estilo Yuzu (Configuración de Mandos)
+    @State private var mapperScopeKey: String = ControllerBindingScope.globalKey
+    @State private var mapperFocusedButton: MappableControllerButton = .l3
+    @State private var mapperPickerButton: MappableControllerButton?
+    @State private var mapperPickerSelection: ControllerPickerChoice = .action(.none)
+    @State private var isMapperCapturingButton: Bool = false
+
+    // Menú rápido flotante superpuesto (`NSPanel` sobre cualquier app externa o sobre Slumber)
+    @State private var quickMenuState = QuickMenuViewState()
+    @State private var quickMenuPanel = QuickMenuPanelController()
+    @State private var quickMenuExternalApp: NSRunningApplication?
+    @State private var quickMenuDisplayID: CGDirectDisplayID?
+    @State private var quickMenuRefreshTask: Task<Void, Never>?
+
     @State private var toastMessage: String?
     @State private var toastTask: Task<Void, Never>?
 
@@ -53,6 +70,7 @@ struct ContentView: View {
                         theme: settings.theme,
                         displayMode: activeDisplayMode,
                         gamepadManager: gamepadManager,
+                        networkMonitor: networkMonitor,
                         launcher: launcher,
                         packageManager: packageManager,
                         toastMessage: toastMessage,
@@ -103,9 +121,14 @@ struct ContentView: View {
                     settings: settings,
                     gamepadManager: gamepadManager,
                     profileStore: profileStore,
-                    focusedItem: $controllerSettingsFocusedItem,
+                    customApps: packageManager.customApps,
+                    selectedScopeKey: $mapperScopeKey,
+                    focusedButton: $mapperFocusedButton,
+                    pickerButton: $mapperPickerButton,
+                    pickerSelection: $mapperPickerSelection,
+                    isCapturingButton: $isMapperCapturingButton,
                     backLabel: returnToSettings ? "Volver a Ajustes" : "Volver al Hub",
-                    onOpenGamepad3D: { openRadar(returnToSettings: returnToSettings) },
+                    onOpenFullScreen3D: { openRadar(returnToSettings: returnToSettings) },
                     onBack: {
                         if returnToSettings {
                             openSettings()
@@ -143,8 +166,8 @@ struct ContentView: View {
                     controller: youtubeController,
                     adBlockerEnabled: settings.youtubeAdBlockerEnabled,
                     theme: settings.theme,
-                    isOverlayVisible: $isYouTubeOverlayVisible,
-                    overlaySelection: $youtubeOverlaySelection,
+                    isOverlayVisible: quickMenuState.isVisible,
+                    onOpenQuickMenu: { openQuickMenu(forExternalApp: nil, startInAudioList: false) },
                     onReturnToHub: returnToHub
                 )
                 .transition(.opacity)
@@ -158,7 +181,7 @@ struct ContentView: View {
             )
         )
         .preferredColorScheme(.dark)
-        .focusable(route != .youtubeTV)
+        .focusable(route != .youtubeTV || quickMenuState.isVisible)
         .focusEffectDisabled()
         .focused($isRootFocused)
         .onAppear {
@@ -168,20 +191,53 @@ struct ContentView: View {
         .onChange(of: settings.captureHomeButton) { _, newValue in
             gamepadManager.captureHomeButton = newValue
         }
+        .onChange(of: accessibilityControl.isAccessibilityGranted) { _, granted in
+            launcher.refreshVacuumTubeStatus(accessibilityGranted: granted)
+        }
         .onChange(of: route) { _, newRoute in
+            switch newRoute {
+            case .gamepadRadar, .controllerSettings:
+                gamepadManager.isControllerTesterActive = true
+            default:
+                gamepadManager.isControllerTesterActive = false
+            }
+            gamepadManager.isInSlumberNavigationMenu = (newRoute != .youtubeTV) || quickMenuState.isVisible
+            networkMonitor.isHubVisibleAndActive = (newRoute == .hub) && NSApplication.shared.isActive
+
             if newRoute == .youtubeTV {
-                isRootFocused = false
+                isRootFocused = quickMenuState.isVisible
             } else {
                 isRootFocused = true
                 if newRoute == .hub {
                     launcher.refreshInstalledApps()
                     packageManager.refreshLocalStatus()
                     displayModeManager.refreshDisplayState()
+                    networkMonitor.refreshMetrics()
                     if hubFocusedIndex >= hubItems.count {
                         hubFocusedIndex = max(0, hubItems.count - 1)
                     }
                 }
             }
+        }
+        .onChange(of: quickMenuState.isVisible) { _, visible in
+            gamepadManager.isQuickMenuActive = visible
+            gamepadManager.isInSlumberNavigationMenu = (route != .youtubeTV) || visible
+            if route == .youtubeTV {
+                isRootFocused = visible
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            networkMonitor.isHubVisibleAndActive = (route == .hub)
+            launcher.refreshVacuumTubeStatus(accessibilityGranted: accessibilityControl.isAccessibilityGranted)
+            if route != .youtubeTV || quickMenuState.isVisible {
+                isRootFocused = true
+            }
+            if route == .hub {
+                networkMonitor.refreshMetrics()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            networkMonitor.isHubVisibleAndActive = false
         }
         .onKeyPress(.upArrow) {
             handleDirection(.up)
@@ -255,12 +311,15 @@ struct ContentView: View {
             handleGamepadAction(action)
         }
         gamepadManager.onBackgroundAction = { action in
-            accessibilityControl.handleExternalMediaAppAction(action)
+            accessibilityControl.handleExternalMediaAppAction(
+                action,
+                isVacuumTubeManaged: launcher.isVacuumTubeManagedActive
+            )
         }
         gamepadManager.onBackgroundSnapshot = { snapshot in
             accessibilityControl.updateRescueCursor(
                 from: snapshot,
-                isControlledAppFrontmost: launcher.isControlledMediaAppFrontmost
+                isControlledAppFrontmost: launcher.isRescueCursorAppFrontmost && !quickMenuState.isVisible
             )
         }
         gamepadManager.onGlobalReturnToHub = {
@@ -271,14 +330,34 @@ struct ContentView: View {
         gamepadManager.onGlobalToggleFullScreen = {
             accessibilityControl.toggleFrontmostAppFullScreen()
         }
+        gamepadManager.onSystemAction = { action in
+            handleSystemControlAction(action)
+        }
+        gamepadManager.onQuickMenuAction = { action in
+            handleQuickMenuAction(action)
+        }
+        gamepadManager.onRequestAutoActivateSlumber = {
+            launcher.bringSlumberToFront()
+        }
+        gamepadManager.activeBindingScopeProvider = {
+            ControllerBindingScope.activeScopeKey(
+                isInYouTubeTV: route == .youtubeTV && NSApplication.shared.isActive,
+                frontmostBundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            )
+        }
+        launcher.onFocusRestored = {
+            if route != .youtubeTV || quickMenuState.isVisible {
+                isRootFocused = true
+            }
+        }
 
         launcher.onPassthroughChange = { strictPassthrough in
             gamepadManager.isGlobalReturnChordEnabled = !strictPassthrough
         }
         launcher.onControlledMediaAppChange = { isControlledFrontmost in
             gamepadManager.isBackgroundForwardingEnabled = isControlledFrontmost
-            if !isControlledFrontmost {
-                accessibilityControl.updateRescueCursor(from: GamepadSnapshot(), isControlledAppFrontmost: false)
+            if !launcher.isRescueCursorAppFrontmost {
+                accessibilityControl.stopRescueCursor()
             }
         }
         launcher.onRequestAutoFullScreen = { bundleID in
@@ -287,6 +366,7 @@ struct ContentView: View {
 
         packageManager.onAppsChanged = {
             launcher.refreshInstalledApps()
+            launcher.refreshVacuumTubeStatus(accessibilityGranted: accessibilityControl.isAccessibilityGranted)
         }
 
         profileStore.onActiveProfileChanged = { profile in
@@ -297,6 +377,8 @@ struct ContentView: View {
             profileStore.selectProfile(forControllerName: controllerName)
         }
         profileStore.selectProfile(forControllerName: gamepadManager.activeControllerName)
+        accessibilityControl.refreshPermissionStatus()
+        launcher.refreshVacuumTubeStatus(accessibilityGranted: accessibilityControl.isAccessibilityGranted)
     }
 
     // MARK: - Routing
@@ -325,7 +407,8 @@ struct ContentView: View {
 
     private func openControllerSettings(returnToSettings: Bool) {
         appOptionsItem = nil
-        controllerSettingsFocusedItem = .openGamepad3D
+        mapperPickerButton = nil
+        isMapperCapturingButton = false
         withAnimation(.easeInOut(duration: 0.24)) {
             route = .controllerSettings(returnToSettings: returnToSettings)
         }
@@ -350,8 +433,7 @@ struct ContentView: View {
         appOptionsItem = nil
         switch settings.youtubeEnginePreference {
         case .integrated:
-            isYouTubeOverlayVisible = false
-            youtubeOverlaySelection = .returnToHub
+            hideQuickMenuPanel()
             withAnimation(.easeInOut(duration: 0.24)) {
                 route = .youtubeTV
             }
@@ -368,18 +450,27 @@ struct ContentView: View {
                 packageManager.statusBanner = "VacuumTube aún no está instalado. Pulsa A para descargarlo (con AdBlock + SponsorBlock + mando)."
                 return
             }
-            let outcome = launcher.launchVacuumTube(forceFullScreen: settings.forceExternalAppsFullScreen)
-            handleLaunchOutcome(outcome, needsAccessibilityHint: settings.forceExternalAppsFullScreen)
+            Task { @MainActor in
+                accessibilityControl.refreshPermissionStatus()
+                let outcome = await launcher.launchVacuumTube(
+                    forceFullScreen: settings.forceExternalAppsFullScreen,
+                    accessibilityGranted: accessibilityControl.isAccessibilityGranted
+                )
+                handleLaunchOutcome(outcome, needsAccessibilityHint: true)
+            }
         }
     }
 
     private func returnToHub() {
         appOptionsItem = nil
-        isYouTubeOverlayVisible = false
+        hideQuickMenuPanel()
+        mapperPickerButton = nil
+        isMapperCapturingButton = false
         packageManager.cancelPendingInstall()
         withAnimation(.easeInOut(duration: 0.24)) {
             route = .hub
         }
+        isRootFocused = true
     }
 
     private func quickSwitchPalette() {
@@ -475,6 +566,18 @@ struct ContentView: View {
             return
         }
 
+        // Menú rápido flotante (YouTube TV o app externa)
+        if quickMenuState.isVisible {
+            handleQuickMenuAction(action)
+            return
+        }
+
+        // Menú desplegable de acción dentro del editor estilo Yuzu
+        if let pickerBtn = mapperPickerButton, case .controllerSettings = route {
+            handleMapperPickerAction(action, for: pickerBtn)
+            return
+        }
+
         if route == .youtubeTV {
             handleYouTubeGamepadAction(action)
             return
@@ -523,25 +626,22 @@ struct ContentView: View {
             default:
                 break
             }
-        case .options:
-            if route == .hub, hubItems.indices.contains(hubFocusedIndex) {
-                openAppOptions(hubItems[hubFocusedIndex])
+        case .options, .secondary:
+            // Gestionados exclusivamente mediante las asignaciones editables en el perfil del mando (sin doble disparo).
+            break
+        case .tertiary:
+            // En el editor estilo Yuzu (donde las asignaciones están pausadas), Y activa «Detectar botón».
+            if case .controllerSettings = route {
+                isMapperCapturingButton.toggle()
             }
-        case .secondary:
-            if route == .hub {
-                quickSwitchPalette()
-            }
-        case .tertiary, .menu:
-            switch route {
-            case .hub:
-                openSettings()
-            case .settings, .packages, .controllerSettings:
+        case .menu:
+            // Dentro del editor de mandos (asignaciones pausadas), Menú vuelve al Hub.
+            if case .controllerSettings = route {
                 returnToHub()
-            default:
-                break
             }
         case .home:
             guard settings.captureHomeButton else { return }
+            guard profileStore.activeProfile.action(for: .home) == .none else { return }
             switch route {
             case .settings, .packages, .controllerSettings:
                 returnToHub()
@@ -553,7 +653,7 @@ struct ContentView: View {
             default:
                 break
             }
-        case .leftShoulder, .rightShoulder, .share, .profile, .l4, .r4, .pl, .pr:
+        case .leftShoulder, .rightShoulder, .rightStickClick, .share, .profile, .l4, .r4, .pl, .pr:
             break
         }
     }
@@ -647,53 +747,287 @@ struct ContentView: View {
     }
 
     private func handleYouTubeGamepadAction(_ action: GamepadAction) {
-        if action == .menu || action == .options || action == .share || (action == .home && settings.captureHomeButton) {
-            withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
-                youtubeOverlaySelection = .returnToHub
-                isYouTubeOverlayVisible.toggle()
-            }
-            if !isYouTubeOverlayVisible {
-                youtubeController.focusWebView()
-            }
-            return
-        }
-
-        if isYouTubeOverlayVisible {
-            switch action {
-            case .left:
-                let prev = max(0, youtubeOverlaySelection.rawValue - 1)
-                if let option = YouTubeOverlayOption(rawValue: prev) {
-                    youtubeOverlaySelection = option
-                }
-            case .right:
-                let next = min(YouTubeOverlayOption.allCases.count - 1, youtubeOverlaySelection.rawValue + 1)
-                if let option = YouTubeOverlayOption(rawValue: next) {
-                    youtubeOverlaySelection = option
-                }
-            case .confirm:
-                switch youtubeOverlaySelection {
-                case .returnToHub:
-                    returnToHub()
-                case .reload:
-                    isYouTubeOverlayVisible = false
-                    youtubeController.reload()
-                case .resume:
-                    isYouTubeOverlayVisible = false
-                    youtubeController.focusWebView()
-                }
-            case .back:
-                isYouTubeOverlayVisible = false
-                youtubeController.focusWebView()
-            default:
-                break
-            }
+        if action == .options || (action == .home && settings.captureHomeButton) {
+            openQuickMenu(forExternalApp: nil, startInAudioList: false)
             return
         }
 
         youtubeController.handleGamepadAction(action)
     }
 
+    private func openQuickMenu(forExternalApp externalApp: NSRunningApplication?, startInAudioList: Bool) {
+        audioOutput.refreshDevices()
+        mediaControl.refreshBrightness()
+        gamepadManager.refreshActiveBattery()
+        networkMonitor.refreshMetrics(forceSpeedTest: false)
+        accessibilityControl.stopRescueCursor()
+        quickMenuExternalApp = externalApp
+
+        let externalName = externalApp?.localizedName
+        let showReload = (route == .youtubeTV && externalApp == nil)
+        let showQuit = (externalApp != nil || route == .youtubeTV)
+        let showReturnToHub = (route != .hub || externalApp != nil)
+        let isVacuumTubePendingRestart = (externalApp?.bundleIdentifier == AppLauncherService.vacuumTubeBundleID)
+            && launcher.isVacuumTubeRestartNeeded
+
+        if route == .youtubeTV && externalApp == nil {
+            youtubeController.setQuickMenuOpen(true)
+        }
+
+        quickMenuState.title = externalName.map { "\($0) · Slumber" }
+            ?? (route == .youtubeTV ? "YouTube TV · Slumber" : "Menú rápido · Slumber")
+        if isVacuumTubePendingRestart {
+            quickMenuState.subtitle = "Abre YouTube desde Slumber una vez para reiniciar VacuumTube con el mando limpio"
+        } else if let externalName {
+            quickMenuState.subtitle = "Superpuesto sobre \(externalName) · Mando, teclado o ratón"
+        } else {
+            quickMenuState.subtitle = "Volumen, brillo, salida de audio y navegación"
+        }
+        quickMenuState.quitAppLabel = externalName.map { "Cerrar \($0)" } ?? "Cerrar YouTube TV"
+        quickMenuState.options = QuickMenuOption.visibleOptions(
+            showReload: showReload,
+            showQuitApp: showQuit,
+            showReturnToHub: showReturnToHub
+        )
+        quickMenuState.selectedOption = startInAudioList ? .audioOutput : .resume
+        quickMenuState.isPickingAudioOutput = startInAudioList
+        quickMenuState.selectedAudioIndex = audioOutput.outputDevices.firstIndex(where: { $0.id == audioOutput.activeDeviceID }) ?? 0
+        quickMenuState.isVisible = true
+        gamepadManager.isQuickMenuActive = true
+
+        let anchorBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? Bundle.main.bundleIdentifier
+
+        // Muestra el NSPanel flotante directamente ENCIMA de la app activa sin cambiar de Space,
+        // y lo oculta automáticamente si el usuario cambia de app o de Space con el trackpad / ⌘Tab.
+        let displayID = quickMenuPanel.show(
+            anchorBundleID: anchorBundleID,
+            onExternalDeactivate: {
+                hideQuickMenuPanel()
+            },
+            onKeyAction: { keyAction in
+                handleQuickMenuAction(keyAction)
+            }
+        ) {
+            QuickExitMenuView(
+                state: quickMenuState,
+                audioOutput: audioOutput,
+                mediaControl: mediaControl,
+                gamepadManager: gamepadManager,
+                networkMonitor: networkMonitor,
+                settings: settings,
+                onSelectOption: executeQuickMenuOption,
+                onSetVolume: { value in
+                    audioOutput.setVolume(value)
+                },
+                onToggleMute: {
+                    if !audioOutput.toggleMute() {
+                        mediaControl.performMediaAction(.volumeMute)
+                    }
+                },
+                onSetBrightness: { value in
+                    mediaControl.setBrightness(value, for: quickMenuDisplayID)
+                },
+                onOpenAudioList: openQuickMenuAudioList,
+                onCloseAudioList: {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        quickMenuState.isPickingAudioOutput = false
+                    }
+                },
+                onSelectAudioDevice: { device in
+                    _ = audioOutput.selectDevice(device)
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        quickMenuState.isPickingAudioOutput = false
+                    }
+                    if NSApplication.shared.isActive {
+                        showToast("Audio: \(device.name)")
+                    }
+                },
+                onDismiss: dismissQuickMenu
+            )
+        }
+        quickMenuDisplayID = displayID
+        mediaControl.refreshBrightness(for: displayID)
+        startQuickMenuLevelRefreshLoop()
+    }
+
+    private func startQuickMenuLevelRefreshLoop() {
+        quickMenuRefreshTask?.cancel()
+        quickMenuRefreshTask = Task { @MainActor in
+            while !Task.isCancelled && quickMenuState.isVisible {
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled, quickMenuState.isVisible else { break }
+                audioOutput.refreshVolume()
+                mediaControl.refreshBrightness(for: quickMenuDisplayID)
+            }
+        }
+    }
+
+    private func openQuickMenuAudioList() {
+        audioOutput.refreshDevices()
+        quickMenuState.selectedAudioIndex = audioOutput.outputDevices.firstIndex(where: { $0.id == audioOutput.activeDeviceID }) ?? 0
+        withAnimation(.easeOut(duration: 0.16)) {
+            quickMenuState.isPickingAudioOutput = true
+        }
+    }
+
+    private func hideQuickMenuPanel() {
+        quickMenuRefreshTask?.cancel()
+        quickMenuRefreshTask = nil
+        quickMenuDisplayID = nil
+        quickMenuPanel.hide()
+        if route == .youtubeTV {
+            youtubeController.setQuickMenuOpen(false)
+        }
+        quickMenuState.isVisible = false
+        quickMenuState.isPickingAudioOutput = false
+        quickMenuExternalApp = nil
+        gamepadManager.isQuickMenuActive = false
+    }
+
+    private func dismissQuickMenu() {
+        let wasInYouTube = (route == .youtubeTV && quickMenuExternalApp == nil && NSApplication.shared.isActive)
+        hideQuickMenuPanel()
+        if wasInYouTube {
+            youtubeController.focusWebView()
+        }
+    }
+
+    private func handleQuickMenuAction(_ action: GamepadAction) {
+        if quickMenuState.isPickingAudioOutput {
+            let devices = audioOutput.outputDevices
+            switch action {
+            case .up:
+                if quickMenuState.selectedAudioIndex > 0 {
+                    quickMenuState.selectedAudioIndex -= 1
+                }
+            case .down:
+                if quickMenuState.selectedAudioIndex + 1 < devices.count {
+                    quickMenuState.selectedAudioIndex += 1
+                }
+            case .confirm:
+                if devices.indices.contains(quickMenuState.selectedAudioIndex) {
+                    let chosen = devices[quickMenuState.selectedAudioIndex]
+                    _ = audioOutput.selectDevice(chosen)
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        quickMenuState.isPickingAudioOutput = false
+                    }
+                    if NSApplication.shared.isActive {
+                        showToast("Audio: \(chosen.name)")
+                    }
+                }
+            case .back, .left:
+                withAnimation(.easeOut(duration: 0.16)) {
+                    quickMenuState.isPickingAudioOutput = false
+                }
+            case .menu:
+                dismissQuickMenu()
+            default:
+                break
+            }
+            return
+        }
+
+        let options = quickMenuState.options
+        guard let idx = options.firstIndex(of: quickMenuState.selectedOption) else {
+            quickMenuState.selectedOption = options.first ?? .resume
+            return
+        }
+
+        let step: Float = 1.0 / 16.0
+        switch action {
+        case .up:
+            if idx > 0 { quickMenuState.selectedOption = options[idx - 1] }
+        case .down:
+            if idx + 1 < options.count { quickMenuState.selectedOption = options[idx + 1] }
+        case .left:
+            switch quickMenuState.selectedOption {
+            case .volume:
+                if !audioOutput.adjustVolume(by: -step) {
+                    mediaControl.performMediaAction(.volumeDown)
+                }
+            case .brightness:
+                mediaControl.adjustBrightness(by: -step, for: quickMenuDisplayID)
+            default:
+                break
+            }
+        case .right:
+            switch quickMenuState.selectedOption {
+            case .volume:
+                if !audioOutput.adjustVolume(by: step) {
+                    mediaControl.performMediaAction(.volumeUp)
+                }
+            case .brightness:
+                mediaControl.adjustBrightness(by: step, for: quickMenuDisplayID)
+            case .audioOutput:
+                openQuickMenuAudioList()
+            default:
+                break
+            }
+        case .confirm:
+            executeQuickMenuOption(quickMenuState.selectedOption)
+        case .back, .menu:
+            dismissQuickMenu()
+        default:
+            break
+        }
+    }
+
+    private func executeQuickMenuOption(_ option: QuickMenuOption) {
+        switch option {
+        case .resume:
+            dismissQuickMenu()
+        case .volume:
+            if !audioOutput.toggleMute() {
+                mediaControl.performMediaAction(.volumeMute)
+            }
+        case .brightness:
+            break
+        case .audioOutput:
+            openQuickMenuAudioList()
+        case .reload:
+            hideQuickMenuPanel()
+            youtubeController.reload()
+            youtubeController.focusWebView()
+        case .returnToHub:
+            launcher.bringSlumberToFront()
+            returnToHub()
+        case .quitApp:
+            if let external = quickMenuExternalApp {
+                let name = external.localizedName ?? "la app"
+                hideQuickMenuPanel()
+                external.terminate()
+                launcher.bringSlumberToFront()
+                returnToHub()
+                showToast("Cerrado: \(name)")
+            } else if route == .youtubeTV {
+                returnToHub()
+                showToast("YouTube TV cerrado")
+            }
+        }
+    }
+
     private func handleEscape() {
+        if quickMenuState.isVisible {
+            if quickMenuState.isPickingAudioOutput {
+                quickMenuState.isPickingAudioOutput = false
+            } else {
+                dismissQuickMenu()
+            }
+            return
+        }
+
+        if mapperPickerButton != nil {
+            withAnimation(.easeOut(duration: 0.16)) {
+                mapperPickerButton = nil
+            }
+            return
+        }
+
+        if isMapperCapturingButton {
+            isMapperCapturingButton = false
+            return
+        }
+
         if packageManager.pendingConfirmation != nil {
             packageManager.cancelPendingInstall()
             return
@@ -720,14 +1054,16 @@ struct ContentView: View {
         case .gamepadRadar(let returnToSettings):
             openControllerSettings(returnToSettings: returnToSettings)
         case .youtubeTV:
-            if isYouTubeOverlayVisible {
-                isYouTubeOverlayVisible = false
-                youtubeController.focusWebView()
-            }
+            break
         }
     }
 
     private func handleDirection(_ direction: GamepadDirection) {
+        if quickMenuState.isVisible {
+            handleQuickMenuAction(direction.action)
+            return
+        }
+
         if let optionsItem = appOptionsItem {
             if direction == .up {
                 handleAppOptionsAction(.up, item: optionsItem)
@@ -752,6 +1088,11 @@ struct ContentView: View {
     }
 
     private func handleConfirm() {
+        if quickMenuState.isVisible {
+            handleQuickMenuAction(.confirm)
+            return
+        }
+
         if packageManager.pendingConfirmation != nil {
             Task { await packageManager.confirmPendingInstall() }
             return
@@ -969,71 +1310,200 @@ struct ContentView: View {
         }
     }
 
+    private func handleSystemControlAction(_ action: SystemControlAction) {
+        switch action {
+        case .none:
+            break
+        case .toggleFullScreen:
+            if NSApplication.shared.isActive {
+                windowController.toggleFullScreen()
+            } else {
+                accessibilityControl.toggleFrontmostAppFullScreen()
+            }
+        case .toggleDisplayMode:
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                settings.displayModePreference = settings.displayModePreference.next
+            }
+            showToast("Modo: \(settings.displayModePreference.displayLabel(detectedMode: displayModeManager.detectedMode))")
+        case .openQuickMenu:
+            if quickMenuState.isVisible {
+                dismissQuickMenu()
+            } else {
+                openQuickMenu(forExternalApp: currentFrontmostExternalApp(), startInAudioList: false)
+            }
+        case .openSettings:
+            if route == .hub {
+                openSettings()
+            } else if route == .settings {
+                returnToHub()
+            }
+        case .openAppOptions:
+            if route == .hub, hubItems.indices.contains(hubFocusedIndex) {
+                openAppOptions(hubItems[hubFocusedIndex])
+            }
+        case .reloadPage:
+            if route == .youtubeTV {
+                youtubeController.reload()
+                showToast("Recargando YouTube TV…")
+            }
+        case .quitCurrentApp:
+            if !NSApplication.shared.isActive {
+                if let closedName = accessibilityControl.quitFrontmostExternalApp() {
+                    hideQuickMenuPanel()
+                    launcher.bringSlumberToFront()
+                    returnToHub()
+                    showToast("Cerrado: \(closedName)")
+                }
+            } else if route == .youtubeTV {
+                returnToHub()
+                showToast("YouTube TV cerrado")
+            } else if route != .hub {
+                returnToHub()
+            }
+        case .focusSlumber:
+            hideQuickMenuPanel()
+            launcher.bringSlumberToFront()
+            if route != .youtubeTV {
+                isRootFocused = true
+            }
+        case .returnToHub:
+            launcher.bringSlumberToFront()
+            returnToHub()
+            showToast("De vuelta en Slumber")
+        case .cycleAudioOutput:
+            if quickMenuState.isVisible && quickMenuState.isPickingAudioOutput {
+                dismissQuickMenu()
+            } else {
+                openQuickMenu(forExternalApp: currentFrontmostExternalApp(), startInAudioList: true)
+            }
+        case .switchPalette:
+            quickSwitchPalette()
+        case .hideCursor:
+            windowController.hideCursorNow()
+        case .volumeUp, .volumeDown, .volumeMute, .brightnessUp, .brightnessDown:
+            mediaControl.performMediaAction(action)
+            if quickMenuState.isVisible {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(60))
+                    audioOutput.refreshVolume()
+                    mediaControl.refreshBrightness(for: quickMenuDisplayID)
+                }
+            }
+        case .mediaPlayPause, .mediaNext, .mediaPrevious, .sleepMac:
+            mediaControl.performMediaAction(action)
+        case .youtubePlayPause, .youtubeToggleCaptions, .youtubeOpenSearch, .youtubeSpeedDown, .youtubeSpeedUp, .vacuumTubeOpenSettings, .youtubeCopyVideoURL:
+            if route == .youtubeTV && NSApplication.shared.isActive {
+                youtubeController.performYouTubeAction(action) { message in
+                    showToast(message)
+                }
+            } else {
+                accessibilityControl.performYouTubeAction(action)
+            }
+        }
+    }
+
+    private func currentFrontmostExternalApp() -> NSRunningApplication? {
+        guard !NSApplication.shared.isActive,
+              let front = NSWorkspace.shared.frontmostApplication,
+              let bundleID = front.bundleIdentifier else {
+            return nil
+        }
+        let protected: Set<String> = [
+            Bundle.main.bundleIdentifier ?? "com.alvarowadpersonalteam.slumber",
+            "com.apple.finder",
+            "com.apple.dock",
+            "com.apple.WindowManager",
+            "com.apple.loginwindow",
+            "com.apple.SystemUIServer",
+        ]
+        return protected.contains(bundleID) ? nil : front
+    }
+
+    private func handleMapperPickerAction(_ action: GamepadAction, for button: MappableControllerButton) {
+        let choices = ControllerPickerChoice.allChoices(scopeKey: mapperScopeKey)
+        guard let idx = choices.firstIndex(of: mapperPickerSelection) else {
+            mapperPickerSelection = choices.first ?? .action(.none)
+            return
+        }
+
+        switch action {
+        case .up:
+            if idx > 0 { mapperPickerSelection = choices[idx - 1] }
+        case .down:
+            if idx + 1 < choices.count { mapperPickerSelection = choices[idx + 1] }
+        case .confirm:
+            switch mapperPickerSelection {
+            case .inheritGlobal:
+                profileStore.clearOverride(for: button, scopeKey: mapperScopeKey)
+            case .action(let chosen):
+                profileStore.setBinding(chosen, for: button, scopeKey: mapperScopeKey)
+            }
+            withAnimation(.easeOut(duration: 0.16)) {
+                mapperPickerButton = nil
+            }
+        case .back, .menu:
+            withAnimation(.easeOut(duration: 0.16)) {
+                mapperPickerButton = nil
+            }
+        default:
+            break
+        }
+    }
+
     private func moveControllerSettingsFocus(_ direction: GamepadDirection) {
-        let next: ControllerSettingsFocusItem = switch controllerSettingsFocusedItem {
-        case .openGamepad3D:
-            direction == .down ? .cycleDeadzone : .openGamepad3D
-        case .cycleDeadzone:
+        if let pickerBtn = mapperPickerButton {
+            handleMapperPickerAction(direction.action, for: pickerBtn)
+            return
+        }
+
+        let leftCol: [MappableControllerButton] = [.lb, .lt, .l4, .l3, .pl]
+        let centerRow: [MappableControllerButton] = [.view, .home, .menu, .square]
+        let rightCol: [MappableControllerButton] = [.rb, .rt, .r4, .y, .x, .b, .a, .r3, .pr]
+
+        var next = mapperFocusedButton
+        if let i = leftCol.firstIndex(of: mapperFocusedButton) {
             switch direction {
-            case .up: .openGamepad3D
-            case .down: .cycleRescueCursorSpeed
-            case .left, .right:
-                {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                        profileStore.cycleActiveDeadzone()
-                    }
-                    return .cycleDeadzone
-                }()
+            case .up: if i > 0 { next = leftCol[i - 1] }
+            case .down: if i + 1 < leftCol.count { next = leftCol[i + 1] }
+            case .right: next = (i < 2) ? .view : rightCol[min(i, rightCol.count - 1)]
+            case .left: break
             }
-        case .cycleRescueCursorSpeed:
+        } else if let i = centerRow.firstIndex(of: mapperFocusedButton) {
             switch direction {
-            case .up: .cycleDeadzone
-            case .down: .toggleCaptureHomeButton
-            case .left, .right:
-                {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                        profileStore.cycleActiveRescueCursorSpeed()
-                    }
-                    return .cycleRescueCursorSpeed
-                }()
+            case .left: next = (i > 0) ? centerRow[i - 1] : .lb
+            case .right: next = (i + 1 < centerRow.count) ? centerRow[i + 1] : .rb
+            case .down: next = (i < 2) ? .l3 : .r3
+            case .up: break
             }
-        case .toggleCaptureHomeButton:
+        } else if let i = rightCol.firstIndex(of: mapperFocusedButton) {
             switch direction {
-            case .up: .cycleRescueCursorSpeed
-            case .down: .toggleCaptureHomeButton
-            case .left, .right:
-                {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                        settings.captureHomeButton.toggle()
-                    }
-                    return .toggleCaptureHomeButton
-                }()
+            case .up: if i > 0 { next = rightCol[i - 1] }
+            case .down: if i + 1 < rightCol.count { next = rightCol[i + 1] }
+            case .left: next = (i < 2) ? .square : leftCol[min(i, leftCol.count - 1)]
+            case .right: break
             }
         }
 
-        if next != controllerSettingsFocusedItem {
-            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                controllerSettingsFocusedItem = next
+        if next != mapperFocusedButton {
+            withAnimation(.easeOut(duration: 0.14)) {
+                mapperFocusedButton = next
             }
         }
     }
 
     private func activateFocusedControllerSetting(returnToSettings: Bool) {
-        switch controllerSettingsFocusedItem {
-        case .openGamepad3D:
-            openRadar(returnToSettings: returnToSettings)
-        case .cycleDeadzone:
-            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                profileStore.cycleActiveDeadzone()
-            }
-        case .cycleRescueCursorSpeed:
-            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                profileStore.cycleActiveRescueCursorSpeed()
-            }
-        case .toggleCaptureHomeButton:
-            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                settings.captureHomeButton.toggle()
-            }
+        if let pickerBtn = mapperPickerButton {
+            handleMapperPickerAction(.confirm, for: pickerBtn)
+            return
+        }
+        let resolved = profileStore.activeProfile.resolvedAction(for: mapperFocusedButton, scopeKey: mapperScopeKey)
+        if mapperScopeKey != ControllerBindingScope.globalKey && resolved.isInherited {
+            mapperPickerSelection = .inheritGlobal
+        } else {
+            mapperPickerSelection = .action(resolved.action)
+        }
+        withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
+            mapperPickerButton = mapperFocusedButton
         }
     }
 

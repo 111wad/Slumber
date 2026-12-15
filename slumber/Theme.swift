@@ -383,7 +383,7 @@ final class AppSettingsStore {
         if UserDefaults.standard.object(forKey: Self.captureHomeButtonKey) != nil {
             self.captureHomeButton = UserDefaults.standard.bool(forKey: Self.captureHomeButtonKey)
         } else {
-            self.captureHomeButton = false
+            self.captureHomeButton = true
         }
 
         if UserDefaults.standard.object(forKey: Self.youtubeAdBlockerKey) != nil {
