@@ -4,10 +4,12 @@ import SwiftUI
 struct HubView: View {
     let items: [HubAppItem]
     @Binding var focusedIndex: Int
+    @Binding var isQuitButtonFocused: Bool
     let theme: SlumberTheme
     let displayMode: ActiveDisplayMode
     let gamepadManager: GamepadManager
     let networkMonitor: NetworkStatusMonitor
+    let macBatteryMonitor: MacBatteryMonitor
     let launcher: AppLauncherService
     let packageManager: PackageManagerService
     let toastMessage: String?
@@ -16,6 +18,7 @@ struct HubView: View {
     let onOpenPackages: () -> Void
     let onOpenSettings: () -> Void
     let onOpenRadar: () -> Void
+    let onRequestQuit: () -> Void
 
     private var columnCount: Int {
         displayMode.hubColumnCount
@@ -42,9 +45,10 @@ struct HubView: View {
                     topBar
                         .padding(.horizontal, horizontalPadding)
                         .padding(.top, isTV ? 34 : 26)
-                        .padding(.bottom, isTV ? 28 : 18)
+                        .padding(.bottom, isTV ? 4 : 0)
+                        .zIndex(10)
 
-                    Spacer(minLength: 10)
+                    Spacer(minLength: 4)
 
                     ScrollViewReader { scrollProxy in
                         ScrollView(.vertical, showsIndicators: false) {
@@ -61,28 +65,32 @@ struct HubView: View {
                                         appIcon: resolvedAppIcon(for: item),
                                         theme: theme,
                                         accent: theme.accent(for: item.accentIndex),
-                                        isFocused: focusedIndex == index,
+                                        isFocused: !isQuitButtonFocused && focusedIndex == index,
                                         tileAspect: tileAspect,
                                         isTVMode: isTV
                                     )
                                     .id(index)
                                     .onHover { hovering in
-                                        if hovering && focusedIndex != index {
+                                        if hovering && (isQuitButtonFocused || focusedIndex != index) {
                                             withAnimation(.spring(response: 0.24, dampingFraction: 0.80)) {
+                                                isQuitButtonFocused = false
                                                 focusedIndex = index
                                             }
                                         }
                                     }
                                     .onTapGesture {
+                                        isQuitButtonFocused = false
                                         focusedIndex = index
                                         onSelectItem(item)
                                     }
                                     .contextMenu {
                                         Button("Abrir \(item.title)") {
+                                            isQuitButtonFocused = false
                                             focusedIndex = index
                                             onSelectItem(item)
                                         }
                                         Button("Opciones de \(item.title)…") {
+                                            isQuitButtonFocused = false
                                             focusedIndex = index
                                             onOpenAppOptions(item)
                                         }
@@ -90,20 +98,24 @@ struct HubView: View {
                                 }
                             }
                             .padding(.horizontal, horizontalPadding)
-                            .padding(.vertical, 26)
+                            .padding(.top, isTV ? 60 : 46)
+                            .padding(.bottom, isTV ? 52 : 40)
                         }
+                        .scrollClipDisabled(true)
                         .onChange(of: focusedIndex) { _, newIndex in
                             withAnimation(.easeOut(duration: 0.2)) {
                                 scrollProxy.scrollTo(newIndex, anchor: .center)
                             }
                         }
                     }
+                    .zIndex(1)
 
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 4)
 
                     bottomBar
                         .padding(.horizontal, horizontalPadding)
                         .padding(.bottom, isTV ? 30 : 22)
+                        .zIndex(10)
                 }
 
                 if let toastMessage {
@@ -112,6 +124,7 @@ struct HubView: View {
                         toastBanner(toastMessage)
                             .padding(.bottom, 84)
                     }
+                    .zIndex(20)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -172,6 +185,10 @@ struct HubView: View {
 
                 networkStatusPill
 
+                if let battery = macBatteryMonitor.reading {
+                    macBatteryPill(battery)
+                }
+
                 Button(action: onOpenSettings) {
                     displayModePill
                 }
@@ -183,6 +200,8 @@ struct HubView: View {
                 .buttonStyle(.plain)
 
                 clockPill
+
+                quitSlumberButton
             }
         }
     }
@@ -286,6 +305,61 @@ struct HubView: View {
         }
     }
 
+    private func macBatteryPill(_ battery: MacBatteryReading) -> some View {
+        let iconColor: Color = switch battery.state {
+        case .charging, .full:
+            Color(hex: 0x4ADE80)
+        case .pausedOrLimited:
+            Color(hex: 0xFBBF24)
+        case .discharging:
+            battery.isLow ? Color(hex: 0xF87171) : theme.textPrimary
+        }
+
+        let borderColor: Color = switch battery.state {
+        case .charging, .full:
+            Color(hex: 0x4ADE80).opacity(0.38)
+        case .pausedOrLimited:
+            Color(hex: 0xFBBF24).opacity(0.45)
+        case .discharging:
+            battery.isLow ? Color(hex: 0xF87171).opacity(0.45) : theme.borderSubtle
+        }
+
+        return HStack(spacing: 5) {
+            Image(systemName: "laptopcomputer")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(theme.textMuted)
+
+            HStack(spacing: 2) {
+                Image(systemName: battery.symbolName)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(iconColor)
+
+                if battery.state == .pausedOrLimited {
+                    Image(systemName: "pause.circle.fill")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(iconColor)
+                } else if battery.state == .full {
+                    Image(systemName: "powerplug.fill")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(iconColor)
+                }
+            }
+
+            Text("\(battery.percentage)%")
+                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                .foregroundStyle(battery.isLow ? Color(hex: 0xF87171) : theme.textPrimary)
+        }
+        .fixedSize()
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+        .background(theme.surfacePill, in: Capsule())
+        .overlay(Capsule().strokeBorder(borderColor, lineWidth: 1))
+        .help(battery.helpText)
+        .onTapGesture {
+            macBatteryMonitor.refresh()
+        }
+    }
+
     private var displayModePill: some View {
         HStack(spacing: 7) {
             Image(systemName: displayMode.systemImage)
@@ -325,13 +399,61 @@ struct HubView: View {
         }
     }
 
+    private var quitSlumberButton: some View {
+        let isFocused = isQuitButtonFocused
+        return Button(action: onRequestQuit) {
+            HStack(spacing: isFocused ? 6 : 0) {
+                Image(systemName: "power")
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundStyle(isFocused ? Color.white : Color(hex: 0xF87171))
+
+                if isFocused {
+                    Text("Salir")
+                        .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(Color.white)
+                }
+            }
+            .fixedSize()
+            .padding(.horizontal, isFocused ? 13 : 10.5)
+            .padding(.vertical, 8.5)
+            .background(
+                (isFocused ? Color(hex: 0xDC2626) : theme.surfacePanel),
+                in: Capsule()
+            )
+            .overlay(
+                Capsule().strokeBorder(
+                    LinearGradient(
+                        colors: isFocused ? theme.focusRingColors : [Color(hex: 0xF87171).opacity(0.35), theme.borderSubtle],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: isFocused ? 2.2 : 1
+                )
+            )
+            .shadow(color: isFocused ? Color(hex: 0xEF4444).opacity(0.55) : .clear, radius: isFocused ? 14 : 0, y: isFocused ? 3 : 0)
+            .scaleEffect(isFocused ? 1.07 : 1.0)
+            .animation(.spring(response: 0.22, dampingFraction: 0.80), value: isFocused)
+        }
+        .buttonStyle(.plain)
+        .help("Cerrar Slumber (↑ desde la fila superior con el mando)")
+        .onHover { hovering in
+            if hovering {
+                withAnimation(.spring(response: 0.22, dampingFraction: 0.80)) {
+                    isQuitButtonFocused = true
+                }
+            }
+        }
+    }
+
     private var bottomBar: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 14) {
             ConsoleKeycapHint(key: "↑↓←→", label: "Mover", theme: theme)
-            ConsoleKeycapHint(key: "A", label: "Abrir", theme: theme, emphasized: true)
-            ConsoleKeycapHint(key: "View (-)", label: "Opciones de app", theme: theme)
+            ConsoleKeycapHint(key: "A", label: isQuitButtonFocused ? "Cerrar Slumber" : "Abrir", theme: theme, emphasized: true)
+            ConsoleKeycapHint(key: "B", label: "Salir", theme: theme)
+            ConsoleKeycapHint(key: "View (-)", label: "Opciones", theme: theme)
             ConsoleKeycapHint(key: "X", label: "Paleta", theme: theme)
             ConsoleKeycapHint(key: "Y", label: "Ajustes", theme: theme)
+            ConsoleKeycapHint(key: "Menú (+)", label: "Audio / Salir", theme: theme)
 
             Spacer()
 

@@ -30,6 +30,14 @@ enum ExternalAppTarget: String, Sendable, Equatable {
         }
     }
 
+    var defaultAppBundleName: String {
+        switch self {
+        case .steamBigPicture: "Steam.app"
+        case .plex: "Plex HTPC.app"
+        case .infuse: "Infuse.app"
+        }
+    }
+
     /// Steam Big Picture entra en passthrough estricto para no interferir nunca con Steam Input ni juegos.
     var usesStrictPassthrough: Bool {
         self == .steamBigPicture
@@ -64,6 +72,49 @@ final class AppLauncherService {
         "QT_SCALE_FACTOR_ROUNDING_POLICY",
     ]
 
+    static func resolvedVacuumTubeAppURL(customInstallDirectory: String? = nil) -> URL? {
+        if let customDir = customInstallDirectory, !customDir.isEmpty {
+            let customURL = URL(fileURLWithPath: customDir).appendingPathComponent("VacuumTube.app")
+            if FileManager.default.fileExists(atPath: customURL.path) {
+                return customURL
+            }
+        }
+        if FileManager.default.fileExists(atPath: vacuumTubeAppPath) {
+            return URL(fileURLWithPath: vacuumTubeAppPath)
+        }
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: vacuumTubeBundleID),
+           !url.path.contains("/.Trash/") {
+            return url
+        }
+        return nil
+    }
+
+    static func resolvedAppURL(
+        bundleIDs: [String],
+        appBundleName: String?,
+        customInstallDirectory: String?
+    ) -> URL? {
+        if let appBundleName {
+            if let customDir = customInstallDirectory, !customDir.isEmpty {
+                let customURL = URL(fileURLWithPath: customDir).appendingPathComponent(appBundleName)
+                if FileManager.default.fileExists(atPath: customURL.path) {
+                    return customURL
+                }
+            }
+            let standardURL = URL(fileURLWithPath: "/Applications").appendingPathComponent(appBundleName)
+            if FileManager.default.fileExists(atPath: standardURL.path) {
+                return standardURL
+            }
+        }
+        for bundleID in bundleIDs {
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID),
+               !url.path.contains("/.Trash/") {
+                return url
+            }
+        }
+        return nil
+    }
+
     static var vacuumTubeConfigURL: URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support", isDirectory: true)
@@ -85,6 +136,7 @@ final class AppLauncherService {
     var isBraveInstalled: Bool = false
     var isVacuumTubeInstalled: Bool = false
     var resolvedPlexDisplayName: String = "Plex HTPC"
+    var customInstallDirectoryPath: String?
 
     /// Cache de iconos reales (.icns) extraídos de /Applications para las tarjetas del Hub.
     var appIcons: [ExternalAppTarget: NSImage] = [:]
@@ -129,10 +181,22 @@ final class AppLauncherService {
         installedTargets = found
         appIcons = loadedIcons
 
-        isPlexHTPCInstalled = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.plexHTPCBundleID) != nil
-        isPlexServerInstalled = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.plexServerBundleID) != nil
-        isBraveInstalled = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.braveBundleID) != nil
-        isVacuumTubeInstalled = FileManager.default.fileExists(atPath: Self.vacuumTubeAppPath)
+        isPlexHTPCInstalled = Self.resolvedAppURL(
+            bundleIDs: [Self.plexHTPCBundleID],
+            appBundleName: "Plex HTPC.app",
+            customInstallDirectory: customInstallDirectoryPath
+        ) != nil
+        isPlexServerInstalled = Self.resolvedAppURL(
+            bundleIDs: [Self.plexServerBundleID],
+            appBundleName: "Plex Media Server.app",
+            customInstallDirectory: customInstallDirectoryPath
+        ) != nil
+        isBraveInstalled = Self.resolvedAppURL(
+            bundleIDs: [Self.braveBundleID],
+            appBundleName: "Brave Browser.app",
+            customInstallDirectory: customInstallDirectoryPath
+        ) != nil
+        isVacuumTubeInstalled = Self.resolvedVacuumTubeAppURL(customInstallDirectory: customInstallDirectoryPath) != nil
         resolvedPlexDisplayName = "Plex HTPC"
     }
 
@@ -174,8 +238,12 @@ final class AppLauncherService {
 
     /// Motor YouTube 2: Brave en modo app sin bordes + Brave Shields AdBlock + perfil aislado de Slumber.
     func launchBraveYouTubeTV(forceFullScreen: Bool = true) -> LaunchOutcome {
-        guard let braveURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.braveBundleID) else {
-            return .notInstalled(message: "Brave Browser no está instalado en /Applications.")
+        guard let braveURL = Self.resolvedAppURL(
+            bundleIDs: [Self.braveBundleID],
+            appBundleName: "Brave Browser.app",
+            customInstallDirectory: customInstallDirectoryPath
+        ) else {
+            return .notInstalled(message: "Brave Browser no está instalado.")
         }
 
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -213,7 +281,7 @@ final class AppLauncherService {
         forceFullScreen: Bool = true,
         accessibilityGranted: Bool = false
     ) async -> LaunchOutcome {
-        guard FileManager.default.fileExists(atPath: Self.vacuumTubeAppPath) else {
+        guard let appURL = Self.resolvedVacuumTubeAppURL(customInstallDirectory: customInstallDirectoryPath) else {
             return .notInstalled(message: "VacuumTube no está instalado. Instálalo desde el Gestor de Paquetes.")
         }
 
@@ -248,12 +316,12 @@ final class AppLauncherService {
             }
         }
 
-        guard runCleanOpen(arguments: ["-a", Self.vacuumTubeAppPath]) else {
+        guard runCleanOpen(arguments: ["-a", appURL.path]) else {
             return .failed(message: "No se pudo abrir VacuumTube.")
         }
 
         focusRestoreTask?.cancel()
-        let vtBundleID = Bundle(path: Self.vacuumTubeAppPath)?.bundleIdentifier ?? Self.vacuumTubeBundleID
+        let vtBundleID = Bundle(url: appURL)?.bundleIdentifier ?? Self.vacuumTubeBundleID
         lastLaunchedExternalBundleID = vtBundleID
         refreshVacuumTubeStatus(accessibilityGranted: accessibilityGranted)
         if forceFullScreen {
@@ -521,12 +589,11 @@ final class AppLauncherService {
     }
 
     private func applicationURL(for target: ExternalAppTarget) -> URL? {
-        for bundleID in target.candidateBundleIdentifiers {
-            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-                return url
-            }
-        }
-        return nil
+        Self.resolvedAppURL(
+            bundleIDs: target.candidateBundleIdentifiers,
+            appBundleName: target.defaultAppBundleName,
+            customInstallDirectory: customInstallDirectoryPath
+        )
     }
 
     // MARK: - Workspace Session Tracking

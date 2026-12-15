@@ -259,33 +259,33 @@ struct SlumberTheme: Sendable {
 }
 
 enum YouTubeEnginePreference: String, CaseIterable, Identifiable, Sendable {
+    case vacuumTube = "vacuum_tube"
     case integrated = "integrated"
     case braveTV = "brave_tv"
-    case vacuumTube = "vacuum_tube"
 
     var id: String { rawValue }
 
     var displayName: String {
         switch self {
-        case .integrated: "Integrado (WKWebView)"
+        case .vacuumTube: "VacuumTube (Recomendado · AdBlock + SponsorBlock)"
+        case .integrated: "YouTube Integrado (Módulo WKWebView · 0 MB)"
         case .braveTV: "Brave TV (Chromium + Shields)"
-        case .vacuumTube: "VacuumTube (AdBlock + SponsorBlock)"
         }
     }
 
     var shortLabel: String {
         switch self {
+        case .vacuumTube: "VacuumTube"
         case .integrated: "Integrado"
         case .braveTV: "Brave TV"
-        case .vacuumTube: "VacuumTube"
         }
     }
 
     var next: YouTubeEnginePreference {
         switch self {
+        case .vacuumTube: .integrated
         case .integrated: .braveTV
         case .braveTV: .vacuumTube
-        case .vacuumTube: .integrated
         }
     }
 }
@@ -298,6 +298,8 @@ final class AppSettingsStore {
     private static let captureHomeButtonKey = "slumber.captureHomeButton"
     private static let youtubeAdBlockerKey = "slumber.youtubeAdBlockerEnabled"
     private static let youtubeEngineKey = "slumber.youtubeEnginePreference"
+    private static let integratedYouTubeInstalledKey = "slumber.integratedYouTubeInstalled"
+    private static let packageInstallDirectoryKey = "slumber.packageInstallDirectoryPath"
     private static let displayModeKey = "slumber.displayModePreference"
     private static let forceExternalFullScreenKey = "slumber.forceExternalAppsFullScreen"
     private static let infuseGyroMouseKey = "slumber.infuseGyroMouseEnabled"
@@ -350,11 +352,48 @@ final class AppSettingsStore {
         }
     }
 
-    /// Motor de YouTube preferido (configurable en Opciones de YouTube desde el Hub).
-    var youtubeEnginePreference: YouTubeEnginePreference {
+    /// Indica si el usuario ha instalado/activado explícitamente el módulo opcional YouTube Integrado (WKWebView).
+    /// Ninguna de las 3 opciones de YouTube viene instalada de fábrica.
+    var isIntegratedYouTubeInstalled: Bool {
         didSet {
-            UserDefaults.standard.set(youtubeEnginePreference.rawValue, forKey: Self.youtubeEngineKey)
+            UserDefaults.standard.set(isIntegratedYouTubeInstalled, forKey: Self.integratedYouTubeInstalledKey)
         }
+    }
+
+    /// Motor de YouTube elegido por el usuario (`nil` hasta que instale o seleccione uno; ninguno viene preinstalado).
+    var youtubeEnginePreference: YouTubeEnginePreference? {
+        didSet {
+            if let youtubeEnginePreference {
+                UserDefaults.standard.set(youtubeEnginePreference.rawValue, forKey: Self.youtubeEngineKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.youtubeEngineKey)
+            }
+        }
+    }
+
+    /// Carpeta personalizada donde instalar apps/paquetes (p. ej. un SSD externo). `nil` = `/Applications`.
+    var customPackageInstallDirectoryPath: String? {
+        didSet {
+            if let path = customPackageInstallDirectoryPath?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !path.isEmpty,
+               path != "/Applications" {
+                if customPackageInstallDirectoryPath != path {
+                    customPackageInstallDirectoryPath = path
+                    return
+                }
+                UserDefaults.standard.set(path, forKey: Self.packageInstallDirectoryKey)
+            } else {
+                if customPackageInstallDirectoryPath != nil {
+                    customPackageInstallDirectoryPath = nil
+                    return
+                }
+                UserDefaults.standard.removeObject(forKey: Self.packageInstallDirectoryKey)
+            }
+        }
+    }
+
+    var effectivePackageInstallDirectoryPath: String {
+        customPackageInstallDirectoryPath ?? "/Applications"
     }
 
     var theme: SlumberTheme {
@@ -402,11 +441,24 @@ final class AppSettingsStore {
             self.youtubeAdBlockerEnabled = true
         }
 
-        if let rawEngine = UserDefaults.standard.string(forKey: Self.youtubeEngineKey),
-           let savedEngine = YouTubeEnginePreference(rawValue: rawEngine) {
-            self.youtubeEnginePreference = savedEngine
+        let savedEngine = UserDefaults.standard.string(forKey: Self.youtubeEngineKey)
+            .flatMap(YouTubeEnginePreference.init(rawValue:))
+        self.youtubeEnginePreference = savedEngine
+
+        if UserDefaults.standard.object(forKey: Self.integratedYouTubeInstalledKey) != nil {
+            self.isIntegratedYouTubeInstalled = UserDefaults.standard.bool(forKey: Self.integratedYouTubeInstalledKey)
         } else {
-            self.youtubeEnginePreference = .integrated
+            // Migración suave: si el usuario ya había guardado explícitamente el motor integrado, conservarlo.
+            self.isIntegratedYouTubeInstalled = (savedEngine == .integrated)
+        }
+
+        if let savedDir = UserDefaults.standard.string(forKey: Self.packageInstallDirectoryKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !savedDir.isEmpty,
+           savedDir != "/Applications" {
+            self.customPackageInstallDirectoryPath = savedDir
+        } else {
+            self.customPackageInstallDirectoryPath = nil
         }
     }
 

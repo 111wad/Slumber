@@ -9,6 +9,8 @@ enum SettingsFocusItem: Equatable, Hashable, Sendable {
     case toggleFullScreenNow
     case requestAccessibility
     case openControllerSettings
+    case chooseInstallDirectory
+    case resetInstallDirectory
     case syncToICloud
     case importFromICloud
     case exportManualJSON
@@ -62,6 +64,7 @@ struct SettingsView: View {
                             paletteSection
                             windowSection
                             controllerSection
+                            storageSection
                             cloudSyncSection
                         }
                         .padding(.horizontal, 52)
@@ -425,9 +428,67 @@ struct SettingsView: View {
         }
     }
 
+    private var storageSection: some View {
+        let status = packageManager.installDirectoryStatus
+        let statusHint: String = if !status.isAvailable {
+            "\(status.path) · Unidad desconectada. Conecta el disco o restablece a /Applications."
+        } else if status.isIncompatibleFilesystem {
+            "\(status.path) · Aviso: \(status.filesystemFormat ?? "FAT/exFAT") puede romper apps .app; se recomienda APFS o Mac OS Plus."
+        } else {
+            "\(status.path) · Válido para apps .dmg/.zip (incl. disco externo APFS). Infuse (App Store) y juegos de Steam gestionan su propia ruta."
+        }
+
+        return VStack(alignment: .leading, spacing: 12) {
+            sectionTitle("Almacenamiento e instalación de paquetes", systemImage: "externaldrive.fill")
+
+            settingsRow(
+                title: "Carpeta de instalación de apps",
+                subtitle: statusHint,
+                systemImage: status.isExternalVolume ? "externaldrive.connected.to.line.below.fill" : "folder.fill",
+                focusTarget: .chooseInstallDirectory,
+                action: {
+                    if let result = packageManager.chooseInstallDirectoryWithPanel() {
+                        if result.accepted {
+                            settings.customPackageInstallDirectoryPath = result.selectedPath
+                        }
+                        onShowToast(result.message)
+                    }
+                }
+            ) {
+                actionCapsule(
+                    title: status.badgeLabel,
+                    isFocused: focusedItem == .chooseInstallDirectory
+                )
+            }
+            .id(SettingsFocusItem.chooseInstallDirectory)
+
+            if settings.customPackageInstallDirectoryPath != nil {
+                settingsRow(
+                    title: "Usar carpeta predeterminada (/Applications)",
+                    subtitle: "Vuelve a instalar los nuevos paquetes en la carpeta Aplicaciones del Mac",
+                    systemImage: "arrow.uturn.backward.circle.fill",
+                    focusTarget: .resetInstallDirectory,
+                    action: {
+                        settings.customPackageInstallDirectoryPath = nil
+                        if focusedItem == .resetInstallDirectory {
+                            focusedItem = .chooseInstallDirectory
+                        }
+                        onShowToast("Carpeta de instalación restablecida a /Applications.")
+                    }
+                ) {
+                    actionCapsule(
+                        title: "Restablecer",
+                        isFocused: focusedItem == .resetInstallDirectory
+                    )
+                }
+                .id(SettingsFocusItem.resetInstallDirectory)
+            }
+        }
+    }
+
     private var cloudSyncSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("Copia y sincronización (iCloud Drive / JSON)", systemImage: "icloud.fill")
+            sectionTitle("Copia completa (JSON) y futura nube", systemImage: "externaldrive.badge.icloud")
 
             settingsRow(
                 title: "Guardar configuración en iCloud Drive",
@@ -470,8 +531,8 @@ struct SettingsView: View {
             .id(SettingsFocusItem.importFromICloud)
 
             settingsRow(
-                title: "Exportar copia local en JSON",
-                subtitle: "Guarda un archivo slumber-config.json donde quieras para respaldo o compartir entre Macs",
+                title: "Exportar toda la configuración (JSON)",
+                subtitle: "Incluye paletas, pantalla, YouTube, carpeta de instalación, botón Home, giroscopio, perfiles de mando, macros y apps propias (schema v2)",
                 systemImage: "square.and.arrow.up.fill",
                 focusTarget: .exportManualJSON,
                 action: {
@@ -491,8 +552,8 @@ struct SettingsView: View {
             .id(SettingsFocusItem.exportManualJSON)
 
             settingsRow(
-                title: "Importar copia local desde JSON",
-                subtitle: "Carga un archivo slumber-config.json guardado anteriormente",
+                title: "Importar configuración completa (JSON)",
+                subtitle: "Restaura un archivo slumber-config.json (compatible con copias v1 y v2; la nube automática llegará más adelante)",
                 systemImage: "square.and.arrow.down.fill",
                 focusTarget: .importManualJSON,
                 action: {

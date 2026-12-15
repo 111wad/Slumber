@@ -10,12 +10,19 @@ enum QuickMenuOption: Equatable, Hashable, Sendable {
     case reload
     case returnToHub
     case quitApp
+    case quitSlumber
 
-    static func visibleOptions(showReload: Bool, showQuitApp: Bool, showReturnToHub: Bool) -> [QuickMenuOption] {
+    static func visibleOptions(
+        showReload: Bool,
+        showQuitApp: Bool,
+        showReturnToHub: Bool,
+        showQuitSlumber: Bool = false
+    ) -> [QuickMenuOption] {
         var list: [QuickMenuOption] = [.resume, .volume, .brightness, .audioOutput]
         if showReload { list.append(.reload) }
         if showReturnToHub { list.append(.returnToHub) }
         if showQuitApp { list.append(.quitApp) }
+        if showQuitSlumber { list.append(.quitSlumber) }
         return list
     }
 }
@@ -526,8 +533,10 @@ struct QuickExitMenuView: View {
                             }
                         }
                     }
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
                 }
+                .padding(.horizontal, -6)
                 .frame(maxHeight: 300)
                 .onChange(of: state.selectedAudioIndex) { _, target in
                     withAnimation(.easeOut(duration: 0.14)) {
@@ -546,7 +555,7 @@ struct QuickExitMenuView: View {
 
     private func actionRow(for option: QuickMenuOption) -> some View {
         let isFocused = state.selectedOption == option
-        let isDestructive = (option == .quitApp)
+        let isDestructive = (option == .quitApp || option == .quitSlumber)
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
         let (label, icon): (String, String) = switch option {
@@ -554,6 +563,7 @@ struct QuickExitMenuView: View {
         case .reload: ("Recargar página", "arrow.clockwise")
         case .returnToHub: ("Volver al Hub", "square.grid.2x2.fill")
         case .quitApp: (state.quitAppLabel, "xmark.circle.fill")
+        case .quitSlumber: ("Cerrar Slumber", "power")
         case .audioOutput: ("Cambiar salida de audio", "speaker.wave.2.fill")
         case .volume: ("Volumen", "speaker.wave.2.fill")
         case .brightness: ("Brillo", "sun.max.fill")

@@ -331,11 +331,17 @@ final class AccessibilityControlService {
             Self.postKeyPress(keyCode: CGKeyCode(kVK_LeftArrow), flags: .maskCommand)
         case .infusePictureInPicture:
             Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_P), flags: controlCommand)
+        case .infuseFloatOnTop:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_T), flags: controlCommand)
+        case .infuseToggleMultiSelect:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_E), flags: .maskCommand)
         case .infuseSeekForward:
             Self.postKeyPress(keyCode: CGKeyCode(kVK_RightArrow))
         case .infuseSeekBackward:
             Self.postKeyPress(keyCode: CGKeyCode(kVK_LeftArrow))
         case .infuseSpeedUp:
+            // Nota: en teclado Español ISO, `kVK_ANSI_RightBracket` con Shift envía `*` en lugar de `]`.
+            // Si no responde en tu distribución, personaliza este atajo en Infuse > Ajustes > Atajos.
             Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_RightBracket), flags: .maskShift)
         case .infuseSpeedDown:
             Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_LeftBracket), flags: .maskShift)

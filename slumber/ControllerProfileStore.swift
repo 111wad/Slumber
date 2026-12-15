@@ -356,6 +356,8 @@ nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiabl
     case infuseNextChapter
     case infusePreviousChapter
     case infusePictureInPicture
+    case infuseFloatOnTop
+    case infuseToggleMultiSelect
     case infuseSeekForward
     case infuseSeekBackward
     case infuseSpeedUp
@@ -407,7 +409,7 @@ nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiabl
         switch self {
         case .none: nil
         case .youtubePlayPause, .youtubeToggleCaptions, .youtubeOpenSearch, .youtubeSpeedDown, .youtubeSpeedUp, .vacuumTubeOpenSettings, .youtubeCopyVideoURL: .youtube
-        case .infusePlayPause, .infuseBack, .infuseMouseClick, .infuseToggleSubtitles, .infuseCycleSubtitles, .infuseCycleAudio, .infuseAdvancedOptions, .infuseNextVideo, .infusePreviousVideo, .infuseNextChapter, .infusePreviousChapter, .infusePictureInPicture, .infuseSeekForward, .infuseSeekBackward, .infuseSpeedUp, .infuseSpeedDown, .infuseNormalSpeed, .infuseVolumeUp, .infuseVolumeDown, .infuseMute, .infuseToggleFullScreen, .infuseToggleGyroMouse: .infuse
+        case .infusePlayPause, .infuseBack, .infuseMouseClick, .infuseToggleSubtitles, .infuseCycleSubtitles, .infuseCycleAudio, .infuseAdvancedOptions, .infuseNextVideo, .infusePreviousVideo, .infuseNextChapter, .infusePreviousChapter, .infusePictureInPicture, .infuseFloatOnTop, .infuseToggleMultiSelect, .infuseSeekForward, .infuseSeekBackward, .infuseSpeedUp, .infuseSpeedDown, .infuseNormalSpeed, .infuseVolumeUp, .infuseVolumeDown, .infuseMute, .infuseToggleFullScreen, .infuseToggleGyroMouse: .infuse
         case .plexPlayPause, .plexSearch, .plexInfo, .plexToggleSubtitles, .plexCycleSubtitles, .plexCycleAudio, .plexStop, .plexHome, .plexContextMenu, .plexPreviousChapter, .plexNextChapter, .plexAspectRatio, .plexMarkWatched: .plex
         case .volumeUp, .volumeDown, .volumeMute, .cycleAudioOutput: .audio
         case .brightnessUp, .brightnessDown, .toggleFullScreen, .toggleDisplayMode: .display
@@ -428,7 +430,7 @@ nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiabl
         case .vacuumTubeOpenSettings: "Abrir ajustes propios de VacuumTube"
         case .youtubeCopyVideoURL: "Copiar URL del vídeo"
         case .infusePlayPause: "Play / Pausa (Infuse)"
-        case .infuseBack: "Atrás / Escape (Infuse)"
+        case .infuseBack: "Atrás / Detener (Infuse)"
         case .infuseMouseClick: "Clic izquierdo (Infuse)"
         case .infuseToggleSubtitles: "Activar / desactivar subtítulos"
         case .infuseCycleSubtitles: "Siguiente pista de subtítulos"
@@ -439,8 +441,10 @@ nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiabl
         case .infuseNextChapter: "Siguiente capítulo"
         case .infusePreviousChapter: "Capítulo anterior"
         case .infusePictureInPicture: "Imagen en imagen (PiP)"
-        case .infuseSeekForward: "Avanzar 15 segundos"
-        case .infuseSeekBackward: "Retroceder 15 segundos"
+        case .infuseFloatOnTop: "Mantener siempre visible (Infuse)"
+        case .infuseToggleMultiSelect: "Alternar selección múltiple (Infuse)"
+        case .infuseSeekForward: "Avanzar 10 segundos"
+        case .infuseSeekBackward: "Retroceder 10 segundos"
         case .infuseSpeedUp: "Aumentar velocidad"
         case .infuseSpeedDown: "Reducir velocidad"
         case .infuseNormalSpeed: "Velocidad normal"
@@ -508,8 +512,10 @@ nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiabl
         case .infuseNextChapter, .plexNextChapter: "Cap. siguiente"
         case .infusePreviousChapter, .plexPreviousChapter: "Cap. anterior"
         case .infusePictureInPicture: "PiP"
-        case .infuseSeekForward: "Avanzar 15 s"
-        case .infuseSeekBackward: "Retroceder 15 s"
+        case .infuseFloatOnTop: "Flotar encima"
+        case .infuseToggleMultiSelect: "Multiselección"
+        case .infuseSeekForward: "Avanzar 10 s"
+        case .infuseSeekBackward: "Retroceder 10 s"
         case .infuseSpeedUp: "Velocidad +"
         case .infuseSpeedDown: "Velocidad −"
         case .infuseNormalSpeed: "Velocidad 1×"
@@ -571,8 +577,10 @@ nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiabl
         case .infuseNextChapter, .plexNextChapter: "forward.frame.fill"
         case .infusePreviousChapter, .plexPreviousChapter: "backward.frame.fill"
         case .infusePictureInPicture: "pip.fill"
-        case .infuseSeekForward: "goforward.15"
-        case .infuseSeekBackward: "gobackward.15"
+        case .infuseFloatOnTop: "macwindow.on.rectangle"
+        case .infuseToggleMultiSelect: "checklist"
+        case .infuseSeekForward: "goforward.10"
+        case .infuseSeekBackward: "gobackward.10"
         case .infuseSpeedUp: "hare.fill"
         case .infuseSpeedDown: "tortoise.fill"
         case .infuseNormalSpeed: "1.circle.fill"
@@ -659,10 +667,10 @@ nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiabl
 }
 
 struct ControllerBindingScope: Identifiable, Equatable, Hashable, Sendable {
-    static let globalKey = "global"
-    static let youtubeKey = "app.youtube"
-    static let infuseKey = "com.firecore.infuse"
-    static let plexHTPCKey = "tv.plex.htpc"
+    nonisolated static let globalKey = "global"
+    nonisolated static let youtubeKey = "app.youtube"
+    nonisolated static let infuseKey = "com.firecore.infuse"
+    nonisolated static let plexHTPCKey = "tv.plex.htpc"
 
     let key: String
     let displayName: String
@@ -916,7 +924,8 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
 }
 
 struct SlumberCloudConfigDocument: Codable, Sendable {
-    var schemaVersion: Int = 1
+    var schemaVersion: Int = 2
+    var exportedByAppVersion: String? = nil
     var updatedAt: Date
     var selectedPalette: String
     var launchInFullScreen: Bool
@@ -924,10 +933,73 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
     var forceExternalAppsFullScreen: Bool
     var captureHomeButton: Bool
     var infuseGyroMouseEnabled: Bool? = nil
-    var youtubeEnginePreference: String
+    var youtubeEnginePreference: String? = nil
+    var isIntegratedYouTubeInstalled: Bool? = nil
+    var packageInstallDirectoryPath: String? = nil
     var youtubeAdBlockerEnabled: Bool
+    var autoSyncICloud: Bool? = nil
+    var activeProfileID: String? = nil
     var customApps: [CustomHubApp]
     var controllerProfiles: [ControllerProfile]
+
+    init(
+        schemaVersion: Int = 2,
+        exportedByAppVersion: String? = nil,
+        updatedAt: Date,
+        selectedPalette: String,
+        launchInFullScreen: Bool,
+        displayModePreference: String,
+        forceExternalAppsFullScreen: Bool,
+        captureHomeButton: Bool,
+        infuseGyroMouseEnabled: Bool? = nil,
+        youtubeEnginePreference: String? = nil,
+        isIntegratedYouTubeInstalled: Bool? = nil,
+        packageInstallDirectoryPath: String? = nil,
+        youtubeAdBlockerEnabled: Bool,
+        autoSyncICloud: Bool? = nil,
+        activeProfileID: String? = nil,
+        customApps: [CustomHubApp],
+        controllerProfiles: [ControllerProfile]
+    ) {
+        self.schemaVersion = schemaVersion
+        self.exportedByAppVersion = exportedByAppVersion
+        self.updatedAt = updatedAt
+        self.selectedPalette = selectedPalette
+        self.launchInFullScreen = launchInFullScreen
+        self.displayModePreference = displayModePreference
+        self.forceExternalAppsFullScreen = forceExternalAppsFullScreen
+        self.captureHomeButton = captureHomeButton
+        self.infuseGyroMouseEnabled = infuseGyroMouseEnabled
+        self.youtubeEnginePreference = youtubeEnginePreference
+        self.isIntegratedYouTubeInstalled = isIntegratedYouTubeInstalled
+        self.packageInstallDirectoryPath = packageInstallDirectoryPath
+        self.youtubeAdBlockerEnabled = youtubeAdBlockerEnabled
+        self.autoSyncICloud = autoSyncICloud
+        self.activeProfileID = activeProfileID
+        self.customApps = customApps
+        self.controllerProfiles = controllerProfiles
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        self.exportedByAppVersion = try c.decodeIfPresent(String.self, forKey: .exportedByAppVersion)
+        self.updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
+        self.selectedPalette = try c.decodeIfPresent(String.self, forKey: .selectedPalette) ?? SlumberPalette.carbonSalvia.rawValue
+        self.launchInFullScreen = try c.decodeIfPresent(Bool.self, forKey: .launchInFullScreen) ?? true
+        self.displayModePreference = try c.decodeIfPresent(String.self, forKey: .displayModePreference) ?? DisplayModePreference.automatic.rawValue
+        self.forceExternalAppsFullScreen = try c.decodeIfPresent(Bool.self, forKey: .forceExternalAppsFullScreen) ?? true
+        self.captureHomeButton = try c.decodeIfPresent(Bool.self, forKey: .captureHomeButton) ?? true
+        self.infuseGyroMouseEnabled = try c.decodeIfPresent(Bool.self, forKey: .infuseGyroMouseEnabled)
+        self.youtubeEnginePreference = try c.decodeIfPresent(String.self, forKey: .youtubeEnginePreference)
+        self.isIntegratedYouTubeInstalled = try c.decodeIfPresent(Bool.self, forKey: .isIntegratedYouTubeInstalled)
+        self.packageInstallDirectoryPath = try c.decodeIfPresent(String.self, forKey: .packageInstallDirectoryPath)
+        self.youtubeAdBlockerEnabled = try c.decodeIfPresent(Bool.self, forKey: .youtubeAdBlockerEnabled) ?? true
+        self.autoSyncICloud = try c.decodeIfPresent(Bool.self, forKey: .autoSyncICloud)
+        self.activeProfileID = try c.decodeIfPresent(String.self, forKey: .activeProfileID)
+        self.customApps = try c.decodeIfPresent([CustomHubApp].self, forKey: .customApps) ?? []
+        self.controllerProfiles = try c.decodeIfPresent([ControllerProfile].self, forKey: .controllerProfiles) ?? []
+    }
 }
 
 @MainActor
@@ -1190,6 +1262,8 @@ final class ControllerProfileStore {
         customApps: [CustomHubApp]
     ) throws -> Data {
         let doc = SlumberCloudConfigDocument(
+            schemaVersion: 2,
+            exportedByAppVersion: PackageManagerService.currentAppVersionIdentifier,
             updatedAt: Date(),
             selectedPalette: settings.selectedPalette.rawValue,
             launchInFullScreen: settings.launchInFullScreen,
@@ -1197,8 +1271,12 @@ final class ControllerProfileStore {
             forceExternalAppsFullScreen: settings.forceExternalAppsFullScreen,
             captureHomeButton: settings.captureHomeButton,
             infuseGyroMouseEnabled: settings.infuseGyroMouseEnabled,
-            youtubeEnginePreference: settings.youtubeEnginePreference.rawValue,
+            youtubeEnginePreference: settings.youtubeEnginePreference?.rawValue,
+            isIntegratedYouTubeInstalled: settings.isIntegratedYouTubeInstalled,
+            packageInstallDirectoryPath: settings.customPackageInstallDirectoryPath,
             youtubeAdBlockerEnabled: settings.youtubeAdBlockerEnabled,
+            autoSyncICloud: autoSyncICloud,
+            activeProfileID: activeProfileID,
             customApps: customApps,
             controllerProfiles: profiles
         )
@@ -1231,23 +1309,45 @@ final class ControllerProfileStore {
             if let enabled = doc.infuseGyroMouseEnabled {
                 settings.infuseGyroMouseEnabled = enabled
             }
-            if let engine = YouTubeEnginePreference(rawValue: doc.youtubeEnginePreference) {
-                settings.youtubeEnginePreference = engine
+            if let rawEngine = doc.youtubeEnginePreference {
+                settings.youtubeEnginePreference = YouTubeEnginePreference(rawValue: rawEngine)
+            } else if doc.schemaVersion >= 2 {
+                settings.youtubeEnginePreference = nil
+            }
+            if let integratedInstalled = doc.isIntegratedYouTubeInstalled {
+                settings.isIntegratedYouTubeInstalled = integratedInstalled
+                packageManager.setIntegratedYouTubeInstalled(integratedInstalled)
+            } else if settings.youtubeEnginePreference == .integrated {
+                settings.isIntegratedYouTubeInstalled = true
+                packageManager.setIntegratedYouTubeInstalled(true)
             }
             settings.youtubeAdBlockerEnabled = doc.youtubeAdBlockerEnabled
+            if let installDir = doc.packageInstallDirectoryPath {
+                settings.customPackageInstallDirectoryPath = installDir
+                packageManager.customInstallDirectoryPath = settings.customPackageInstallDirectoryPath
+            }
+            if let autoSync = doc.autoSyncICloud {
+                autoSyncICloud = autoSync
+            }
 
             if !doc.controllerProfiles.isEmpty {
                 profiles = doc.controllerProfiles
-                saveProfiles()
-                if !profiles.contains(where: { $0.id == activeProfileID }), let first = profiles.first {
+                if let savedActiveID = doc.activeProfileID,
+                   profiles.contains(where: { $0.id == savedActiveID }) {
+                    activeProfileID = savedActiveID
+                } else if !profiles.contains(where: { $0.id == activeProfileID }), let first = profiles.first {
                     activeProfileID = first.id
                 }
+                saveProfiles()
                 onActiveProfileChanged?(activeProfile)
             }
 
-            packageManager.replaceCustomApps(doc.customApps)
+            let customResult = packageManager.replaceCustomApps(doc.customApps)
             refreshICloudStatus()
-            return "Importados \(doc.controllerProfiles.count) perfil(es) y ajustes desde \(url.lastPathComponent)"
+            let skippedNote = customResult.skippedMissing > 0
+                ? " (\(customResult.skippedMissing) app(s) propia(s) no instalada(s) en este Mac)"
+                : ""
+            return "Importados \(doc.controllerProfiles.count) perfil(es), todos los ajustes y \(customResult.imported) app(s)\(skippedNote)"
         } catch {
             return "No se pudo importar el JSON: \(error.localizedDescription)"
         }

@@ -96,6 +96,7 @@ struct AppOptionsView: View {
                         systemImage: interfaceResolution == "4K" ? "display.2" : "exclamationmark.display",
                         trailingLabel: resolutionLabel,
                         perform: {
+                            onClose()
                             Task { _ = await launcher.launch(.plex, autoStartPlexServer: false, forceFullScreen: false) }
                         }
                     )
@@ -105,23 +106,27 @@ struct AppOptionsView: View {
 
         case .openYouTubeTV:
             let vacuumStatus = packageManager.installedVacuumTubeVersion.map { "v\($0)" } ?? "Instalar"
+            let selectedEngineLabel = settings.youtubeEnginePreference?.shortLabel ?? "Sin elegir"
+            let openTitle = settings.youtubeEnginePreference.map { "Abrir YouTube (\($0.shortLabel))" } ?? "Abrir / Configurar YouTube"
             return [
                 AppOptionActionItem(
                     id: 0,
                     title: "Motor de YouTube",
-                    subtitle: "Compara entre Integrado (WebKit), Brave TV (Chromium + Shields) o VacuumTube (AdBlock + SponsorBlock)",
+                    subtitle: "Ninguno viene instalado de fábrica · Recomendamos VacuumTube; también puedes instalar YouTube Integrado (0 MB) o Brave TV",
                     systemImage: "cpu.fill",
-                    trailingLabel: settings.youtubeEnginePreference.shortLabel,
+                    trailingLabel: selectedEngineLabel,
                     perform: {
                         withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                            settings.youtubeEnginePreference = settings.youtubeEnginePreference.next
+                            settings.youtubeEnginePreference = settings.youtubeEnginePreference?.next ?? .vacuumTube
                         }
                     }
                 ),
                 AppOptionActionItem(
                     id: 1,
                     title: "Bloqueador de anuncios nativo (Integrado)",
-                    subtitle: "Reglas WebKit + salto automático ligero para el motor integrado",
+                    subtitle: settings.isIntegratedYouTubeInstalled
+                        ? "Reglas WebKit + salto automático ligero para el motor integrado"
+                        : "Solo aplica si instalas el módulo opcional YouTube Integrado en Paquetes",
                     systemImage: "shield.lefthalf.filled",
                     trailingLabel: settings.youtubeAdBlockerEnabled ? "Activado" : "Desactivado",
                     perform: {
@@ -133,15 +138,17 @@ struct AppOptionsView: View {
                 AppOptionActionItem(
                     id: 2,
                     title: packageManager.installedVacuumTubeVersion != nil ? "Actualizar VacuumTube" : "Instalar VacuumTube (Recomendado)",
-                    subtitle: "Cliente open-source de YouTube TV con AdBlock, SponsorBlock, DeArrow y mando gestionado por Slumber",
+                    subtitle: "No viene preinstalado · Cliente open-source de YouTube TV con AdBlock, SponsorBlock, DeArrow y mando gestionado",
                     systemImage: "arrow.down.app.fill",
                     trailingLabel: vacuumStatus,
                     perform: { Task { await packageManager.preparePackage(.vacuumTube) } }
                 ),
                 AppOptionActionItem(
                     id: 3,
-                    title: "Abrir YouTube (\(settings.youtubeEnginePreference.shortLabel))",
-                    subtitle: "Lanza YouTube usando el motor seleccionado arriba",
+                    title: openTitle,
+                    subtitle: settings.youtubeEnginePreference != nil
+                        ? "Lanza YouTube usando el motor seleccionado arriba (si falta, abre Paquetes)"
+                        : "Detecta si ya tienes uno instalado o abre Paquetes para elegirlo",
                     systemImage: "play.fill",
                     trailingLabel: "Abrir",
                     perform: {
@@ -358,9 +365,11 @@ struct AppOptionsView: View {
                                     .id(action.id)
                             }
                         }
-                        .padding(.vertical, 2)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
                     }
-                    .frame(maxHeight: 310)
+                    .padding(.horizontal, -8)
+                    .frame(maxHeight: 330)
                     .onChange(of: focusedIndex) { _, newValue in
                         withAnimation(.easeOut(duration: 0.2)) {
                             proxy.scrollTo(newValue, anchor: .center)

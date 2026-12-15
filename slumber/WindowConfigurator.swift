@@ -132,6 +132,7 @@ final class WindowController {
         window.appearance = NSAppearance(named: .darkAqua)
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
         window.isMovableByWindowBackground = true
         window.isRestorable = false
         window.styleMask.insert(.resizable)

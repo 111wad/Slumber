@@ -23,12 +23,17 @@ struct ContentView: View {
     @State private var mediaControl = SystemMediaControlService()
     @State private var audioOutput = AudioOutputService()
     @State private var networkMonitor = NetworkStatusMonitor()
+    @State private var macBatteryMonitor = MacBatteryMonitor()
     @State private var youtubeController = YouTubeTVController()
 
     @State private var route: HubRoute = .hub
     @State private var hubFocusedIndex: Int = 0
+    @State private var isQuitButtonFocused: Bool = false
+    @State private var isShowingQuitConfirmation: Bool = false
+    @State private var quitConfirmSelectedQuit: Bool = false
+    @State private var detectionModalFocusedIndex: Int = 0
     @State private var settingsFocusedItem: SettingsFocusItem = .paletteCarbonSalvia
-    @State private var packagesFocusedItem: PackagesFocusItem = .plexHTPCPackage
+    @State private var packagesFocusedItem: PackagesFocusItem = .vacuumTubePackage
     @State private var appOptionsItem: HubAppItem?
     @State private var appOptionsFocusedIndex: Int = 0
 
@@ -67,18 +72,21 @@ struct ContentView: View {
                     HubView(
                         items: hubItems,
                         focusedIndex: $hubFocusedIndex,
+                        isQuitButtonFocused: $isQuitButtonFocused,
                         theme: settings.theme,
                         displayMode: activeDisplayMode,
                         gamepadManager: gamepadManager,
                         networkMonitor: networkMonitor,
+                        macBatteryMonitor: macBatteryMonitor,
                         launcher: launcher,
                         packageManager: packageManager,
                         toastMessage: toastMessage,
                         onSelectItem: activateHubItem,
                         onOpenAppOptions: openAppOptions,
-                        onOpenPackages: { openPackages(initialFocus: .plexHTPCPackage) },
+                        onOpenPackages: { openPackages(initialFocus: .vacuumTubePackage) },
                         onOpenSettings: openSettings,
-                        onOpenRadar: { openControllerSettings(returnToSettings: false) }
+                        onOpenRadar: { openControllerSettings(returnToSettings: false) },
+                        onRequestQuit: requestQuitSlumber
                     )
 
                     if let optionsItem = appOptionsItem {
@@ -172,6 +180,51 @@ struct ContentView: View {
                 )
                 .transition(.opacity)
             }
+
+            if packageManager.isShowingDetectionModal, let trigger = packageManager.appDetectionTrigger {
+                AppDetectionModalView(
+                    packageManager: packageManager,
+                    trigger: trigger,
+                    theme: settings.theme,
+                    focusedIndex: $detectionModalFocusedIndex,
+                    onSelectPackage: { packageID in
+                        Task { await packageManager.preparePackage(packageID) }
+                    },
+                    onOpenPackages: {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            packageManager.dismissDetectionModal(markVersionSeen: true)
+                        }
+                        openPackages(initialFocus: .vacuumTubePackage)
+                    },
+                    onContinue: {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            packageManager.dismissDetectionModal(markVersionSeen: true)
+                        }
+                        if route != .hub {
+                            returnToHub()
+                        }
+                    }
+                )
+                .zIndex(30)
+                .transition(.opacity.combined(with: .scale(scale: 0.97)))
+            }
+
+            if isShowingQuitConfirmation {
+                QuitSlumberModalView(
+                    theme: settings.theme,
+                    selectedQuit: $quitConfirmSelectedQuit,
+                    onCancel: {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            isShowingQuitConfirmation = false
+                        }
+                    },
+                    onConfirmQuit: {
+                        NSApplication.shared.terminate(nil)
+                    }
+                )
+                .zIndex(40)
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
         }
         .frame(minWidth: 1000, minHeight: 640)
         .background(
@@ -220,6 +273,7 @@ struct ContentView: View {
                     packageManager.refreshLocalStatus()
                     displayModeManager.refreshDisplayState()
                     networkMonitor.refreshMetrics()
+                    macBatteryMonitor.refresh()
                     if hubFocusedIndex >= hubItems.count {
                         hubFocusedIndex = max(0, hubItems.count - 1)
                     }
@@ -233,14 +287,37 @@ struct ContentView: View {
                 isRootFocused = visible
             }
         }
+        .onChange(of: settings.isIntegratedYouTubeInstalled) { _, installed in
+            packageManager.setIntegratedYouTubeInstalled(installed)
+            if !installed && settings.youtubeEnginePreference == .integrated {
+                settings.youtubeEnginePreference = nil
+            }
+        }
+        .onChange(of: settings.customPackageInstallDirectoryPath) { _, newPath in
+            packageManager.customInstallDirectoryPath = newPath
+            launcher.customInstallDirectoryPath = newPath
+            launcher.refreshInstalledApps()
+            packageManager.refreshLocalStatus()
+        }
+        .onChange(of: packageManager.isShowingDetectionModal) { _, showing in
+            if showing {
+                let firstMissing = packageManager.initialScanEntries.firstIndex(where: { !$0.isInstalled })
+                detectionModalFocusedIndex = firstMissing ?? (packageManager.initialScanEntries.count + 1)
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             networkMonitor.isHubVisibleAndActive = (route == .hub)
             launcher.refreshVacuumTubeStatus(accessibilityGranted: accessibilityControl.isAccessibilityGranted)
+            if packageManager.isShowingDetectionModal {
+                launcher.refreshInstalledApps()
+                packageManager.refreshLocalStatus()
+            }
             if route != .youtubeTV || quickMenuState.isVisible {
                 isRootFocused = true
             }
             if route == .hub {
                 networkMonitor.refreshMetrics()
+                macBatteryMonitor.refresh()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
@@ -275,7 +352,9 @@ struct ContentView: View {
             return .handled
         }
         .onKeyPress(characters: CharacterSet(charactersIn: "fFxXyYsSpPoO")) { press in
-            guard route != .youtubeTV else { return .ignored }
+            guard route != .youtubeTV,
+                  !isShowingQuitConfirmation,
+                  !packageManager.isShowingDetectionModal else { return .ignored }
             let char = press.characters.lowercased()
             switch char {
             case "f":
@@ -295,7 +374,7 @@ struct ContentView: View {
                 return .ignored
             case "p":
                 if route == .hub && appOptionsItem == nil {
-                    openPackages(initialFocus: .plexHTPCPackage)
+                    openPackages(initialFocus: .vacuumTubePackage)
                     return .handled
                 }
                 return .ignored
@@ -376,9 +455,29 @@ struct ContentView: View {
             accessibilityControl.forceFullScreen(bundleIdentifier: bundleID)
         }
 
+        packageManager.setIntegratedYouTubeInstalled(settings.isIntegratedYouTubeInstalled)
+        packageManager.customInstallDirectoryPath = settings.customPackageInstallDirectoryPath
+        launcher.customInstallDirectoryPath = settings.customPackageInstallDirectoryPath
+        launcher.refreshInstalledApps()
+        packageManager.refreshLocalStatus()
         packageManager.onAppsChanged = {
             launcher.refreshInstalledApps()
             launcher.refreshVacuumTubeStatus(accessibilityGranted: accessibilityControl.isAccessibilityGranted)
+        }
+        packageManager.onIntegratedYouTubeChanged = { installed in
+            settings.isIntegratedYouTubeInstalled = installed
+            if !installed && settings.youtubeEnginePreference == .integrated {
+                settings.youtubeEnginePreference = nil
+            }
+        }
+        packageManager.onPackageInstalled = { packageID in
+            guard settings.youtubeEnginePreference == nil else { return }
+            switch packageID {
+            case .vacuumTube: settings.youtubeEnginePreference = .vacuumTube
+            case .youtubeTV: settings.youtubeEnginePreference = .integrated
+            case .braveTV: settings.youtubeEnginePreference = .braveTV
+            default: break
+            }
         }
 
         profileStore.onActiveProfileChanged = { profile in
@@ -391,6 +490,12 @@ struct ContentView: View {
         profileStore.selectProfile(forControllerName: gamepadManager.activeControllerName)
         accessibilityControl.refreshPermissionStatus()
         launcher.refreshVacuumTubeStatus(accessibilityGranted: accessibilityControl.isAccessibilityGranted)
+        macBatteryMonitor.refresh()
+
+        if let trigger = packageManager.pendingStartupDetectionTrigger {
+            launcher.refreshInstalledApps()
+            packageManager.presentDetectionModal(trigger: trigger)
+        }
     }
 
     // MARK: - Routing
@@ -441,25 +546,62 @@ struct ContentView: View {
         }
     }
 
+    private func requestQuitSlumber() {
+        appOptionsItem = nil
+        quitConfirmSelectedQuit = false
+        withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
+            isShowingQuitConfirmation = true
+        }
+    }
+
     private func openYouTubeTV() {
         appOptionsItem = nil
-        switch settings.youtubeEnginePreference {
+        isQuitButtonFocused = false
+        launcher.refreshInstalledApps()
+
+        let resolvedEngine: YouTubeEnginePreference
+        if let chosen = settings.youtubeEnginePreference {
+            resolvedEngine = chosen
+        } else if launcher.isVacuumTubeInstalled {
+            resolvedEngine = .vacuumTube
+            settings.youtubeEnginePreference = .vacuumTube
+        } else if settings.isIntegratedYouTubeInstalled {
+            resolvedEngine = .integrated
+            settings.youtubeEnginePreference = .integrated
+        } else if launcher.isBraveInstalled {
+            resolvedEngine = .braveTV
+            settings.youtubeEnginePreference = .braveTV
+        } else {
+            openPackages(initialFocus: .vacuumTubePackage)
+            packageManager.statusBanner = "Ninguna opción de YouTube está instalada todavía. Elige e instala la que prefieras (recomendamos VacuumTube)."
+            return
+        }
+
+        switch resolvedEngine {
         case .integrated:
+            guard settings.isIntegratedYouTubeInstalled else {
+                openPackages(initialFocus: .youtubePackage)
+                packageManager.statusBanner = "El módulo YouTube Integrado no está instalado. Pulsa A para activarlo (0 MB extra) o elige VacuumTube / Brave TV."
+                return
+            }
             hideQuickMenuPanel()
             withAnimation(.easeInOut(duration: 0.24)) {
                 route = .youtubeTV
             }
 
         case .braveTV:
-            launcher.refreshInstalledApps()
+            guard launcher.isBraveInstalled else {
+                openPackages(initialFocus: .braveTVPackage)
+                packageManager.statusBanner = "Brave Browser no está instalado. Pulsa A para instalarlo o elige VacuumTube / YouTube Integrado."
+                return
+            }
             let outcome = launcher.launchBraveYouTubeTV(forceFullScreen: settings.forceExternalAppsFullScreen)
             handleLaunchOutcome(outcome, needsAccessibilityHint: settings.forceExternalAppsFullScreen)
 
         case .vacuumTube:
-            launcher.refreshInstalledApps()
             if !launcher.isVacuumTubeInstalled {
                 openPackages(initialFocus: .vacuumTubePackage)
-                packageManager.statusBanner = "VacuumTube aún no está instalado. Pulsa A para descargarlo (con AdBlock + SponsorBlock + mando)."
+                packageManager.statusBanner = "VacuumTube (recomendado) no está instalado todavía. Pulsa A para descargarlo, o elige YouTube Integrado / Brave TV."
                 return
             }
             Task { @MainActor in
@@ -475,6 +617,7 @@ struct ContentView: View {
 
     private func returnToHub() {
         appOptionsItem = nil
+        isQuitButtonFocused = false
         hideQuickMenuPanel()
         mapperPickerButton = nil
         isMapperCapturingButton = false
@@ -497,7 +640,7 @@ struct ContentView: View {
         case .openSettings:
             openSettings()
         case .openPackages:
-            openPackages(initialFocus: .plexHTPCPackage)
+            openPackages(initialFocus: .vacuumTubePackage)
         case .openRadar:
             openControllerSettings(returnToSettings: false)
         case .openYouTubeTV:
@@ -595,7 +738,32 @@ struct ContentView: View {
             return
         }
 
-        // Modal de confirmación de descarga (tanto en Paquetes como en Opciones de Plex)
+        // Modal de confirmación para cerrar Slumber
+        if isShowingQuitConfirmation {
+            switch action {
+            case .left:
+                quitConfirmSelectedQuit = false
+            case .right:
+                quitConfirmSelectedQuit = true
+            case .confirm:
+                if quitConfirmSelectedQuit {
+                    NSApplication.shared.terminate(nil)
+                } else {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        isShowingQuitConfirmation = false
+                    }
+                }
+            case .back, .menu:
+                withAnimation(.easeOut(duration: 0.16)) {
+                    isShowingQuitConfirmation = false
+                }
+            default:
+                break
+            }
+            return
+        }
+
+        // Modal de confirmación de descarga (Paquetes, Opciones o ventana de detección)
         if packageManager.pendingConfirmation != nil {
             switch action {
             case .confirm:
@@ -605,6 +773,12 @@ struct ContentView: View {
             default:
                 break
             }
+            return
+        }
+
+        // Ventana de detección de apps (primera vez, tras actualización o manual)
+        if packageManager.isShowingDetectionModal {
+            handleDetectionModalAction(action)
             return
         }
 
@@ -627,6 +801,8 @@ struct ContentView: View {
             handleConfirm()
         case .back:
             switch route {
+            case .hub:
+                requestQuitSlumber()
             case .settings, .packages:
                 returnToHub()
             case .controllerSettings(let returnToSettings):
@@ -693,8 +869,8 @@ struct ContentView: View {
     private func appOptionCount(for item: HubAppItem) -> Int {
         switch item.action {
         case .launchExternal(.plex): launcher.isPlexHTPCInstalled ? 5 : 4
-        case .openYouTubeTV: 4
-        case .launchExternal(.infuse), .launchCustomApp: 3
+        case .openYouTubeTV, .launchExternal(.infuse): 4
+        case .launchCustomApp: 3
         default: 1
         }
     }
@@ -708,16 +884,15 @@ struct ContentView: View {
             case 2: Task { await packageManager.preparePackage(.plexMediaServer) }
             case 3: Task { await packageManager.preparePackage(.plexHTPC) }
             case 4:
-                if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: AppLauncherService.plexHTPCBundleID) {
-                    NSWorkspace.shared.activateFileViewerSelecting([appURL])
-                }
+                closeAppOptions()
+                Task { _ = await launcher.launch(.plex, autoStartPlexServer: false, forceFullScreen: false) }
             default: break
             }
         case .openYouTubeTV:
             switch index {
             case 0:
                 withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                    settings.youtubeEnginePreference = settings.youtubeEnginePreference.next
+                    settings.youtubeEnginePreference = settings.youtubeEnginePreference?.next ?? .vacuumTube
                 }
             case 1:
                 withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
@@ -739,6 +914,14 @@ struct ContentView: View {
             case 1:
                 accessibilityControl.requestAccessibilityPermission()
             case 2:
+                guard accessibilityControl.isAccessibilityGranted else {
+                    accessibilityControl.requestAccessibilityPermission()
+                    return
+                }
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                    settings.infuseGyroMouseEnabled.toggle()
+                }
+            case 3:
                 closeAppOptions()
                 activateHubItem(item)
             default: break
@@ -784,6 +967,7 @@ struct ContentView: View {
         let showReload = (route == .youtubeTV && externalApp == nil)
         let showQuit = (externalApp != nil || route == .youtubeTV)
         let showReturnToHub = (route != .hub || externalApp != nil)
+        let showQuitSlumber = (externalApp == nil && route == .hub)
         let isVacuumTubePendingRestart = (externalApp?.bundleIdentifier == AppLauncherService.vacuumTubeBundleID)
             && launcher.isVacuumTubeRestartNeeded
 
@@ -804,7 +988,8 @@ struct ContentView: View {
         quickMenuState.options = QuickMenuOption.visibleOptions(
             showReload: showReload,
             showQuitApp: showQuit,
-            showReturnToHub: showReturnToHub
+            showReturnToHub: showReturnToHub,
+            showQuitSlumber: showQuitSlumber
         )
         quickMenuState.selectedOption = startInAudioList ? .audioOutput : .resume
         quickMenuState.isPickingAudioOutput = startInAudioList
@@ -1020,6 +1205,9 @@ struct ContentView: View {
                 returnToHub()
                 showToast("YouTube TV cerrado")
             }
+        case .quitSlumber:
+            hideQuickMenuPanel()
+            requestQuitSlumber()
         }
     }
 
@@ -1045,8 +1233,22 @@ struct ContentView: View {
             return
         }
 
+        if isShowingQuitConfirmation {
+            withAnimation(.easeOut(duration: 0.16)) {
+                isShowingQuitConfirmation = false
+            }
+            return
+        }
+
         if packageManager.pendingConfirmation != nil {
             packageManager.cancelPendingInstall()
+            return
+        }
+
+        if packageManager.isShowingDetectionModal {
+            withAnimation(.easeOut(duration: 0.18)) {
+                packageManager.dismissDetectionModal(markVersionSeen: true)
+            }
             return
         }
 
@@ -1081,6 +1283,17 @@ struct ContentView: View {
             return
         }
 
+        if isShowingQuitConfirmation {
+            if direction == .left { quitConfirmSelectedQuit = false }
+            if direction == .right { quitConfirmSelectedQuit = true }
+            return
+        }
+
+        if packageManager.isShowingDetectionModal && packageManager.pendingConfirmation == nil {
+            handleDetectionModalAction(direction.action)
+            return
+        }
+
         if let optionsItem = appOptionsItem {
             if direction == .up {
                 handleAppOptionsAction(.up, item: optionsItem)
@@ -1110,8 +1323,24 @@ struct ContentView: View {
             return
         }
 
+        if isShowingQuitConfirmation {
+            if quitConfirmSelectedQuit {
+                NSApplication.shared.terminate(nil)
+            } else {
+                withAnimation(.easeOut(duration: 0.16)) {
+                    isShowingQuitConfirmation = false
+                }
+            }
+            return
+        }
+
         if packageManager.pendingConfirmation != nil {
             Task { await packageManager.confirmPendingInstall() }
+            return
+        }
+
+        if packageManager.isShowingDetectionModal {
+            handleDetectionModalAction(.confirm)
             return
         }
 
@@ -1122,6 +1351,10 @@ struct ContentView: View {
 
         switch route {
         case .hub:
+            if isQuitButtonFocused {
+                requestQuitSlumber()
+                return
+            }
             guard hubItems.indices.contains(hubFocusedIndex) else { return }
             activateHubItem(hubItems[hubFocusedIndex])
         case .settings:
@@ -1135,9 +1368,71 @@ struct ContentView: View {
         }
     }
 
+    private func handleDetectionModalAction(_ action: GamepadAction) {
+        let entries = packageManager.initialScanEntries
+        let openPackagesIndex = entries.count
+        let continueIndex = entries.count + 1
+        let maxIndex = continueIndex
+
+        switch action {
+        case .up:
+            if detectionModalFocusedIndex > 0 {
+                detectionModalFocusedIndex = (detectionModalFocusedIndex >= openPackagesIndex)
+                    ? max(0, openPackagesIndex - 1)
+                    : detectionModalFocusedIndex - 1
+            }
+        case .down:
+            if detectionModalFocusedIndex < maxIndex {
+                detectionModalFocusedIndex = (detectionModalFocusedIndex == openPackagesIndex - 1)
+                    ? continueIndex
+                    : min(maxIndex, detectionModalFocusedIndex + 1)
+            }
+        case .left:
+            if detectionModalFocusedIndex >= openPackagesIndex {
+                detectionModalFocusedIndex = openPackagesIndex
+            }
+        case .right:
+            if detectionModalFocusedIndex >= openPackagesIndex {
+                detectionModalFocusedIndex = continueIndex
+            }
+        case .confirm:
+            if entries.indices.contains(detectionModalFocusedIndex) {
+                let entry = entries[detectionModalFocusedIndex]
+                Task { await packageManager.preparePackage(entry.packageID) }
+            } else if detectionModalFocusedIndex == openPackagesIndex {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    packageManager.dismissDetectionModal(markVersionSeen: true)
+                }
+                openPackages(initialFocus: .vacuumTubePackage)
+            } else {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    packageManager.dismissDetectionModal(markVersionSeen: true)
+                }
+                if route != .hub {
+                    returnToHub()
+                }
+            }
+        case .back, .menu:
+            withAnimation(.easeOut(duration: 0.18)) {
+                packageManager.dismissDetectionModal(markVersionSeen: true)
+            }
+        default:
+            break
+        }
+    }
+
     private func moveHubFocus(_ direction: GamepadDirection) {
         let count = hubItems.count
         guard count > 0 else { return }
+
+        if isQuitButtonFocused {
+            if direction == .down {
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.80)) {
+                    isQuitButtonFocused = false
+                }
+            }
+            return
+        }
 
         let columns = activeDisplayMode.hubColumnCount
         let row = hubFocusedIndex / columns
@@ -1150,7 +1445,14 @@ struct ContentView: View {
         case .right:
             if col < columns - 1 && hubFocusedIndex + 1 < count { nextIndex = hubFocusedIndex + 1 }
         case .up:
-            if row > 0 { nextIndex = hubFocusedIndex - columns }
+            if row > 0 {
+                nextIndex = hubFocusedIndex - columns
+            } else {
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.80)) {
+                    isQuitButtonFocused = true
+                }
+                return
+            }
         case .down:
             if hubFocusedIndex + columns < count { nextIndex = hubFocusedIndex + columns }
         }
@@ -1227,12 +1529,24 @@ struct ContentView: View {
         case .openControllerSettings:
             switch direction {
             case .up: .requestAccessibility
-            case .down: .syncToICloud
+            case .down: .chooseInstallDirectory
             case .left, .right: .openControllerSettings
+            }
+        case .chooseInstallDirectory:
+            switch direction {
+            case .up: .openControllerSettings
+            case .down: settings.customPackageInstallDirectoryPath != nil ? .resetInstallDirectory : .syncToICloud
+            case .left, .right: .chooseInstallDirectory
+            }
+        case .resetInstallDirectory:
+            switch direction {
+            case .up: .chooseInstallDirectory
+            case .down: .syncToICloud
+            case .left, .right: .resetInstallDirectory
             }
         case .syncToICloud:
             switch direction {
-            case .up: .openControllerSettings
+            case .up: settings.customPackageInstallDirectoryPath != nil ? .resetInstallDirectory : .chooseInstallDirectory
             case .down: .importFromICloud
             case .left, .right: .syncToICloud
             }
@@ -1296,6 +1610,17 @@ struct ContentView: View {
             accessibilityControl.requestAccessibilityPermission()
         case .openControllerSettings:
             openControllerSettings(returnToSettings: true)
+        case .chooseInstallDirectory:
+            if let result = packageManager.chooseInstallDirectoryWithPanel() {
+                if result.accepted {
+                    settings.customPackageInstallDirectoryPath = result.selectedPath
+                }
+                showToast(result.message)
+            }
+        case .resetInstallDirectory:
+            settings.customPackageInstallDirectoryPath = nil
+            settingsFocusedItem = .chooseInstallDirectory
+            showToast("Carpeta de instalación restablecida a /Applications.")
         case .syncToICloud:
             let message = profileStore.exportToICloudDrive(
                 settings: settings,
@@ -1349,13 +1674,16 @@ struct ContentView: View {
                 openQuickMenu(forExternalApp: currentFrontmostExternalApp(), startInAudioList: false)
             }
         case .openSettings:
+            guard !isShowingQuitConfirmation && !packageManager.isShowingDetectionModal else { return }
             if route == .hub {
+                isQuitButtonFocused = false
                 openSettings()
             } else if route == .settings {
                 returnToHub()
             }
         case .openAppOptions:
-            if route == .hub, hubItems.indices.contains(hubFocusedIndex) {
+            guard !isShowingQuitConfirmation && !packageManager.isShowingDetectionModal else { return }
+            if route == .hub, !isQuitButtonFocused, hubItems.indices.contains(hubFocusedIndex) {
                 openAppOptions(hubItems[hubFocusedIndex])
             }
         case .reloadPage:
@@ -1419,7 +1747,7 @@ struct ContentView: View {
         case .infuseToggleGyroMouse:
             settings.infuseGyroMouseEnabled.toggle()
             showToast(settings.infuseGyroMouseEnabled ? "Ratón giroscópico activado" : "Ratón giroscópico desactivado")
-        case .infusePlayPause, .infuseBack, .infuseMouseClick, .infuseToggleSubtitles, .infuseCycleSubtitles, .infuseCycleAudio, .infuseAdvancedOptions, .infuseNextVideo, .infusePreviousVideo, .infuseNextChapter, .infusePreviousChapter, .infusePictureInPicture, .infuseSeekForward, .infuseSeekBackward, .infuseSpeedUp, .infuseSpeedDown, .infuseNormalSpeed, .infuseVolumeUp, .infuseVolumeDown, .infuseMute, .infuseToggleFullScreen:
+        case .infusePlayPause, .infuseBack, .infuseMouseClick, .infuseToggleSubtitles, .infuseCycleSubtitles, .infuseCycleAudio, .infuseAdvancedOptions, .infuseNextVideo, .infusePreviousVideo, .infuseNextChapter, .infusePreviousChapter, .infusePictureInPicture, .infuseFloatOnTop, .infuseToggleMultiSelect, .infuseSeekForward, .infuseSeekBackward, .infuseSpeedUp, .infuseSpeedDown, .infuseNormalSpeed, .infuseVolumeUp, .infuseVolumeDown, .infuseMute, .infuseToggleFullScreen:
             accessibilityControl.performInfuseAction(action)
         case .plexPlayPause, .plexSearch, .plexInfo, .plexToggleSubtitles, .plexCycleSubtitles, .plexCycleAudio, .plexStop, .plexHome, .plexContextMenu, .plexPreviousChapter, .plexNextChapter, .plexAspectRatio, .plexMarkWatched:
             accessibilityControl.performPlexHTPCAction(action)
@@ -1534,10 +1862,16 @@ struct ContentView: View {
     private func movePackagesFocus(_ direction: GamepadDirection) {
         let next: PackagesFocusItem = switch packagesFocusedItem {
         case .checkUpdates:
-            direction == .down ? .plexHTPCPackage : .checkUpdates
-        case .plexHTPCPackage:
+            direction == .down ? .scanSupportedApps : .checkUpdates
+        case .scanSupportedApps:
             switch direction {
             case .up: .checkUpdates
+            case .down: .plexHTPCPackage
+            case .left, .right: .scanSupportedApps
+            }
+        case .plexHTPCPackage:
+            switch direction {
+            case .up: .scanSupportedApps
             case .down: .vacuumTubePackage
             case .left, .right: .plexHTPCPackage
             }
@@ -1550,12 +1884,18 @@ struct ContentView: View {
         case .youtubePackage:
             switch direction {
             case .up: .vacuumTubePackage
-            case .down: .infusePackage
+            case .down: .braveTVPackage
             case .left, .right: .youtubePackage
+            }
+        case .braveTVPackage:
+            switch direction {
+            case .up: .youtubePackage
+            case .down: .infusePackage
+            case .left, .right: .braveTVPackage
             }
         case .infusePackage:
             switch direction {
-            case .up: .youtubePackage
+            case .up: .braveTVPackage
             case .down: .steamPackage
             case .left, .right: .infusePackage
             }
@@ -1580,12 +1920,19 @@ struct ContentView: View {
         switch packagesFocusedItem {
         case .checkUpdates:
             Task { await packageManager.checkForUpdates() }
+        case .scanSupportedApps:
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                launcher.refreshInstalledApps()
+                packageManager.presentDetectionModal(trigger: .manual)
+            }
         case .plexHTPCPackage:
             Task { await packageManager.preparePackage(.plexHTPC) }
         case .vacuumTubePackage:
             Task { await packageManager.preparePackage(.vacuumTube) }
         case .youtubePackage:
             Task { await packageManager.preparePackage(.youtubeTV) }
+        case .braveTVPackage:
+            Task { await packageManager.preparePackage(.braveTV) }
         case .infusePackage:
             Task { await packageManager.preparePackage(.infuse) }
         case .steamPackage:

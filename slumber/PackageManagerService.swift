@@ -8,6 +8,7 @@ enum ManagedPackageID: String, CaseIterable, Identifiable, Sendable {
     case plexMediaServer
     case youtubeTV
     case vacuumTube
+    case braveTV
     case infuse
     case steam
 
@@ -17,6 +18,30 @@ enum ManagedPackageID: String, CaseIterable, Identifiable, Sendable {
 enum PackageInstallKind: Sendable, Equatable {
     case directArchiveInstall(targetAppName: String, quitBundleIDFirst: String?)
     case openExternalURL(URL)
+    case setIntegratedYouTube(installed: Bool)
+}
+
+enum SupportedAppGroup: String, Equatable, Sendable {
+    case youtube
+    case apps
+}
+
+enum AppDetectionTrigger: Equatable, Sendable {
+    case firstLaunch
+    case appUpdated(previousVersion: String, currentVersion: String)
+    case manual
+}
+
+struct SupportedAppScanEntry: Identifiable, Equatable, Sendable {
+    let id: String
+    let packageID: ManagedPackageID
+    let group: SupportedAppGroup
+    let name: String
+    let detail: String
+    let isInstalled: Bool
+    let isRecommended: Bool
+    let isExternalStore: Bool
+    let version: String?
 }
 
 struct PendingPackageConfirmation: Identifiable, Sendable, Equatable {
@@ -154,18 +179,73 @@ private final class NativeFileDownloader: NSObject, URLSessionDownloadDelegate, 
     }
 }
 
+struct InstallDirectoryStatus: Equatable, Sendable {
+    let path: String
+    let isDefault: Bool
+    let isExternalVolume: Bool
+    let isAvailable: Bool
+    let isWritable: Bool
+    let filesystemFormat: String?
+    let isIncompatibleFilesystem: Bool
+
+    var badgeLabel: String {
+        if !isAvailable { return "Desconectado" }
+        if !isWritable { return "Solo lectura" }
+        if isIncompatibleFilesystem { return "Aviso · \(filesystemFormat ?? "FAT/exFAT")" }
+        if isDefault { return "Predeterminado" }
+        if isExternalVolume { return filesystemFormat.map { "Externo · \($0)" } ?? "Disco externo" }
+        return "Personalizada"
+    }
+}
+
 @MainActor
 @Observable
 final class PackageManagerService {
+    static let defaultInstallDirectoryPath = "/Applications"
     private static let customAppsKey = "slumber.customApps"
+    private static let lastSeenAppVersionKey = "slumber.lastSeenAppVersion"
+
+    static var currentAppShortVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+    }
+
+    static var currentAppVersionIdentifier: String {
+        let short = currentAppShortVersion
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
+        return "\(short) (\(build))"
+    }
 
     var customApps: [CustomHubApp] = []
     var installedPlexHTPCVersion: String?
     var installedPlexServerVersion: String?
     var installedVacuumTubeVersion: String?
+    var installedBraveVersion: String?
     var installedInfuseVersion: String?
     var installedSteamVersion: String?
+    var isIntegratedYouTubeInstalled: Bool = false
+    var isPlexDesktopInstalled: Bool = false
     var isPlexServerRunning: Bool = false
+
+    /// Carpeta personalizada donde instalar apps/paquetes (`nil` = `/Applications`).
+    var customInstallDirectoryPath: String?
+
+    var effectiveInstallDirectoryPath: String {
+        customInstallDirectoryPath ?? Self.defaultInstallDirectoryPath
+    }
+
+    var effectiveInstallDirectoryURL: URL {
+        URL(fileURLWithPath: effectiveInstallDirectoryPath, isDirectory: true)
+    }
+
+    var installDirectoryStatus: InstallDirectoryStatus {
+        Self.inspectInstallDirectory(effectiveInstallDirectoryPath)
+    }
+
+    /// Resultado y estado de la ventana de detección de apps (primera vez y tras cada actualización).
+    var lastSeenAppVersion: String?
+    var initialScanEntries: [SupportedAppScanEntry] = []
+    var isShowingDetectionModal: Bool = false
+    var appDetectionTrigger: AppDetectionTrigger?
 
     /// Versiones más nuevas encontradas al pulsar «Buscar actualizaciones».
     var availableUpdates: [ManagedPackageID: String] = [:]
@@ -183,22 +263,262 @@ final class PackageManagerService {
     var pendingConfirmation: PendingPackageConfirmation?
 
     @ObservationIgnored var onAppsChanged: (() -> Void)?
+    @ObservationIgnored var onIntegratedYouTubeChanged: ((Bool) -> Void)?
+    @ObservationIgnored var onPackageInstalled: ((ManagedPackageID) -> Void)?
 
     init() {
+        lastSeenAppVersion = UserDefaults.standard.string(forKey: Self.lastSeenAppVersionKey)
         loadCustomApps()
         refreshLocalStatus()
     }
 
+    /// Devuelve el motivo para mostrar la ventana emergente de detección en el arranque:
+    /// solo en la primera ejecución o cuando cambia la versión/build de Slumber.
+    var pendingStartupDetectionTrigger: AppDetectionTrigger? {
+        let current = Self.currentAppVersionIdentifier
+        guard let previous = lastSeenAppVersion, !previous.isEmpty else {
+            return .firstLaunch
+        }
+        guard previous != current else {
+            return nil
+        }
+        return .appUpdated(previousVersion: previous, currentVersion: current)
+    }
+
     /// Detecta en < 1 ms qué apps del catálogo están instaladas y su versión (sin escanear el disco).
     func refreshLocalStatus() {
-        installedPlexHTPCVersion = Self.installedVersion(forBundleID: AppLauncherService.plexHTPCBundleID)
-        installedPlexServerVersion = Self.installedVersion(forBundleID: AppLauncherService.plexServerBundleID)
-        installedVacuumTubeVersion = Self.installedVersion(atAppPath: "/Applications/VacuumTube.app")
-        installedInfuseVersion = Self.installedVersion(forBundleID: "com.firecore.infuse")
-        installedSteamVersion = Self.installedVersion(forBundleID: "com.valvesoftware.steam")
+        installedPlexHTPCVersion = installedVersion(
+            forBundleID: AppLauncherService.plexHTPCBundleID,
+            fallbackAppName: "Plex HTPC.app"
+        )
+        installedPlexServerVersion = installedVersion(
+            forBundleID: AppLauncherService.plexServerBundleID,
+            fallbackAppName: "Plex Media Server.app"
+        )
+        isPlexDesktopInstalled = NSWorkspace.shared.urlForApplication(
+            withBundleIdentifier: AppLauncherService.plexDesktopBundleID
+        ).map { !$0.path.contains("/.Trash/") } ?? false
+        if let vacuumURL = AppLauncherService.resolvedVacuumTubeAppURL(customInstallDirectory: customInstallDirectoryPath) {
+            installedVacuumTubeVersion = Self.installedVersion(atAppPath: vacuumURL.path)
+        } else {
+            installedVacuumTubeVersion = nil
+        }
+        installedBraveVersion = installedVersion(
+            forBundleID: AppLauncherService.braveBundleID,
+            fallbackAppName: "Brave Browser.app"
+        )
+        installedInfuseVersion = installedVersion(
+            forBundleID: "com.firecore.infuse",
+            fallbackAppName: "Infuse.app"
+        )
+        installedSteamVersion = installedVersion(
+            forBundleID: "com.valvesoftware.steam",
+            fallbackAppName: "Steam.app"
+        )
         isPlexServerRunning = !NSRunningApplication.runningApplications(
             withBundleIdentifier: AppLauncherService.plexServerBundleID
         ).isEmpty
+        if !initialScanEntries.isEmpty || isShowingDetectionModal {
+            rebuildSupportedAppsScanEntries()
+        }
+    }
+
+    static func inspectInstallDirectory(_ path: String) -> InstallDirectoryStatus {
+        let normalized = (path as NSString).standardizingPath
+        let isDefault = normalized == defaultInstallDirectoryPath
+        let isExternal = normalized.hasPrefix("/Volumes/")
+        let fm = FileManager.default
+
+        // Protección macOS: si apunta a /Volumes/<Disco>/..., verificar que el volumen esté realmente montado
+        // antes de comprobar o crear carpetas (evita crear carpetas fantasma dentro de /Volumes/).
+        if isExternal {
+            let components = normalized.split(separator: "/").map(String.init)
+            guard components.count >= 2 else {
+                return InstallDirectoryStatus(
+                    path: normalized, isDefault: false, isExternalVolume: true,
+                    isAvailable: false, isWritable: false, filesystemFormat: nil, isIncompatibleFilesystem: false
+                )
+            }
+            let volumeRoot = "/Volumes/\(components[1])"
+            let volumeURL = URL(fileURLWithPath: volumeRoot)
+            let isMounted = (try? volumeURL.resourceValues(forKeys: [.isVolumeKey]).isVolume) == true
+            guard isMounted else {
+                return InstallDirectoryStatus(
+                    path: normalized, isDefault: false, isExternalVolume: true,
+                    isAvailable: false, isWritable: false, filesystemFormat: nil, isIncompatibleFilesystem: false
+                )
+            }
+        }
+
+        let targetURL = URL(fileURLWithPath: normalized)
+        var probeURL = targetURL
+        while !fm.fileExists(atPath: probeURL.path), probeURL.path != "/" {
+            probeURL = probeURL.deletingLastPathComponent()
+        }
+
+        let values = try? probeURL.resourceValues(forKeys: [.volumeLocalizedFormatDescriptionKey, .volumeIsReadOnlyKey])
+        let format = values?.volumeLocalizedFormatDescription
+        let loweredFormat = (format ?? "").lowercased()
+        let incompatible = loweredFormat.contains("exfat")
+            || loweredFormat.contains("ms-dos")
+            || loweredFormat.contains("fat32")
+            || loweredFormat.contains("fat16")
+            || loweredFormat.contains("ntfs")
+        let isReadOnlyVolume = values?.volumeIsReadOnly == true
+        let writable = !isReadOnlyVolume && fm.isWritableFile(atPath: probeURL.path)
+
+        return InstallDirectoryStatus(
+            path: normalized,
+            isDefault: isDefault,
+            isExternalVolume: isExternal,
+            isAvailable: true,
+            isWritable: writable,
+            filesystemFormat: format,
+            isIncompatibleFilesystem: incompatible
+        )
+    }
+
+    func chooseInstallDirectoryWithPanel() -> (accepted: Bool, selectedPath: String?, message: String)? {
+        let panel = NSOpenPanel()
+        panel.title = "Elegir carpeta para instalar apps y paquetes"
+        panel.prompt = "Usar carpeta"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = installDirectoryStatus.isAvailable
+            ? effectiveInstallDirectoryURL
+            : URL(fileURLWithPath: Self.defaultInstallDirectoryPath)
+
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        let chosen = (url.path as NSString).standardizingPath
+        let status = Self.inspectInstallDirectory(chosen)
+
+        guard status.isAvailable else {
+            return (false, nil, "Esa unidad externa no está disponible o montada.")
+        }
+        guard status.isWritable else {
+            return (false, nil, "Sin permisos de escritura en \(chosen).")
+        }
+
+        let stored: String? = (chosen == Self.defaultInstallDirectoryPath) ? nil : chosen
+        if status.isIncompatibleFilesystem {
+            let fmt = status.filesystemFormat ?? "FAT/exFAT"
+            return (true, stored, "Carpeta guardada (\(chosen)). Aviso: \(fmt) puede romper apps .app de macOS; se recomienda APFS o Mac OS Plus.")
+        }
+        return (true, stored, stored == nil
+            ? "Carpeta de instalación restablecida a /Applications."
+            : "Las nuevas apps se instalarán en \(chosen).")
+    }
+
+    private func destinationPath(forAppName appName: String) -> String {
+        effectiveInstallDirectoryURL.appendingPathComponent(appName).path
+    }
+
+    func setIntegratedYouTubeInstalled(_ installed: Bool, notify: Bool = false) {
+        isIntegratedYouTubeInstalled = installed
+        if !initialScanEntries.isEmpty || isShowingDetectionModal {
+            rebuildSupportedAppsScanEntries()
+        }
+        if notify {
+            onIntegratedYouTubeChanged?(installed)
+        }
+    }
+
+    /// Abre la ventana emergente de detección instantánea (LaunchServices, sin leer todo el disco).
+    func presentDetectionModal(trigger: AppDetectionTrigger) {
+        refreshLocalStatus()
+        rebuildSupportedAppsScanEntries()
+        appDetectionTrigger = trigger
+        isShowingDetectionModal = true
+    }
+
+    func dismissDetectionModal(markVersionSeen: Bool = true) {
+        isShowingDetectionModal = false
+        if markVersionSeen {
+            let current = Self.currentAppVersionIdentifier
+            lastSeenAppVersion = current
+            UserDefaults.standard.set(current, forKey: Self.lastSeenAppVersionKey)
+        }
+    }
+
+    private func rebuildSupportedAppsScanEntries() {
+        let plexDetail: String = if installedPlexHTPCVersion != nil {
+            "Cliente oficial de Plex para mando"
+        } else if isPlexDesktopInstalled {
+            "Solo Plex escritorio detectado · falta Plex HTPC"
+        } else {
+            "Cliente oficial de Plex para mando"
+        }
+
+        initialScanEntries = [
+            SupportedAppScanEntry(
+                id: ManagedPackageID.vacuumTube.rawValue,
+                packageID: .vacuumTube,
+                group: .youtube,
+                name: "VacuumTube",
+                detail: "YouTube TV con AdBlock + SponsorBlock + mando gestionado",
+                isInstalled: installedVacuumTubeVersion != nil,
+                isRecommended: true,
+                isExternalStore: false,
+                version: installedVacuumTubeVersion
+            ),
+            SupportedAppScanEntry(
+                id: ManagedPackageID.youtubeTV.rawValue,
+                packageID: .youtubeTV,
+                group: .youtube,
+                name: "YouTube Integrado",
+                detail: "Módulo web opcional de Slumber (WKWebView · 0 MB extra)",
+                isInstalled: isIntegratedYouTubeInstalled,
+                isRecommended: false,
+                isExternalStore: false,
+                version: nil
+            ),
+            SupportedAppScanEntry(
+                id: ManagedPackageID.braveTV.rawValue,
+                packageID: .braveTV,
+                group: .youtube,
+                name: "Brave TV",
+                detail: "Brave Browser en modo YouTube TV con Shields",
+                isInstalled: installedBraveVersion != nil,
+                isRecommended: false,
+                isExternalStore: false,
+                version: installedBraveVersion
+            ),
+            SupportedAppScanEntry(
+                id: ManagedPackageID.infuse.rawValue,
+                packageID: .infuse,
+                group: .apps,
+                name: "Infuse",
+                detail: "Cine 4K/HDR y Plex · Mac App Store",
+                isInstalled: installedInfuseVersion != nil,
+                isRecommended: false,
+                isExternalStore: true,
+                version: installedInfuseVersion
+            ),
+            SupportedAppScanEntry(
+                id: ManagedPackageID.plexHTPC.rawValue,
+                packageID: .plexHTPC,
+                group: .apps,
+                name: "Plex HTPC",
+                detail: plexDetail,
+                isInstalled: installedPlexHTPCVersion != nil,
+                isRecommended: false,
+                isExternalStore: false,
+                version: installedPlexHTPCVersion
+            ),
+            SupportedAppScanEntry(
+                id: ManagedPackageID.steam.rawValue,
+                packageID: .steam,
+                group: .apps,
+                name: "Steam",
+                detail: "Big Picture · Passthrough estricto",
+                isInstalled: installedSteamVersion != nil,
+                isRecommended: false,
+                isExternalStore: false,
+                version: installedSteamVersion
+            ),
+        ]
     }
 
     // MARK: - Buscar actualizaciones
@@ -253,6 +573,7 @@ final class PackageManagerService {
                 case .plexHTPC: "Plex HTPC"
                 case .plexMediaServer: "Plex Media Server"
                 case .vacuumTube: "VacuumTube"
+                case .braveTV: "Brave Browser"
                 case .infuse: "Infuse"
                 case .steam: "Steam"
                 case .youtubeTV: "YouTube TV"
@@ -296,6 +617,10 @@ final class PackageManagerService {
             busyStatusText = "Consultando última versión ARM64 de VacuumTube en GitHub…"
             await prepareVacuumTubeRelease()
 
+        case .braveTV:
+            busyStatusText = "Consultando instalador oficial ARM64 de Brave Browser…"
+            await prepareBraveRelease()
+
         case .infuse:
             let appStoreURL = URL(string: "macappstore://apps.apple.com/app/id1136220934")!
             let versionLabel = availableUpdates[.infuse].map { "v\($0) disponible en App Store" }
@@ -309,7 +634,7 @@ final class PackageManagerService {
                 summary: "Abre la ficha oficial de Infuse en el Mac App Store para instalarlo o actualizarlo.",
                 sourceName: "Mac App Store (apps.apple.com)",
                 sizeText: "~150 MB (gestionado por App Store)",
-                destinationNote: "/Applications/Infuse.app",
+                destinationNote: "Gestionado por Mac App Store",
                 downloadURL: nil,
                 installKind: .openExternalURL(appStoreURL)
             )
@@ -326,13 +651,39 @@ final class PackageManagerService {
                 summary: "Descarga e instala Steam.app para lanzar juegos en modo Big Picture con passthrough directo.",
                 sourceName: "Valve CDN (steamstatic.com)",
                 sizeText: sizeText,
-                destinationNote: "/Applications/Steam.app",
+                destinationNote: destinationPath(forAppName: "Steam.app"),
                 downloadURL: steamURL,
                 installKind: .directArchiveInstall(targetAppName: "Steam.app", quitBundleIDFirst: "com.valvesoftware.steam")
             )
 
         case .youtubeTV:
-            statusBanner = "YouTube TV + AdBlock nativo ya está integrado en Slumber (0 MB extra). Configúralo pulsando View (-) sobre YouTube en el Hub."
+            if isIntegratedYouTubeInstalled {
+                pendingConfirmation = PendingPackageConfirmation(
+                    id: "youtube-integrated-remove",
+                    packageID: .youtubeTV,
+                    title: "Desactivar YouTube Integrado",
+                    version: "Módulo web de Slumber",
+                    summary: "Desactiva el motor YouTube Integrado (WKWebView). Podrás volver a instalarlo aquí cuando quieras o usar VacuumTube / Brave TV.",
+                    sourceName: "Módulo opcional de Slumber",
+                    sizeText: "0 MB",
+                    destinationNote: "Preferencia local de Slumber",
+                    downloadURL: nil,
+                    installKind: .setIntegratedYouTube(installed: false)
+                )
+            } else {
+                pendingConfirmation = PendingPackageConfirmation(
+                    id: "youtube-integrated-install",
+                    packageID: .youtubeTV,
+                    title: "Instalar YouTube Integrado + AdBlock",
+                    version: "Módulo web opcional (WKWebView)",
+                    summary: "Activa el reproductor integrado de YouTube TV con bloqueo de anuncios WebKit. No viene preinstalado de fábrica hasta que tú lo eliges.",
+                    sourceName: "WebKit nativo de macOS (Slumber)",
+                    sizeText: "0 MB de descarga extra",
+                    destinationNote: "Módulo interno de Slumber",
+                    downloadURL: nil,
+                    installKind: .setIntegratedYouTube(installed: true)
+                )
+            }
         }
     }
 
@@ -345,6 +696,15 @@ final class PackageManagerService {
             NSWorkspace.shared.open(url)
             statusBanner = "Abriendo \(confirmation.sourceName)…"
 
+        case .setIntegratedYouTube(let installed):
+            setIntegratedYouTubeInstalled(installed, notify: true)
+            statusBanner = installed
+                ? "YouTube Integrado activado (0 MB extra)."
+                : "YouTube Integrado desactivado."
+            if installed {
+                onPackageInstalled?(.youtubeTV)
+            }
+
         case .directArchiveInstall(let targetAppName, let quitBundleID):
             guard let downloadURL = confirmation.downloadURL else { return }
             await downloadAndInstall(
@@ -354,6 +714,19 @@ final class PackageManagerService {
                 targetAppName: targetAppName,
                 quitBundleIDFirst: quitBundleID
             )
+            refreshLocalStatus()
+            let succeeded: Bool = switch confirmation.packageID {
+            case .vacuumTube: installedVacuumTubeVersion != nil
+            case .braveTV: installedBraveVersion != nil
+            case .plexHTPC: installedPlexHTPCVersion != nil
+            case .steam: installedSteamVersion != nil
+            case .infuse: installedInfuseVersion != nil
+            case .plexMediaServer: installedPlexServerVersion != nil
+            case .youtubeTV: isIntegratedYouTubeInstalled
+            }
+            if succeeded {
+                onPackageInstalled?(confirmation.packageID)
+            }
         }
     }
 
@@ -404,10 +777,12 @@ final class PackageManagerService {
     }
 
     func startPlexMediaServer() {
-        guard let serverURL = NSWorkspace.shared.urlForApplication(
-            withBundleIdentifier: AppLauncherService.plexServerBundleID
+        guard let serverURL = AppLauncherService.resolvedAppURL(
+            bundleIDs: [AppLauncherService.plexServerBundleID],
+            appBundleName: "Plex Media Server.app",
+            customInstallDirectory: customInstallDirectoryPath
         ) else {
-            statusBanner = "Plex Media Server no está instalado en /Applications."
+            statusBanner = "Plex Media Server no está instalado."
             return
         }
 
@@ -572,10 +947,75 @@ final class PackageManagerService {
         }
     }
 
-    func replaceCustomApps(_ importedApps: [CustomHubApp]) {
-        customApps = importedApps.filter { FileManager.default.fileExists(atPath: $0.appPath) }
+    @discardableResult
+    func replaceCustomApps(_ importedApps: [CustomHubApp]) -> (imported: Int, skippedMissing: Int) {
+        let valid = importedApps.filter { FileManager.default.fileExists(atPath: $0.appPath) }
+        let skipped = importedApps.count - valid.count
+        customApps = valid
         saveCustomApps()
         onAppsChanged?()
+        return (valid.count, skipped)
+    }
+
+    private func prepareBraveRelease() async {
+        let fallbackURL = URL(string: "https://brave.com/download/")!
+        if let caskURL = URL(string: "https://formulae.brew.sh/api/cask/brave-browser.json"),
+           let (data, _) = try? await URLSession.shared.data(from: caskURL),
+           let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            let rawVersion = (root["version"] as? String) ?? "latest"
+            let cleanVersion = rawVersion.split(separator: ",").first.map(String.init) ?? rawVersion
+
+            var arm64URLString: String?
+            if let rootURL = root["url"] as? String,
+               rootURL.lowercased().contains("arm64"),
+               rootURL.lowercased().hasSuffix(".dmg") {
+                arm64URLString = rootURL
+            } else if let variations = root["variations"] as? [String: Any] {
+                for (key, value) in variations where key.lowercased().contains("arm64") {
+                    if let dict = value as? [String: Any],
+                       let urlStr = dict["url"] as? String,
+                       urlStr.lowercased().contains("arm64"),
+                       urlStr.lowercased().hasSuffix(".dmg") {
+                        arm64URLString = urlStr
+                        break
+                    }
+                }
+            }
+
+            if let arm64URLString, let dmgURL = URL(string: arm64URLString) {
+                let sizeText = await fetchRemoteSizeString(for: dmgURL) ?? "Tamaño desconocido"
+                let versionLabel = installedBraveVersion.map { "v\(cleanVersion) (instalada: v\($0))" } ?? "v\(cleanVersion)"
+                pendingConfirmation = PendingPackageConfirmation(
+                    id: "brave-\(cleanVersion)",
+                    packageID: .braveTV,
+                    title: "Brave Browser (Brave TV)",
+                    version: versionLabel,
+                    summary: "Instala Brave ARM64 oficial para lanzar YouTube TV en modo app con Brave Shields y perfil aislado de Slumber.",
+                    sourceName: dmgURL.host ?? "brave.com",
+                    sizeText: sizeText,
+                    destinationNote: destinationPath(forAppName: "Brave Browser.app"),
+                    downloadURL: dmgURL,
+                    installKind: .directArchiveInstall(
+                        targetAppName: "Brave Browser.app",
+                        quitBundleIDFirst: AppLauncherService.braveBundleID
+                    )
+                )
+                return
+            }
+        }
+
+        pendingConfirmation = PendingPackageConfirmation(
+            id: "brave-web",
+            packageID: .braveTV,
+            title: "Brave Browser (Brave TV)",
+            version: installedBraveVersion.map { "Instalada v\($0) · Abrir web oficial" } ?? "Descarga oficial macOS",
+            summary: "Abre la página oficial de Brave para descargarlo e instalarlo en /Applications.",
+            sourceName: "brave.com",
+            sizeText: "~180 MB (según web oficial)",
+            destinationNote: "/Applications/Brave Browser.app",
+            downloadURL: nil,
+            installKind: .openExternalURL(fallbackURL)
+        )
     }
 
     // MARK: - Private Network & Install Implementation
@@ -618,7 +1058,7 @@ final class PackageManagerService {
             summary: "App oficial Plex HTPC (Home Theater PC) con soporte nativo de mando para TV/salón.",
             sourceName: release.url.host ?? "downloads.plex.tv",
             sizeText: sizeText,
-            destinationNote: "/Applications/Plex HTPC.app",
+            destinationNote: destinationPath(forAppName: "Plex HTPC.app"),
             downloadURL: release.url,
             installKind: .directArchiveInstall(
                 targetAppName: "Plex HTPC.app",
@@ -697,11 +1137,12 @@ final class PackageManagerService {
             summary: "Cliente open-source de YouTube TV con AdBlock, SponsorBlock, DeArrow y mando nativo. (App de GitHub: la primera vez macOS puede pedir aprobarla en Privacidad y seguridad).",
             sourceName: "GitHub (shy1132/VacuumTube)",
             sizeText: sizeText,
-            destinationNote: "/Applications/VacuumTube.app",
+            destinationNote: destinationPath(forAppName: "VacuumTube.app"),
             downloadURL: release.url,
             installKind: .directArchiveInstall(
                 targetAppName: "VacuumTube.app",
-                quitBundleIDFirst: Bundle(path: "/Applications/VacuumTube.app")?.bundleIdentifier
+                quitBundleIDFirst: AppLauncherService.resolvedVacuumTubeAppURL(customInstallDirectory: customInstallDirectoryPath)
+                    .flatMap { Bundle(url: $0)?.bundleIdentifier } ?? AppLauncherService.vacuumTubeBundleID
             )
         )
     }
@@ -738,7 +1179,7 @@ final class PackageManagerService {
                 summary: summary,
                 sourceName: release.url.host ?? "downloads.plex.tv",
                 sizeText: sizeText,
-                destinationNote: "/Applications/\(targetAppName)",
+                destinationNote: destinationPath(forAppName: targetAppName),
                 downloadURL: release.url,
                 installKind: .directArchiveInstall(
                     targetAppName: targetAppName,
@@ -774,6 +1215,21 @@ final class PackageManagerService {
         }
 
         do {
+            let dirStatus = installDirectoryStatus
+            guard dirStatus.isAvailable else {
+                throw NSError(domain: "SlumberPackages", code: 2, userInfo: [
+                    NSLocalizedDescriptionKey: "La carpeta de instalación no está disponible (¿disco externo desconectado?): \(dirStatus.path)"
+                ])
+            }
+            guard dirStatus.isWritable else {
+                throw NSError(domain: "SlumberPackages", code: 3, userInfo: [
+                    NSLocalizedDescriptionKey: "Sin permisos de escritura en \(dirStatus.path)."
+                ])
+            }
+            if !FileManager.default.fileExists(atPath: dirStatus.path) {
+                try FileManager.default.createDirectory(atPath: dirStatus.path, withIntermediateDirectories: true)
+            }
+
             try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
             let fileName = url.lastPathComponent.isEmpty ? "package.zip" : url.lastPathComponent
             let archiveURL = tempRoot.appendingPathComponent(fileName)
@@ -799,7 +1255,8 @@ final class PackageManagerService {
 
             downloadProgress = 1.0
             downloadSpeedText = "Descomprimiendo…"
-            busyStatusText = "Instalando \(title) en /Applications…"
+            let installDirPath = effectiveInstallDirectoryPath
+            busyStatusText = "Instalando \(title) en \(installDirPath)…"
 
             if let quitBundleIDFirst {
                 let running = NSRunningApplication.runningApplications(withBundleIdentifier: quitBundleIDFirst)
@@ -817,7 +1274,7 @@ final class PackageManagerService {
                 preferredAppName: targetAppName
             )
 
-            let destinationURL = URL(fileURLWithPath: "/Applications/\(extractedAppURL.lastPathComponent)")
+            let destinationURL = effectiveInstallDirectoryURL.appendingPathComponent(extractedAppURL.lastPathComponent)
             if FileManager.default.fileExists(atPath: destinationURL.path) {
                 try FileManager.default.removeItem(at: destinationURL)
             }
@@ -826,7 +1283,7 @@ final class PackageManagerService {
             availableUpdates.removeValue(forKey: packageID)
             refreshLocalStatus()
             onAppsChanged?()
-            statusBanner = "¡\(title) instalado correctamente en /Applications!"
+            statusBanner = "¡\(title) instalado correctamente en \(installDirPath)!"
         } catch {
             statusBanner = "Error instalando \(title): \(error.localizedDescription)"
         }
@@ -1017,6 +1474,7 @@ final class PackageManagerService {
     }
 
     private static func isRemoteVersionNewer(remote: String, local: String) -> Bool {
+        guard local != "Instalada" else { return false }
         let rParts = shortVersionString(remote).split(separator: ".").compactMap { Int($0) }
         let lParts = shortVersionString(local).split(separator: ".").compactMap { Int($0) }
         let count = max(rParts.count, lParts.count)
@@ -1030,20 +1488,36 @@ final class PackageManagerService {
         return false
     }
 
-    private static func installedVersion(forBundleID bundleID: String) -> String? {
-        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID),
-              let bundle = Bundle(url: appURL) else {
+    private func installedVersion(forBundleID bundleID: String, fallbackAppName: String? = nil) -> String? {
+        guard let appURL = AppLauncherService.resolvedAppURL(
+            bundleIDs: [bundleID],
+            appBundleName: fallbackAppName,
+            customInstallDirectory: customInstallDirectoryPath
+        ) else {
             return nil
         }
-        return bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        return Self.installedVersion(atAppPath: appURL.path)
     }
 
     private static func installedVersion(atAppPath path: String) -> String? {
-        guard FileManager.default.fileExists(atPath: path),
-              let bundle = Bundle(path: path) else {
+        guard FileManager.default.fileExists(atPath: path) else {
             return nil
         }
-        return (bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "Instalada"
+        guard let bundle = Bundle(path: path) else {
+            return "Instalada"
+        }
+        if let short = (bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !short.isEmpty {
+            return short
+        }
+        // Algunas apps (p. ej. Steam.app) omiten CFBundleShortVersionString y solo declaran CFBundleVersion.
+        if let build = (bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !build.isEmpty {
+            return build
+        }
+        return "Instalada"
     }
 
     private func loadCustomApps() {

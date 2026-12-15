@@ -138,7 +138,11 @@ final class GamepadManager {
     /// Callback de giroscopio bruto, usado para el puntero opcional de Infuse en 8BitDo Ultimate 2.
     @ObservationIgnored var onGyroMotion: ((HIDGyroMotionSample?) -> Void)?
 
-    @ObservationIgnored var infuseGyroMouseEnabled = false
+    @ObservationIgnored var infuseGyroMouseEnabled = false {
+        didSet {
+            hidBatteryMonitor?.setGyroReportingEnabled(infuseGyroMouseEnabled)
+        }
+    }
 
     /// Callback global cuando el usuario mantiene View (-) + Menú (+) desde otra app (p. ej. Plex / Infuse).
     @ObservationIgnored var onGlobalReturnToHub: (() -> Void)?
@@ -283,6 +287,7 @@ final class GamepadManager {
                 }
             }
         )
+        monitor.setGyroReportingEnabled(infuseGyroMouseEnabled)
         monitor.start()
         hidBatteryMonitor = monitor
     }

@@ -36,6 +36,19 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
     private var workerRunLoop: CFRunLoop?
     private var manager: IOHIDManager?
     private var trackedDevices: [UnsafeMutableRawPointer: TrackedDevice] = [:]
+    private var gyroReportingEnabled = false
+
+    func setGyroReportingEnabled(_ enabled: Bool) {
+        stateLock.lock()
+        gyroReportingEnabled = enabled
+        stateLock.unlock()
+    }
+
+    private var isGyroReportingEnabled: Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return gyroReportingEnabled
+    }
 
     private final class TrackedDevice {
         let productName: String
@@ -198,7 +211,7 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
         if let tracked = trackedDevices.removeValue(forKey: key) {
             onBatteryUpdate(tracked.productName, nil)
             onExtraButtonsUpdate(tracked.productName, HIDExtraButtonsState())
-            if tracked.productID == 0x6012 {
+            if tracked.productID == 0x6012, isGyroReportingEnabled {
                 onGyroUpdate(tracked.productName, nil)
             }
         } else if let productName = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String {
@@ -216,7 +229,7 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
 
         guard let tracked = trackedDevices[deviceKey] else { return }
 
-        if tracked.productID == 0x6012 {
+        if tracked.productID == 0x6012, isGyroReportingEnabled {
             // Ultimate 2 Wireless Bluetooth input report: gyro X/Y/Z are signed LE int16
             // at offsets 21...26, scaled at 16.384 counts per degree/second.
             let now = ProcessInfo.processInfo.systemUptime

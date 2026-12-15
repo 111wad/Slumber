@@ -3,9 +3,11 @@ import SwiftUI
 
 enum PackagesFocusItem: Equatable, Hashable, Sendable {
     case checkUpdates
+    case scanSupportedApps
     case plexHTPCPackage
     case vacuumTubePackage
     case youtubePackage
+    case braveTVPackage
     case infusePackage
     case steamPackage
     case addCustomApp
@@ -62,7 +64,7 @@ struct PackagesView: View {
                     .padding(.bottom, 24)
             }
 
-            if let confirmation = packageManager.pendingConfirmation {
+            if let confirmation = packageManager.pendingConfirmation, !packageManager.isShowingDetectionModal {
                 PackageConfirmationModal(
                     info: confirmation,
                     theme: theme,
@@ -171,11 +173,11 @@ struct PackagesView: View {
 
     private var updatesSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("Actualizaciones", systemImage: "arrow.triangle.2.circlepath.circle.fill")
+            sectionTitle("Actualizaciones y detección", systemImage: "arrow.triangle.2.circlepath.circle.fill")
 
             packageRow(
                 title: packageManager.isCheckingUpdates ? "Buscando actualizaciones…" : "Buscar actualizaciones",
-                subtitle: "Comprueba rápidamente si hay versiones nuevas para tus apps instaladas (Plex HTPC, Plex Server e Infuse)",
+                subtitle: "Comprueba rápidamente si hay versiones nuevas para tus apps instaladas (Plex HTPC, Plex Server, VacuumTube e Infuse)",
                 systemImage: "sparkles",
                 badge: packageManager.availableUpdates.isEmpty
                     ? (packageManager.isCheckingUpdates ? "Buscando" : "Comprobar")
@@ -185,6 +187,20 @@ struct PackagesView: View {
                 Task { await packageManager.checkForUpdates() }
             }
             .id(PackagesFocusItem.checkUpdates)
+
+            packageRow(
+                title: "Detectar apps compatibles",
+                subtitle: "Abre la ventana de comprobación instantánea (sin escanear tu disco): VacuumTube, YouTube Integrado, Brave, Infuse, Plex HTPC y Steam",
+                systemImage: "sparkle.magnifyingglass",
+                badge: "Escanear",
+                focusTarget: .scanSupportedApps
+            ) {
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                    launcher.refreshInstalledApps()
+                    packageManager.presentDetectionModal(trigger: .manual)
+                }
+            }
+            .id(PackagesFocusItem.scanSupportedApps)
         }
     }
 
@@ -207,6 +223,12 @@ struct PackagesView: View {
             "Actualizar v\(update)"
         } else if let version = packageManager.installedVacuumTubeVersion {
             "Instalado · v\(version)"
+        } else {
+            "Descargar"
+        }
+
+        let braveBadge: String = if let version = packageManager.installedBraveVersion {
+            "Detectado · v\(version)"
         } else {
             "Descargar"
         }
@@ -244,10 +266,10 @@ struct PackagesView: View {
             .id(PackagesFocusItem.plexHTPCPackage)
 
             packageRow(
-                title: "VacuumTube (YouTube + AdBlock + SponsorBlock)",
+                title: "VacuumTube (Recomendado · YouTube + AdBlock)",
                 subtitle: packageManager.installedVacuumTubeVersion != nil
-                    ? "Detectado en /Applications · Actívalo como motor desde View (-) sobre YouTube en el Hub"
-                    : "Cliente alternativo de YouTube TV para macOS ARM64 con AdBlock, SponsorBlock y mando nativo",
+                    ? "Detectado en tu Mac · Opción recomendada para YouTube (cambia de motor con View (-) sobre YouTube)"
+                    : "No viene preinstalado · Opción recomendada de YouTube TV para macOS ARM64 con AdBlock, SponsorBlock y mando gestionado",
                 systemImage: "play.tv.fill",
                 badge: vacuumBadge,
                 focusTarget: .vacuumTubePackage
@@ -257,15 +279,30 @@ struct PackagesView: View {
             .id(PackagesFocusItem.vacuumTubePackage)
 
             packageRow(
-                title: "YouTube TV + AdBlock nativo",
-                subtitle: "Integrado en Slumber (0 MB extra) · Cambia de motor (Integrado / Brave TV / VacuumTube) con View (-) en YouTube",
+                title: "YouTube Integrado + AdBlock nativo (Opcional)",
+                subtitle: packageManager.isIntegratedYouTubeInstalled
+                    ? "Módulo WKWebView activado (0 MB extra) · Pulsa para desactivar o cambia de motor con View (-) en YouTube"
+                    : "No instalado de fábrica · Módulo web opcional (0 MB extra) con bloqueo de anuncios WebKit",
                 systemImage: "play.rectangle.fill",
-                badge: "Integrado",
+                badge: packageManager.isIntegratedYouTubeInstalled ? "Instalado" : "Instalar (0 MB)",
                 focusTarget: .youtubePackage
             ) {
                 Task { await packageManager.preparePackage(.youtubeTV) }
             }
             .id(PackagesFocusItem.youtubePackage)
+
+            packageRow(
+                title: "Brave TV (Brave Browser + Shields)",
+                subtitle: packageManager.installedBraveVersion != nil
+                    ? "Detectado en tu Mac · Se lanza en modo YouTube TV con Shields y perfil aislado"
+                    : "No viene preinstalado · Instala Brave Browser ARM64 oficial para usar YouTube TV con Shields",
+                systemImage: "globe",
+                badge: braveBadge,
+                focusTarget: .braveTVPackage
+            ) {
+                Task { await packageManager.preparePackage(.braveTV) }
+            }
+            .id(PackagesFocusItem.braveTVPackage)
 
             packageRow(
                 title: "Infuse",
