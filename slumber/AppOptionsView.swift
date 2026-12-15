@@ -1,0 +1,558 @@
+import SwiftUI
+
+struct AppOptionActionItem: Identifiable {
+    let id: Int
+    let title: String
+    let subtitle: String
+    let systemImage: String
+    let trailingLabel: String
+    let perform: () -> Void
+}
+
+struct AppOptionsView: View {
+    let item: HubAppItem
+    @Bindable var settings: AppSettingsStore
+    let packageManager: PackageManagerService
+    let launcher: AppLauncherService
+    let accessibilityControl: AccessibilityControlService
+    let displayMode: ActiveDisplayMode
+    @Binding var focusedIndex: Int
+    let onOpenApp: () -> Void
+    let onClose: () -> Void
+
+    private var theme: SlumberTheme { settings.theme }
+
+    private var actions: [AppOptionActionItem] {
+        switch item.action {
+        case .launchExternal(.plex):
+            let serverStatus = packageManager.isPlexServerRunning ? "En ejecución" : "Detenido"
+            let serverVersion = packageManager.installedPlexServerVersion.map { "v\($0)" } ?? "No instalado"
+            let serverUpdateNote = packageManager.availableUpdates[.plexMediaServer].map { "Actualización v\($0)" } ?? "Comprobar"
+            let htpcStatus = packageManager.installedPlexHTPCVersion.map { "v\($0)" } ?? "Instalar"
+
+            return [
+                AppOptionActionItem(
+                    id: 0,
+                    title: packageManager.isPlexServerRunning ? "Apagar Plex Media Server" : "Iniciar Plex Media Server",
+                    subtitle: "Estado actual: \(serverStatus) (\(serverVersion)) · Pulsa A para alternar",
+                    systemImage: packageManager.isPlexServerRunning ? "power.circle.fill" : "server.rack",
+                    trailingLabel: packageManager.isPlexServerRunning ? "Activo · Apagar" : "Apagado · Iniciar",
+                    perform: { packageManager.togglePlexMediaServer() }
+                ),
+                AppOptionActionItem(
+                    id: 1,
+                    title: "Actualizar bibliotecas (Update Libraries)",
+                    subtitle: "Escanea nuevas películas y series en tu Plex Server local y refresca el recuento",
+                    systemImage: "arrow.triangle.2.circlepath",
+                    trailingLabel: "Actualizar",
+                    perform: { Task { await packageManager.refreshPlexLibraries() } }
+                ),
+                AppOptionActionItem(
+                    id: 2,
+                    title: "Actualizar Plex Media Server",
+                    subtitle: "Consulta e instala la última versión oficial de Plex Media Server (con aviso de peso)",
+                    systemImage: "arrow.down.circle.fill",
+                    trailingLabel: serverUpdateNote,
+                    perform: { Task { await packageManager.preparePackage(.plexMediaServer) } }
+                ),
+                AppOptionActionItem(
+                    id: 3,
+                    title: packageManager.installedPlexHTPCVersion != nil ? "Actualizar Plex HTPC" : "Instalar Plex HTPC",
+                    subtitle: "Cliente oficial de Plex para TV con control nativo por mando",
+                    systemImage: "tv.and.mediabox",
+                    trailingLabel: htpcStatus,
+                    perform: { Task { await packageManager.preparePackage(.plexHTPC) } }
+                ),
+            ]
+
+        case .openYouTubeTV:
+            let vacuumStatus = packageManager.installedVacuumTubeVersion.map { "v\($0)" } ?? "Instalar"
+            return [
+                AppOptionActionItem(
+                    id: 0,
+                    title: "Motor de YouTube",
+                    subtitle: "Compara entre Integrado (WebKit), Brave TV (Chromium + Shields) o VacuumTube (AdBlock + SponsorBlock)",
+                    systemImage: "cpu.fill",
+                    trailingLabel: settings.youtubeEnginePreference.shortLabel,
+                    perform: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                            settings.youtubeEnginePreference = settings.youtubeEnginePreference.next
+                        }
+                    }
+                ),
+                AppOptionActionItem(
+                    id: 1,
+                    title: "Bloqueador de anuncios nativo (Integrado)",
+                    subtitle: "Reglas WebKit + salto automático ligero para el motor integrado",
+                    systemImage: "shield.lefthalf.filled",
+                    trailingLabel: settings.youtubeAdBlockerEnabled ? "Activado" : "Desactivado",
+                    perform: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                            settings.youtubeAdBlockerEnabled.toggle()
+                        }
+                    }
+                ),
+                AppOptionActionItem(
+                    id: 2,
+                    title: packageManager.installedVacuumTubeVersion != nil ? "Actualizar VacuumTube" : "Instalar VacuumTube (Recomendado)",
+                    subtitle: "Cliente open-source de YouTube TV con AdBlock, SponsorBlock, DeArrow y mando nativo",
+                    systemImage: "arrow.down.app.fill",
+                    trailingLabel: vacuumStatus,
+                    perform: { Task { await packageManager.preparePackage(.vacuumTube) } }
+                ),
+                AppOptionActionItem(
+                    id: 3,
+                    title: "Abrir YouTube (\(settings.youtubeEnginePreference.shortLabel))",
+                    subtitle: "Lanza YouTube usando el motor seleccionado arriba",
+                    systemImage: "play.fill",
+                    trailingLabel: "Abrir",
+                    perform: {
+                        onClose()
+                        onOpenApp()
+                    }
+                ),
+            ]
+
+        case .launchExternal(.infuse):
+            return [
+                AppOptionActionItem(
+                    id: 0,
+                    title: "Forzar pantalla completa al abrir",
+                    subtitle: "Pasa Infuse a pantalla completa nativa automáticamente al abrirlo",
+                    systemImage: "arrow.up.left.and.arrow.down.right",
+                    trailingLabel: settings.forceExternalAppsFullScreen ? "Activado" : "Desactivado",
+                    perform: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                            settings.forceExternalAppsFullScreen.toggle()
+                        }
+                    }
+                ),
+                AppOptionActionItem(
+                    id: 1,
+                    title: "Permiso de Accesibilidad de macOS",
+                    subtitle: accessibilityControl.isAccessibilityGranted
+                        ? "Concedido · Mando, puntero de rescate (stick der. + RT/RSB) y pantalla completa listos"
+                        : "Pendiente · Obligatorio para pantalla completa forzada y mando dentro de Infuse",
+                    systemImage: accessibilityControl.isAccessibilityGranted ? "checkmark.shield.fill" : "hand.raised.fill",
+                    trailingLabel: accessibilityControl.isAccessibilityGranted ? "Concedido" : "Activar",
+                    perform: { accessibilityControl.requestAccessibilityPermission() }
+                ),
+                AppOptionActionItem(
+                    id: 2,
+                    title: "Abrir Infuse",
+                    subtitle: "Cruceta/Stick navegan · A Enter · B Esc · X Play/Pausa · Stick Der puntero · View + Y pantalla completa",
+                    systemImage: "play.fill",
+                    trailingLabel: "Abrir",
+                    perform: {
+                        onClose()
+                        onOpenApp()
+                    }
+                ),
+            ]
+
+        case .launchCustomApp(let customApp):
+            return [
+                AppOptionActionItem(
+                    id: 0,
+                    title: "Abrir \(customApp.name)",
+                    subtitle: customApp.appPath,
+                    systemImage: "play.fill",
+                    trailingLabel: "Abrir",
+                    perform: {
+                        onClose()
+                        onOpenApp()
+                    }
+                ),
+                AppOptionActionItem(
+                    id: 1,
+                    title: "Forzar pantalla completa al abrir",
+                    subtitle: "Aplica pantalla completa automática mediante Accesibilidad",
+                    systemImage: "arrow.up.left.and.arrow.down.right",
+                    trailingLabel: settings.forceExternalAppsFullScreen ? "Activado" : "Desactivado",
+                    perform: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                            settings.forceExternalAppsFullScreen.toggle()
+                        }
+                    }
+                ),
+                AppOptionActionItem(
+                    id: 2,
+                    title: "Quitar del Hub",
+                    subtitle: "Elimina este acceso directo del menú principal (no desinstala la app del Mac)",
+                    systemImage: "trash",
+                    trailingLabel: "Quitar",
+                    perform: {
+                        packageManager.removeCustomApp(id: customApp.id)
+                        onClose()
+                    }
+                ),
+            ]
+
+        default:
+            return [
+                AppOptionActionItem(
+                    id: 0,
+                    title: "Abrir \(item.title)",
+                    subtitle: item.action == .launchExternal(.steamBigPicture)
+                        ? "Modo passthrough estricto: Slumber no interfiere con Steam Input ni juegos"
+                        : "Acceso directo desde Slumber",
+                    systemImage: "play.fill",
+                    trailingLabel: "Abrir",
+                    perform: {
+                        onClose()
+                        onOpenApp()
+                    }
+                ),
+            ]
+        }
+    }
+
+    var actionCount: Int { actions.count }
+
+    func triggerFocusedAction() {
+        guard actions.indices.contains(focusedIndex) else { return }
+        actions[focusedIndex].perform()
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.68)
+                .ignoresSafeArea()
+                .onTapGesture(perform: onClose)
+
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Opciones · \(item.title)")
+                            .font(.system(size: 24, weight: .bold, design: .rounded))
+                            .foregroundStyle(theme.textPrimary)
+
+                        Text("Ajustes propios de esta aplicación")
+                            .font(.system(size: 13, weight: .medium, design: .rounded))
+                            .foregroundStyle(theme.textSecondary)
+                    }
+
+                    Spacer()
+
+                    Button("Cerrar (B)", action: onClose)
+                        .buttonStyle(.plain)
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .foregroundStyle(theme.textPrimary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(theme.surfacePill, in: Capsule())
+                }
+
+                if packageManager.isBusy {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            ProgressView().controlSize(.small).tint(theme.accentPrimary)
+                            Text(packageManager.busyStatusText)
+                                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                                .foregroundStyle(theme.textPrimary)
+                            Spacer()
+                            if let speed = packageManager.downloadSpeedText {
+                                Text(speed)
+                                    .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(theme.accentPrimary)
+                            }
+                        }
+                        if let progress = packageManager.downloadProgress {
+                            ProgressView(value: progress, total: 1.0).tint(theme.accentPrimary)
+                        }
+                    }
+                    .padding(12)
+                    .background(theme.backgroundBase.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                } else if let status = packageManager.statusBanner,
+                          item.action == .launchExternal(.plex) || item.action == .openYouTubeTV {
+                    Text(status)
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(theme.accentPrimary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(theme.backgroundBase.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+
+                // Bibliotecas activas de Plex Media Server (solo en Opciones de Plex)
+                if item.action == .launchExternal(.plex) {
+                    plexLibrariesPanel
+                }
+
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(spacing: 10) {
+                            ForEach(actions) { action in
+                                optionRow(action)
+                                    .id(action.id)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    .frame(maxHeight: 310)
+                    .onChange(of: focusedIndex) { _, newValue in
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo(newValue, anchor: .center)
+                        }
+                    }
+                }
+
+                HStack(spacing: 18) {
+                    ConsoleKeycapHint(key: "↑↓", label: "Mover", theme: theme)
+                    ConsoleKeycapHint(key: "A", label: "Seleccionar", theme: theme, emphasized: true)
+                    ConsoleKeycapHint(key: "B", label: "Cerrar", theme: theme)
+                    Spacer()
+                }
+            }
+            .padding(26)
+            .frame(maxWidth: 680)
+            .background(
+                LinearGradient(
+                    colors: [theme.surfaceCardFocusedTop, theme.backgroundBase],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                in: RoundedRectangle(cornerRadius: 26, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: theme.focusRingColors,
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 2
+                    )
+            )
+            .shadow(color: theme.focusGlow, radius: 28, y: 12)
+
+            if let confirmation = packageManager.pendingConfirmation {
+                PackageConfirmationModal(
+                    info: confirmation,
+                    theme: theme,
+                    onCancel: { packageManager.cancelPendingInstall() },
+                    onConfirm: { Task { await packageManager.confirmPendingInstall() } }
+                )
+            }
+        }
+        .onAppear {
+            focusedIndex = 0
+            accessibilityControl.refreshPermissionStatus()
+            packageManager.refreshLocalStatus()
+            if item.action == .launchExternal(.plex) {
+                Task { await packageManager.loadPlexLibraries() }
+            }
+        }
+    }
+
+    private var plexLibrariesPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("Bibliotecas activas en Plex Media Server", systemImage: "books.vertical.fill")
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .foregroundStyle(theme.textSecondary)
+                Spacer()
+                if packageManager.isLoadingPlexLibraries {
+                    ProgressView().controlSize(.mini).tint(theme.accentPrimary)
+                }
+            }
+
+            if packageManager.plexLibraries.isEmpty {
+                Text(packageManager.isPlexServerRunning
+                     ? "No se pudieron leer las bibliotecas locales (comprueba sesión en Plex Media Server en el puerto 32400)."
+                     : "Plex Media Server está detenido. Pulsa «Iniciar Plex Media Server» para ver tus bibliotecas.")
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(theme.textMuted)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 185), spacing: 8)], spacing: 8) {
+                    ForEach(packageManager.plexLibraries) { lib in
+                        HStack(spacing: 9) {
+                            Image(systemName: lib.systemImage)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(theme.accentPrimary)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(lib.title)
+                                    .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                                    .foregroundStyle(theme.textPrimary)
+                                    .lineLimit(1)
+                                Text(lib.countLabel)
+                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(theme.textSecondary)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 8)
+                        .background(theme.backgroundBase.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background(theme.surfacePanel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(theme.borderSubtle, lineWidth: 1)
+        )
+    }
+
+    private func optionRow(_ action: AppOptionActionItem) -> some View {
+        let isFocused = focusedIndex == action.id
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+
+        return HStack(spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(isFocused ? theme.activeBadgeBackground : theme.surfacePill)
+                    .frame(width: 38, height: 38)
+                Image(systemName: action.systemImage)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(action.title)
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .foregroundStyle(theme.textPrimary)
+                Text(action.subtitle)
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(theme.textSecondary)
+                    .lineLimit(2)
+            }
+
+            Spacer()
+
+            Text(action.trailingLabel)
+                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(isFocused ? theme.activeBadgeBackground : theme.surfacePill, in: Capsule())
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(
+            isFocused ? theme.surfaceCardFocusedTop : theme.surfaceCardTop,
+            in: shape
+        )
+        .overlay(
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: isFocused ? theme.focusRingColors : [theme.borderSubtle, theme.borderSubtle],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: isFocused ? 2 : 1
+            )
+        )
+        .contentShape(shape)
+        .onHover { hovering in
+            if hovering { focusedIndex = action.id }
+        }
+        .onTapGesture {
+            focusedIndex = action.id
+            action.perform()
+        }
+    }
+}
+
+struct PackageConfirmationModal: View {
+    let info: PendingPackageConfirmation
+    let theme: SlumberTheme
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.72)
+                .ignoresSafeArea()
+                .onTapGesture(perform: onCancel)
+
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 12) {
+                    Image(systemName: "arrow.down.app.fill")
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(theme.accentPrimary)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Confirmar instalación")
+                            .font(.system(size: 22, weight: .bold, design: .rounded))
+                            .foregroundStyle(theme.textPrimary)
+                        Text(info.title)
+                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            .foregroundStyle(theme.accentSecondary)
+                    }
+                }
+
+                Text(info.summary)
+                    .font(.system(size: 13.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(theme.textSecondary)
+
+                VStack(spacing: 8) {
+                    infoLine("Versión", value: info.version)
+                    infoLine("Origen oficial", value: info.sourceName)
+                    infoLine("Peso de descarga", value: info.sizeText)
+                    infoLine("Destino", value: info.destinationNote)
+                }
+                .padding(14)
+                .background(theme.backgroundBase.opacity(0.65), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                HStack(spacing: 14) {
+                    Spacer()
+
+                    Button("Cancelar (B)", action: onCancel)
+                        .buttonStyle(.plain)
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .foregroundStyle(theme.textPrimary)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 10)
+                        .background(theme.surfacePill, in: Capsule())
+
+                    Button("Descargar e instalar (A)", action: onConfirm)
+                        .buttonStyle(.plain)
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .foregroundStyle(theme.activeBadgeForeground)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 10)
+                        .background(theme.activeBadgeBackground, in: Capsule())
+                        .shadow(color: theme.focusGlow, radius: 12, y: 4)
+                }
+            }
+            .padding(28)
+            .frame(maxWidth: 560)
+            .background(
+                LinearGradient(
+                    colors: [theme.surfaceCardFocusedTop, theme.backgroundBase],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                in: RoundedRectangle(cornerRadius: 24, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: theme.focusRingColors,
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 2
+                    )
+            )
+            .shadow(color: theme.focusGlow, radius: 28, y: 10)
+        }
+    }
+
+    private func infoLine(_ label: String, value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                .foregroundStyle(theme.textMuted)
+            Spacer()
+            Text(value)
+                .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+                .foregroundStyle(theme.textPrimary)
+        }
+    }
+}

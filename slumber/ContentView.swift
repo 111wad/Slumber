@@ -1,196 +1,933 @@
 import SwiftUI
 
+enum HubRoute: Equatable {
+    case hub
+    case settings
+    case packages
+    case gamepadRadar(returnToSettings: Bool)
+    case youtubeTV
+}
+
 struct ContentView: View {
-    @State private var manager = GamepadManager()
+    @State private var settings = AppSettingsStore()
+    @State private var displayModeManager = DisplayModeManager()
+    @State private var gamepadManager = GamepadManager()
+    @State private var windowController = WindowController()
+    @State private var launcher = AppLauncherService()
+    @State private var packageManager = PackageManagerService()
+    @State private var accessibilityControl = AccessibilityControlService()
+    @State private var youtubeController = YouTubeTVController()
 
-    var body: some View {
-        VStack(spacing: 20) {
-            headerSection
+    @State private var route: HubRoute = .hub
+    @State private var hubFocusedIndex: Int = 0
+    @State private var settingsFocusedItem: SettingsFocusItem = .paletteCarbonSalvia
+    @State private var packagesFocusedItem: PackagesFocusItem = .plexHTPCPackage
+    @State private var appOptionsItem: HubAppItem?
+    @State private var appOptionsFocusedIndex: Int = 0
+    @State private var isYouTubeOverlayVisible: Bool = false
+    @State private var youtubeOverlaySelection: YouTubeOverlayOption = .returnToHub
+    @State private var toastMessage: String?
+    @State private var toastTask: Task<Void, Never>?
 
-            Divider()
+    @FocusState private var isRootFocused: Bool
 
-            HStack(spacing: 28) {
-                dpadView
-                sticksSection
-                faceButtonsView
-            }
-
-            shouldersAndTriggersSection
-
-            systemButtonsSection
-
-            Divider()
-
-            eventLogSection
-        }
-        .padding(24)
-        .frame(minWidth: 720, minHeight: 540)
+    private var hubItems: [HubAppItem] {
+        HubAppItem.combinedItems(customApps: packageManager.customApps)
     }
 
-    private var headerSection: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Slumber — Radar de mandos")
-                    .font(.title2.bold())
-                if manager.connectedControllers.isEmpty {
-                    Text("Ningún mando conectado. Enciende tu mando en modo Bluetooth.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(manager.connectedControllers) { controller in
-                        Text("Conectado: \(controller.name) (\(controller.category))")
-                            .foregroundStyle(.green)
-                            .fontWeight(.medium)
+    private var activeDisplayMode: ActiveDisplayMode {
+        displayModeManager.resolvedMode(for: settings.displayModePreference)
+    }
+
+    var body: some View {
+        ZStack {
+            switch route {
+            case .hub:
+                ZStack {
+                    HubView(
+                        items: hubItems,
+                        focusedIndex: $hubFocusedIndex,
+                        theme: settings.theme,
+                        displayMode: activeDisplayMode,
+                        gamepadManager: gamepadManager,
+                        launcher: launcher,
+                        packageManager: packageManager,
+                        toastMessage: toastMessage,
+                        onSelectItem: activateHubItem,
+                        onOpenAppOptions: openAppOptions,
+                        onOpenPackages: { openPackages(initialFocus: .plexHTPCPackage) },
+                        onOpenSettings: openSettings,
+                        onOpenRadar: { openRadar(returnToSettings: false) }
+                    )
+
+                    if let optionsItem = appOptionsItem {
+                        AppOptionsView(
+                            item: optionsItem,
+                            settings: settings,
+                            packageManager: packageManager,
+                            launcher: launcher,
+                            accessibilityControl: accessibilityControl,
+                            displayMode: activeDisplayMode,
+                            focusedIndex: $appOptionsFocusedIndex,
+                            onOpenApp: { activateHubItem(optionsItem) },
+                            onClose: closeAppOptions
+                        )
+                        .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                    }
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.985)))
+
+            case .settings:
+                SettingsView(
+                    settings: settings,
+                    displayModeManager: displayModeManager,
+                    accessibilityControl: accessibilityControl,
+                    gamepadManager: gamepadManager,
+                    isFullScreen: windowController.isFullScreen,
+                    focusedItem: $settingsFocusedItem,
+                    onToggleFullScreen: { windowController.toggleFullScreen() },
+                    onOpenRadar: { openRadar(returnToSettings: true) },
+                    onBack: returnToHub
+                )
+                .transition(.opacity.combined(with: .scale(scale: 1.015)))
+
+            case .packages:
+                PackagesView(
+                    packageManager: packageManager,
+                    launcher: launcher,
+                    theme: settings.theme,
+                    focusedItem: $packagesFocusedItem,
+                    onBack: returnToHub
+                )
+                .transition(.opacity.combined(with: .scale(scale: 1.015)))
+
+            case .gamepadRadar(let returnToSettings):
+                GamepadRadarView(
+                    manager: gamepadManager,
+                    theme: settings.theme,
+                    backLabel: returnToSettings ? "Volver a Ajustes" : "Volver al Hub",
+                    onBack: {
+                        if returnToSettings {
+                            openSettings()
+                        } else {
+                            returnToHub()
+                        }
+                    }
+                )
+                .transition(.opacity)
+
+            case .youtubeTV:
+                YouTubeTVView(
+                    controller: youtubeController,
+                    adBlockerEnabled: settings.youtubeAdBlockerEnabled,
+                    theme: settings.theme,
+                    isOverlayVisible: $isYouTubeOverlayVisible,
+                    overlaySelection: $youtubeOverlaySelection,
+                    onReturnToHub: returnToHub
+                )
+                .transition(.opacity)
+            }
+        }
+        .frame(minWidth: 1000, minHeight: 640)
+        .background(
+            WindowConfiguratorView(
+                controller: windowController,
+                launchInFullScreen: settings.launchInFullScreen
+            )
+        )
+        .preferredColorScheme(.dark)
+        .focusable(route != .youtubeTV)
+        .focusEffectDisabled()
+        .focused($isRootFocused)
+        .onAppear {
+            isRootFocused = true
+            configureServices()
+        }
+        .onChange(of: settings.captureHomeButton) { _, newValue in
+            gamepadManager.captureHomeButton = newValue
+        }
+        .onChange(of: route) { _, newRoute in
+            if newRoute == .youtubeTV {
+                isRootFocused = false
+            } else {
+                isRootFocused = true
+                if newRoute == .hub {
+                    launcher.refreshInstalledApps()
+                    packageManager.refreshLocalStatus()
+                    displayModeManager.refreshDisplayState()
+                    if hubFocusedIndex >= hubItems.count {
+                        hubFocusedIndex = max(0, hubItems.count - 1)
                     }
                 }
             }
-
-            Spacer()
-
-            Label("Segundo plano activo", systemImage: "antenna.radiowaves.left.and.right")
-                .font(.caption)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(.quaternary, in: Capsule())
         }
-    }
-
-    private var dpadView: some View {
-        VStack(spacing: 6) {
-            Text("Cruceta").font(.caption).foregroundStyle(.secondary)
-            Grid(horizontalSpacing: 6, verticalSpacing: 6) {
-                GridRow {
-                    Color.clear.frame(width: 44, height: 44)
-                    buttonBadge("↑", active: manager.state.dpadUp)
-                    Color.clear.frame(width: 44, height: 44)
+        .onKeyPress(.upArrow) {
+            handleDirection(.up)
+            return .handled
+        }
+        .onKeyPress(.downArrow) {
+            handleDirection(.down)
+            return .handled
+        }
+        .onKeyPress(.leftArrow) {
+            handleDirection(.left)
+            return .handled
+        }
+        .onKeyPress(.rightArrow) {
+            handleDirection(.right)
+            return .handled
+        }
+        .onKeyPress(.return) {
+            handleConfirm()
+            return .handled
+        }
+        .onKeyPress(.space) {
+            handleConfirm()
+            return .handled
+        }
+        .onKeyPress(.escape) {
+            handleEscape()
+            return .handled
+        }
+        .onKeyPress(characters: CharacterSet(charactersIn: "fFxXyYsSpPoO")) { press in
+            guard route != .youtubeTV else { return .ignored }
+            let char = press.characters.lowercased()
+            switch char {
+            case "f":
+                windowController.toggleFullScreen()
+                return .handled
+            case "x":
+                if route == .hub && appOptionsItem == nil {
+                    quickSwitchPalette()
+                    return .handled
                 }
-                GridRow {
-                    buttonBadge("←", active: manager.state.dpadLeft)
-                    Color.clear.frame(width: 44, height: 44)
-                    buttonBadge("→", active: manager.state.dpadRight)
+                return .ignored
+            case "y", "s":
+                if route == .hub && appOptionsItem == nil {
+                    openSettings()
+                    return .handled
                 }
-                GridRow {
-                    Color.clear.frame(width: 44, height: 44)
-                    buttonBadge("↓", active: manager.state.dpadDown)
-                    Color.clear.frame(width: 44, height: 44)
+                return .ignored
+            case "p":
+                if route == .hub && appOptionsItem == nil {
+                    openPackages(initialFocus: .plexHTPCPackage)
+                    return .handled
                 }
+                return .ignored
+            case "o":
+                if route == .hub && appOptionsItem == nil, hubItems.indices.contains(hubFocusedIndex) {
+                    openAppOptions(hubItems[hubFocusedIndex])
+                    return .handled
+                }
+                return .ignored
+            default:
+                return .ignored
             }
         }
     }
 
-    private var faceButtonsView: some View {
-        VStack(spacing: 6) {
-            Text("Botones").font(.caption).foregroundStyle(.secondary)
-            Grid(horizontalSpacing: 6, verticalSpacing: 6) {
-                GridRow {
-                    Color.clear.frame(width: 44, height: 44)
-                    buttonBadge("Y", active: manager.state.buttonY)
-                    Color.clear.frame(width: 44, height: 44)
+    private func configureServices() {
+        gamepadManager.captureHomeButton = settings.captureHomeButton
+        gamepadManager.onAction = { action in
+            windowController.hideCursorForGamepad()
+            handleGamepadAction(action)
+        }
+        gamepadManager.onBackgroundAction = { action in
+            accessibilityControl.handleExternalMediaAppAction(action)
+        }
+        gamepadManager.onBackgroundSnapshot = { snapshot in
+            accessibilityControl.updateRescueCursor(
+                from: snapshot,
+                isControlledAppFrontmost: launcher.isControlledMediaAppFrontmost
+            )
+        }
+        gamepadManager.onGlobalReturnToHub = {
+            launcher.bringSlumberToFront()
+            returnToHub()
+            showToast("De vuelta en Slumber")
+        }
+        gamepadManager.onGlobalToggleFullScreen = {
+            accessibilityControl.toggleFrontmostAppFullScreen()
+        }
+
+        launcher.onPassthroughChange = { strictPassthrough in
+            gamepadManager.isGlobalReturnChordEnabled = !strictPassthrough
+        }
+        launcher.onControlledMediaAppChange = { isControlledFrontmost in
+            gamepadManager.isBackgroundForwardingEnabled = isControlledFrontmost
+            if !isControlledFrontmost {
+                accessibilityControl.updateRescueCursor(from: GamepadSnapshot(), isControlledAppFrontmost: false)
+            }
+        }
+        launcher.onRequestAutoFullScreen = { bundleID in
+            accessibilityControl.forceFullScreen(bundleIdentifier: bundleID)
+        }
+
+        packageManager.onAppsChanged = {
+            launcher.refreshInstalledApps()
+        }
+    }
+
+    // MARK: - Routing
+
+    private func openAppOptions(_ item: HubAppItem) {
+        appOptionsFocusedIndex = 0
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+            appOptionsItem = item
+        }
+    }
+
+    private func closeAppOptions() {
+        packageManager.cancelPendingInstall()
+        withAnimation(.easeOut(duration: 0.18)) {
+            appOptionsItem = nil
+        }
+    }
+
+    private func openSettings() {
+        appOptionsItem = nil
+        settingsFocusedItem = SettingsFocusItem.paletteItem(for: settings.selectedPalette)
+        withAnimation(.easeInOut(duration: 0.24)) {
+            route = .settings
+        }
+    }
+
+    private func openPackages(initialFocus: PackagesFocusItem) {
+        appOptionsItem = nil
+        packagesFocusedItem = initialFocus
+        withAnimation(.easeInOut(duration: 0.24)) {
+            route = .packages
+        }
+    }
+
+    private func openRadar(returnToSettings: Bool) {
+        appOptionsItem = nil
+        withAnimation(.easeInOut(duration: 0.24)) {
+            route = .gamepadRadar(returnToSettings: returnToSettings)
+        }
+    }
+
+    private func openYouTubeTV() {
+        appOptionsItem = nil
+        switch settings.youtubeEnginePreference {
+        case .integrated:
+            isYouTubeOverlayVisible = false
+            youtubeOverlaySelection = .returnToHub
+            withAnimation(.easeInOut(duration: 0.24)) {
+                route = .youtubeTV
+            }
+
+        case .braveTV:
+            launcher.refreshInstalledApps()
+            let outcome = launcher.launchBraveYouTubeTV(forceFullScreen: settings.forceExternalAppsFullScreen)
+            handleLaunchOutcome(outcome, needsAccessibilityHint: settings.forceExternalAppsFullScreen)
+
+        case .vacuumTube:
+            launcher.refreshInstalledApps()
+            if !launcher.isVacuumTubeInstalled {
+                openPackages(initialFocus: .vacuumTubePackage)
+                packageManager.statusBanner = "VacuumTube aún no está instalado. Pulsa A para descargarlo (con AdBlock + SponsorBlock + mando)."
+                return
+            }
+            let outcome = launcher.launchVacuumTube(forceFullScreen: settings.forceExternalAppsFullScreen)
+            handleLaunchOutcome(outcome, needsAccessibilityHint: settings.forceExternalAppsFullScreen)
+        }
+    }
+
+    private func returnToHub() {
+        appOptionsItem = nil
+        isYouTubeOverlayVisible = false
+        packageManager.cancelPendingInstall()
+        withAnimation(.easeInOut(duration: 0.24)) {
+            route = .hub
+        }
+    }
+
+    private func quickSwitchPalette() {
+        withAnimation(.easeInOut(duration: 0.32)) {
+            settings.togglePalette()
+        }
+        showToast("Paleta activa: \(settings.selectedPalette.displayName)")
+    }
+
+    private func activateHubItem(_ item: HubAppItem) {
+        switch item.action {
+        case .openSettings:
+            openSettings()
+        case .openPackages:
+            openPackages(initialFocus: .plexHTPCPackage)
+        case .openRadar:
+            openRadar(returnToSettings: false)
+        case .openYouTubeTV:
+            openYouTubeTV()
+        case .launchCustomApp(let customApp):
+            let outcome = launcher.launchCustomApp(
+                customApp,
+                forceFullScreen: settings.forceExternalAppsFullScreen
+            )
+            handleLaunchOutcome(outcome, needsAccessibilityHint: settings.forceExternalAppsFullScreen)
+        case .launchExternal(let target):
+            if target == .plex {
+                launcher.refreshInstalledApps()
+                if !launcher.isPlexHTPCInstalled {
+                    openPackages(initialFocus: .plexHTPCPackage)
+                    packageManager.statusBanner = "Plex HTPC no está instalado todavía (solo tienes Plex de escritorio sin mando). Pulsa A para descargar Plex HTPC oficial."
+                    return
                 }
-                GridRow {
-                    buttonBadge("X", active: manager.state.buttonX)
-                    Color.clear.frame(width: 44, height: 44)
-                    buttonBadge("B", active: manager.state.buttonB)
+            }
+
+            if !launcher.isInstalled(target) {
+                let focus: PackagesFocusItem = switch target {
+                case .infuse: .infusePackage
+                case .steamBigPicture: .steamPackage
+                case .plex: .plexHTPCPackage
                 }
-                GridRow {
-                    Color.clear.frame(width: 44, height: 44)
-                    buttonBadge("A", active: manager.state.buttonA)
-                    Color.clear.frame(width: 44, height: 44)
-                }
+                openPackages(initialFocus: focus)
+                packageManager.statusBanner = "\(target.displayName) no está instalada. Puedes descargarla desde aquí."
+                return
+            }
+
+            Task { @MainActor in
+                let outcome = await launcher.launch(
+                    target,
+                    autoStartPlexServer: true,
+                    forceFullScreen: settings.forceExternalAppsFullScreen
+                )
+                handleLaunchOutcome(
+                    outcome,
+                    needsAccessibilityHint: (target == .infuse || settings.forceExternalAppsFullScreen) && target != .steamBigPicture
+                )
             }
         }
     }
 
-    private var sticksSection: some View {
-        HStack(spacing: 20) {
-            stickPad(
-                title: "Stick Izq",
-                x: manager.state.leftX,
-                y: manager.state.leftY,
-                clicked: manager.state.leftStickClick
-            )
-            stickPad(
-                title: "Stick Der",
-                x: manager.state.rightX,
-                y: manager.state.rightY,
-                clicked: manager.state.rightStickClick
-            )
-        }
-    }
-
-    private var shouldersAndTriggersSection: some View {
-        HStack(spacing: 16) {
-            buttonBadge("L1", active: manager.state.leftShoulder, width: 64)
-            triggerBar(title: "L2", value: manager.state.leftTrigger)
-            Spacer()
-            triggerBar(title: "R2", value: manager.state.rightTrigger)
-            buttonBadge("R1", active: manager.state.rightShoulder, width: 64)
-        }
-    }
-
-    private var systemButtonsSection: some View {
-        HStack(spacing: 12) {
-            buttonBadge("Opciones", active: manager.state.buttonOptions, width: 90)
-            buttonBadge("Home", active: manager.state.buttonHome, width: 80)
-            buttonBadge("Menú", active: manager.state.buttonMenu, width: 80)
-        }
-    }
-
-    private var eventLogSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Últimas pulsaciones")
-                .font(.caption.bold())
-                .foregroundStyle(.secondary)
-
-            if manager.eventLog.isEmpty {
-                Text("Pulsa cualquier botón del mando para ver eventos aquí…")
-                    .font(.callout)
-                    .foregroundStyle(.tertiary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+    private func handleLaunchOutcome(_ outcome: LaunchOutcome, needsAccessibilityHint: Bool) {
+        switch outcome {
+        case .launched(let message):
+            accessibilityControl.refreshPermissionStatus()
+            if needsAccessibilityHint && !accessibilityControl.isAccessibilityGranted {
+                showToast("Abierto · Activa Accesibilidad en Ajustes para pantalla completa forzada y mando en Infuse")
             } else {
-                ForEach(Array(manager.eventLog.prefix(5).enumerated()), id: \.offset) { _, line in
-                    Text(line)
-                        .font(.system(.callout, design: .monospaced))
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                showToast(message)
+            }
+        case .notInstalled(let message), .failed(let message):
+            showToast(message)
+        }
+    }
+
+    private func showToast(_ message: String) {
+        toastTask?.cancel()
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+            toastMessage = message
+        }
+        toastTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(3400))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.25)) {
+                toastMessage = nil
+            }
+        }
+    }
+
+    // MARK: - Input Handling
+
+    private func handleGamepadAction(_ action: GamepadAction) {
+        if case .gamepadRadar = route {
+            return
+        }
+
+        if route == .youtubeTV {
+            handleYouTubeGamepadAction(action)
+            return
+        }
+
+        // Modal de confirmación de descarga (tanto en Paquetes como en Opciones de Plex)
+        if packageManager.pendingConfirmation != nil {
+            switch action {
+            case .confirm:
+                Task { await packageManager.confirmPendingInstall() }
+            case .back:
+                packageManager.cancelPendingInstall()
+            default:
+                break
+            }
+            return
+        }
+
+        // Modal de Opciones propias de la app desde el Hub
+        if let optionsItem = appOptionsItem {
+            handleAppOptionsAction(action, item: optionsItem)
+            return
+        }
+
+        switch action {
+        case .up:
+            handleDirection(.up)
+        case .down:
+            handleDirection(.down)
+        case .left:
+            handleDirection(.left)
+        case .right:
+            handleDirection(.right)
+        case .confirm:
+            handleConfirm()
+        case .back:
+            if route == .settings || route == .packages {
+                returnToHub()
+            }
+        case .options:
+            if route == .hub, hubItems.indices.contains(hubFocusedIndex) {
+                openAppOptions(hubItems[hubFocusedIndex])
+            }
+        case .secondary:
+            if route == .hub {
+                quickSwitchPalette()
+            }
+        case .tertiary, .menu:
+            if route == .hub {
+                openSettings()
+            } else if route == .settings || route == .packages {
+                returnToHub()
+            }
+        case .home:
+            guard settings.captureHomeButton else { return }
+            if route == .settings || route == .packages {
+                returnToHub()
+            } else if route == .hub {
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
+                    hubFocusedIndex = 0
                 }
+                showToast("Botón Home capturado por Slumber")
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func buttonBadge(_ label: String, active: Bool, width: CGFloat = 44) -> some View {
-        Text(label)
-            .font(.system(size: 13, weight: .semibold))
-            .frame(width: width, height: 44)
-            .background(active ? Color.accentColor : Color.secondary.opacity(0.18))
-            .foregroundStyle(active ? .white : .primary)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-    }
-
-    private func triggerBar(title: String, value: Float) -> some View {
-        VStack(spacing: 4) {
-            Text("\(title): \(Int(value * 100))%")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            ProgressView(value: Double(value), total: 1.0)
-                .frame(width: 110)
+        case .leftShoulder, .rightShoulder, .share, .profile, .l4, .r4, .pl, .pr:
+            break
         }
     }
 
-    private func stickPad(title: String, x: Float, y: Float, clicked: Bool) -> some View {
-        VStack(spacing: 6) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            ZStack {
-                Circle()
-                    .stroke(clicked ? Color.accentColor : Color.secondary.opacity(0.4), lineWidth: clicked ? 3 : 1.5)
-                    .frame(width: 90, height: 90)
-                Circle()
-                    .fill(Color.accentColor)
-                    .frame(width: 16, height: 16)
-                    .offset(x: CGFloat(x) * 34, y: CGFloat(-y) * 34)
+    private func handleAppOptionsAction(_ action: GamepadAction, item: HubAppItem) {
+        let count = appOptionCount(for: item)
+        switch action {
+        case .up:
+            if appOptionsFocusedIndex > 0 {
+                appOptionsFocusedIndex -= 1
             }
-            Text(String(format: "X: %.2f  Y: %.2f", x, y))
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.secondary)
+        case .down:
+            if appOptionsFocusedIndex + 1 < count {
+                appOptionsFocusedIndex += 1
+            }
+        case .confirm:
+            performAppOption(for: item, index: appOptionsFocusedIndex)
+        case .back, .options, .menu:
+            closeAppOptions()
+        default:
+            break
+        }
+    }
+
+    private func appOptionCount(for item: HubAppItem) -> Int {
+        switch item.action {
+        case .launchExternal(.plex), .openYouTubeTV: 4
+        case .launchExternal(.infuse), .launchCustomApp: 3
+        default: 1
+        }
+    }
+
+    private func performAppOption(for item: HubAppItem, index: Int) {
+        switch item.action {
+        case .launchExternal(.plex):
+            switch index {
+            case 0: packageManager.togglePlexMediaServer()
+            case 1: Task { await packageManager.refreshPlexLibraries() }
+            case 2: Task { await packageManager.preparePackage(.plexMediaServer) }
+            case 3: Task { await packageManager.preparePackage(.plexHTPC) }
+            default: break
+            }
+        case .openYouTubeTV:
+            switch index {
+            case 0:
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                    settings.youtubeEnginePreference = settings.youtubeEnginePreference.next
+                }
+            case 1:
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                    settings.youtubeAdBlockerEnabled.toggle()
+                }
+            case 2:
+                Task { await packageManager.preparePackage(.vacuumTube) }
+            case 3:
+                closeAppOptions()
+                openYouTubeTV()
+            default: break
+            }
+        case .launchExternal(.infuse):
+            switch index {
+            case 0:
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                    settings.forceExternalAppsFullScreen.toggle()
+                }
+            case 1:
+                accessibilityControl.requestAccessibilityPermission()
+            case 2:
+                closeAppOptions()
+                activateHubItem(item)
+            default: break
+            }
+        case .launchCustomApp(let customApp):
+            switch index {
+            case 0:
+                closeAppOptions()
+                activateHubItem(item)
+            case 1:
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                    settings.forceExternalAppsFullScreen.toggle()
+                }
+            case 2:
+                packageManager.removeCustomApp(id: customApp.id)
+                closeAppOptions()
+            default: break
+            }
+        default:
+            closeAppOptions()
+            activateHubItem(item)
+        }
+    }
+
+    private func handleYouTubeGamepadAction(_ action: GamepadAction) {
+        if action == .menu || action == .options || action == .share || (action == .home && settings.captureHomeButton) {
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                youtubeOverlaySelection = .returnToHub
+                isYouTubeOverlayVisible.toggle()
+            }
+            if !isYouTubeOverlayVisible {
+                youtubeController.focusWebView()
+            }
+            return
+        }
+
+        if isYouTubeOverlayVisible {
+            switch action {
+            case .left:
+                let prev = max(0, youtubeOverlaySelection.rawValue - 1)
+                if let option = YouTubeOverlayOption(rawValue: prev) {
+                    youtubeOverlaySelection = option
+                }
+            case .right:
+                let next = min(YouTubeOverlayOption.allCases.count - 1, youtubeOverlaySelection.rawValue + 1)
+                if let option = YouTubeOverlayOption(rawValue: next) {
+                    youtubeOverlaySelection = option
+                }
+            case .confirm:
+                switch youtubeOverlaySelection {
+                case .returnToHub:
+                    returnToHub()
+                case .reload:
+                    isYouTubeOverlayVisible = false
+                    youtubeController.reload()
+                case .resume:
+                    isYouTubeOverlayVisible = false
+                    youtubeController.focusWebView()
+                }
+            case .back:
+                isYouTubeOverlayVisible = false
+                youtubeController.focusWebView()
+            default:
+                break
+            }
+            return
+        }
+
+        youtubeController.handleGamepadAction(action)
+    }
+
+    private func handleEscape() {
+        if packageManager.pendingConfirmation != nil {
+            packageManager.cancelPendingInstall()
+            return
+        }
+
+        if appOptionsItem != nil {
+            closeAppOptions()
+            return
+        }
+
+        switch route {
+        case .hub:
+            if windowController.isFullScreen {
+                windowController.toggleFullScreen()
+            }
+        case .settings, .packages:
+            returnToHub()
+        case .gamepadRadar(let returnToSettings):
+            if returnToSettings {
+                openSettings()
+            } else {
+                returnToHub()
+            }
+        case .youtubeTV:
+            if isYouTubeOverlayVisible {
+                isYouTubeOverlayVisible = false
+                youtubeController.focusWebView()
+            }
+        }
+    }
+
+    private func handleDirection(_ direction: GamepadDirection) {
+        if let optionsItem = appOptionsItem {
+            if direction == .up {
+                handleAppOptionsAction(.up, item: optionsItem)
+            } else if direction == .down {
+                handleAppOptionsAction(.down, item: optionsItem)
+            }
+            return
+        }
+
+        switch route {
+        case .hub:
+            moveHubFocus(direction)
+        case .settings:
+            moveSettingsFocus(direction)
+        case .packages:
+            movePackagesFocus(direction)
+        case .gamepadRadar, .youtubeTV:
+            break
+        }
+    }
+
+    private func handleConfirm() {
+        if packageManager.pendingConfirmation != nil {
+            Task { await packageManager.confirmPendingInstall() }
+            return
+        }
+
+        if let optionsItem = appOptionsItem {
+            performAppOption(for: optionsItem, index: appOptionsFocusedIndex)
+            return
+        }
+
+        switch route {
+        case .hub:
+            guard hubItems.indices.contains(hubFocusedIndex) else { return }
+            activateHubItem(hubItems[hubFocusedIndex])
+        case .settings:
+            activateFocusedSetting()
+        case .packages:
+            activateFocusedPackage()
+        case .gamepadRadar, .youtubeTV:
+            break
+        }
+    }
+
+    private func moveHubFocus(_ direction: GamepadDirection) {
+        let count = hubItems.count
+        guard count > 0 else { return }
+
+        let columns = activeDisplayMode.hubColumnCount
+        let row = hubFocusedIndex / columns
+        let col = hubFocusedIndex % columns
+        var nextIndex = hubFocusedIndex
+
+        switch direction {
+        case .left:
+            if col > 0 { nextIndex = hubFocusedIndex - 1 }
+        case .right:
+            if col < columns - 1 && hubFocusedIndex + 1 < count { nextIndex = hubFocusedIndex + 1 }
+        case .up:
+            if row > 0 { nextIndex = hubFocusedIndex - columns }
+        case .down:
+            if hubFocusedIndex + columns < count { nextIndex = hubFocusedIndex + columns }
+        }
+
+        if nextIndex != hubFocusedIndex {
+            withAnimation(.spring(response: 0.26, dampingFraction: 0.80)) {
+                hubFocusedIndex = nextIndex
+            }
+        }
+    }
+
+    private func moveSettingsFocus(_ direction: GamepadDirection) {
+        let next: SettingsFocusItem = switch settingsFocusedItem {
+        case .paletteCarbonSalvia:
+            switch direction {
+            case .right: .paletteIndigoSol
+            case .down: .cycleDisplayMode
+            case .left, .up: .paletteCarbonSalvia
+            }
+        case .paletteIndigoSol:
+            switch direction {
+            case .left: .paletteCarbonSalvia
+            case .down: .cycleDisplayMode
+            case .right, .up: .paletteIndigoSol
+            }
+        case .cycleDisplayMode:
+            switch direction {
+            case .up: SettingsFocusItem.paletteItem(for: settings.selectedPalette)
+            case .down: .toggleLaunchFullScreen
+            case .left, .right:
+                {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                        settings.displayModePreference = settings.displayModePreference.next
+                    }
+                    return .cycleDisplayMode
+                }()
+            }
+        case .toggleLaunchFullScreen:
+            switch direction {
+            case .up: .cycleDisplayMode
+            case .down: .toggleForceExternalFullScreen
+            case .left, .right:
+                {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                        settings.launchInFullScreen.toggle()
+                    }
+                    return .toggleLaunchFullScreen
+                }()
+            }
+        case .toggleForceExternalFullScreen:
+            switch direction {
+            case .up: .toggleLaunchFullScreen
+            case .down: .toggleFullScreenNow
+            case .left, .right:
+                {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                        settings.forceExternalAppsFullScreen.toggle()
+                    }
+                    return .toggleForceExternalFullScreen
+                }()
+            }
+        case .toggleFullScreenNow:
+            switch direction {
+            case .up: .toggleForceExternalFullScreen
+            case .down: .requestAccessibility
+            case .left, .right: .toggleFullScreenNow
+            }
+        case .requestAccessibility:
+            switch direction {
+            case .up: .toggleFullScreenNow
+            case .down: .toggleCaptureHomeButton
+            case .left, .right: .requestAccessibility
+            }
+        case .toggleCaptureHomeButton:
+            switch direction {
+            case .up: .requestAccessibility
+            case .down: .openGamepadRadar
+            case .left, .right:
+                {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                        settings.captureHomeButton.toggle()
+                    }
+                    return .toggleCaptureHomeButton
+                }()
+            }
+        case .openGamepadRadar:
+            switch direction {
+            case .up: .toggleCaptureHomeButton
+            case .down, .left, .right: .openGamepadRadar
+            }
+        }
+
+        if next != settingsFocusedItem {
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                settingsFocusedItem = next
+            }
+        }
+    }
+
+    private func activateFocusedSetting() {
+        switch settingsFocusedItem {
+        case .paletteCarbonSalvia:
+            withAnimation(.easeInOut(duration: 0.32)) {
+                settings.selectedPalette = .carbonSalvia
+            }
+        case .paletteIndigoSol:
+            withAnimation(.easeInOut(duration: 0.32)) {
+                settings.selectedPalette = .indigoSol
+            }
+        case .cycleDisplayMode:
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                settings.displayModePreference = settings.displayModePreference.next
+            }
+        case .toggleLaunchFullScreen:
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                settings.launchInFullScreen.toggle()
+            }
+        case .toggleForceExternalFullScreen:
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                settings.forceExternalAppsFullScreen.toggle()
+            }
+        case .toggleFullScreenNow:
+            windowController.toggleFullScreen()
+        case .requestAccessibility:
+            accessibilityControl.requestAccessibilityPermission()
+        case .toggleCaptureHomeButton:
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                settings.captureHomeButton.toggle()
+            }
+        case .openGamepadRadar:
+            openRadar(returnToSettings: true)
+        }
+    }
+
+    private func movePackagesFocus(_ direction: GamepadDirection) {
+        let next: PackagesFocusItem = switch packagesFocusedItem {
+        case .checkUpdates:
+            direction == .down ? .plexHTPCPackage : .checkUpdates
+        case .plexHTPCPackage:
+            switch direction {
+            case .up: .checkUpdates
+            case .down: .vacuumTubePackage
+            case .left, .right: .plexHTPCPackage
+            }
+        case .vacuumTubePackage:
+            switch direction {
+            case .up: .plexHTPCPackage
+            case .down: .youtubePackage
+            case .left, .right: .vacuumTubePackage
+            }
+        case .youtubePackage:
+            switch direction {
+            case .up: .vacuumTubePackage
+            case .down: .infusePackage
+            case .left, .right: .youtubePackage
+            }
+        case .infusePackage:
+            switch direction {
+            case .up: .youtubePackage
+            case .down: .steamPackage
+            case .left, .right: .infusePackage
+            }
+        case .steamPackage:
+            switch direction {
+            case .up: .infusePackage
+            case .down: .addCustomApp
+            case .left, .right: .steamPackage
+            }
+        case .addCustomApp:
+            direction == .up ? .steamPackage : .addCustomApp
+        }
+
+        if next != packagesFocusedItem {
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                packagesFocusedItem = next
+            }
+        }
+    }
+
+    private func activateFocusedPackage() {
+        switch packagesFocusedItem {
+        case .checkUpdates:
+            Task { await packageManager.checkForUpdates() }
+        case .plexHTPCPackage:
+            Task { await packageManager.preparePackage(.plexHTPC) }
+        case .vacuumTubePackage:
+            Task { await packageManager.preparePackage(.vacuumTube) }
+        case .youtubePackage:
+            Task { await packageManager.preparePackage(.youtubeTV) }
+        case .infusePackage:
+            Task { await packageManager.preparePackage(.infuse) }
+        case .steamPackage:
+            Task { await packageManager.preparePackage(.steam) }
+        case .addCustomApp:
+            packageManager.addCustomAppWithPanel()
         }
     }
 }
