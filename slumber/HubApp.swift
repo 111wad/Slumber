@@ -11,6 +11,7 @@ enum HubItemAction: Sendable, Equatable {
     case launchExternal(ExternalAppTarget)
     case launchCustomApp(CustomHubApp)
     case openYouTubeTV
+    case openSpotify
     case openPackages
     case openRadar
     case openSettings
@@ -53,6 +54,13 @@ struct HubAppItem: Identifiable, Sendable, Equatable {
             action: .launchExternal(.steamBigPicture)
         ),
         HubAppItem(
+            id: "spotify",
+            title: "Spotify",
+            systemImage: "waveform",
+            accentIndex: 4,
+            action: .openSpotify
+        ),
+        HubAppItem(
             id: "packages",
             title: "Paquetes",
             systemImage: "shippingbox.fill",
@@ -77,7 +85,7 @@ struct HubAppItem: Identifiable, Sendable, Equatable {
 
     static func combinedItems(customApps: [CustomHubApp]) -> [HubAppItem] {
         var result = builtInItems
-        let insertIndex = 4 // Insertamos las apps del usuario justo después de las 4 apps principales
+        let insertIndex = 5 // Insertamos las apps del usuario justo después de las apps principales
         let mappedCustom = customApps.enumerated().map { offset, app in
             HubAppItem(
                 id: "custom-\(app.id)",

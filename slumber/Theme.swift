@@ -290,6 +290,30 @@ enum YouTubeEnginePreference: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum SpotifyAudioReceiverPreference: String, CaseIterable, Identifiable, Sendable {
+    case spotifast = "spotifast"
+    case spotify = "spotify"
+    case connectOnly = "connect_only"
+
+    var id: String { rawValue }
+
+    var shortLabel: String {
+        switch self {
+        case .spotifast: "Spotifast"
+        case .spotify: "Spotify oficial"
+        case .connectOnly: "Solo Connect"
+        }
+    }
+
+    var next: SpotifyAudioReceiverPreference {
+        switch self {
+        case .spotifast: .spotify
+        case .spotify: .connectOnly
+        case .connectOnly: .spotifast
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class AppSettingsStore {
@@ -299,6 +323,9 @@ final class AppSettingsStore {
     private static let youtubeAdBlockerKey = "slumber.youtubeAdBlockerEnabled"
     private static let youtubeEngineKey = "slumber.youtubeEnginePreference"
     private static let integratedYouTubeInstalledKey = "slumber.integratedYouTubeInstalled"
+    private static let spotifyModuleInstalledKey = "slumber.spotifyModuleInstalled"
+    private static let spotifyClientIDKey = "slumber.spotifyClientID"
+    private static let spotifyAudioReceiverKey = "slumber.spotifyAudioReceiver"
     private static let packageInstallDirectoryKey = "slumber.packageInstallDirectoryPath"
     private static let displayModeKey = "slumber.displayModePreference"
     private static let forceExternalFullScreenKey = "slumber.forceExternalAppsFullScreen"
@@ -367,6 +394,31 @@ final class AppSettingsStore {
                 UserDefaults.standard.set(youtubeEnginePreference.rawValue, forKey: Self.youtubeEngineKey)
             } else {
                 UserDefaults.standard.removeObject(forKey: Self.youtubeEngineKey)
+            }
+        }
+    }
+
+    /// Módulo opcional de Spotify Consola (Premium, 0 MB extra). No viene instalado de fábrica.
+    var isSpotifyModuleInstalled: Bool {
+        didSet {
+            UserDefaults.standard.set(isSpotifyModuleInstalled, forKey: Self.spotifyModuleInstalledKey)
+        }
+    }
+
+    /// Client ID público de Spotify Developer Dashboard (PKCE; los tokens OAuth se guardan en el Llavero).
+    var spotifyClientID: String {
+        didSet {
+            UserDefaults.standard.set(spotifyClientID, forKey: Self.spotifyClientIDKey)
+        }
+    }
+
+    /// Receptor Spotify Connect local preferido en este Mac (`nil` = Auto: Spotifast → Spotify → solo Connect).
+    var spotifyAudioReceiver: SpotifyAudioReceiverPreference? {
+        didSet {
+            if let spotifyAudioReceiver {
+                UserDefaults.standard.set(spotifyAudioReceiver.rawValue, forKey: Self.spotifyAudioReceiverKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.spotifyAudioReceiverKey)
             }
         }
     }
@@ -451,6 +503,11 @@ final class AppSettingsStore {
             // Migración suave: si el usuario ya había guardado explícitamente el motor integrado, conservarlo.
             self.isIntegratedYouTubeInstalled = (savedEngine == .integrated)
         }
+
+        self.isSpotifyModuleInstalled = UserDefaults.standard.bool(forKey: Self.spotifyModuleInstalledKey)
+        self.spotifyClientID = UserDefaults.standard.string(forKey: Self.spotifyClientIDKey) ?? ""
+        self.spotifyAudioReceiver = UserDefaults.standard.string(forKey: Self.spotifyAudioReceiverKey)
+            .flatMap(SpotifyAudioReceiverPreference.init(rawValue:))
 
         if let savedDir = UserDefaults.standard.string(forKey: Self.packageInstallDirectoryKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines),

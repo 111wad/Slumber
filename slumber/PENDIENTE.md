@@ -5,8 +5,9 @@
 ## Prioridad principal del usuario
 > Las dos apps clave que deben ir **10/10** son **YouTube** (con mando y sin anuncios) e **Infuse** (desde Infuse se puede ver Plex en máxima calidad 4K/HDR).
 
-## Prioridad inmediata (única integración principal pendiente)
-- [ ] **Spotify controlable con el mando (app/fork/wrapper):** es la única integración core que falta antes del rediseño visual. *(Investigación: no existe un equivalente maduro a VacuumTube para Spotify en macOS; **Spotube** eliminó el soporte de Spotify en mayo de 2025).* Opciones reales a elegir: (1) **Spotify oficial + Spicetify (`gamepad`) + controles nativos de Slumber**, (2) **cliente nativo `librespot`** (**Spotifly** SwiftUI o **Psst**/**Spotifast** Rust; requiere Spotify Premium), o (3) **wrapper/vista 10-foot propia dentro de Slumber** (vía `tv.spotify.com`/`open.spotify.com` o Spotify Connect). Incluirlo en la ventana de detección y sin preinstalar.
+## Prioridad inmediata (pruebas antes del rediseño visual)
+- [ ] **Spotify Consola — validación con cuenta Premium:** conectar el `Client ID` del Spotify Developer Dashboard (`http://127.0.0.1:43821/callback`) y probar reproducción oculta con **Spotifast** (y opcionalmente **Spotify** oficial), playlists, búsqueda (`limit=10`), teclado en pantalla y *Reproduciendo ahora*.
+- [ ] **Spotify Free (futuro):** añadir alternativa para cuentas Free más adelante (la API de control/Connect de Spotify 2026 exige Premium).
 - [ ] **YouTube (pulido y pruebas):** ninguna de las 3 opciones viene preinstalada (VacuumTube recomendada). Confirmar si aún aparece una pantalla gris en el primer arranque de VacuumTube tras una instalación limpia, y probar **Brave TV** más adelante.
 - [ ] **Infuse — atajos de velocidad en teclado Español ISO:** `⇧]`, `⇧[` y `⇧⌘[` (velocidad +/−/1×) usan códigos ANSI (`[`/`]`) que en teclado español envían `^`/`*`; verificar si Infuse los acepta o adaptar su resolución por distribución (también personalizables en Infuse > Ajustes > Atajos).
 - **Infuse `R2 + ↓`:** queda sin asignar; se puede configurar en el apartado Audio del perfil Infuse (Infuse solo tiene atajo oficial para avanzar pista, no retroceder).
@@ -31,7 +32,7 @@
 - [ ] **Mejorar velocidad de descargas** a futuro (descargas multiparte/paralelas o mirrors rápidos).
 - [ ] **Soporte para paquetes por comandos / instaladores no-ZIP** (ej. `.pkg`, Homebrew casks, perfiles Chromium/Brave + uBlock Origin preinstalado) además de `.zip`/`.dmg`, manteniendo limpieza automática de archivos temporales sin pasar por la Papelera.
 - [ ] **Sincronización automática en la nube:** la exportación/importación local completa en JSON (`schema v2`) ya cubre todos los ajustes y existe copia manual en iCloud Drive; a futuro diseñar sincronización automática multi-Mac en la nube.
-- [ ] **Ampliar lista de detección inicial y probar Brave:** actualmente cubre VacuumTube, YouTube Integrado, Brave TV, Infuse, Plex HTPC y Steam; añadir Spotify al implementarlo y cerrar el resto más adelante.
+- [ ] **Ampliar lista de detección inicial y probar Brave:** actualmente cubre YouTube (VacuumTube, Integrado, Brave TV), Música (Spotify Consola, Spotifast, Spotify oficial), Infuse, Plex HTPC y Steam; cerrar nuevas apps más adelante.
 - [ ] Detección automática de actualizaciones para más apps del catálogo sin escanear el disco completo, y nuevos paquetes de salón (Jellyfin Media Player, Moonlight, RetroArch / EmulationStation) con aviso previo de origen y peso.
 
 ### Futuras apps e integraciones (baja prioridad · después de Spotify)

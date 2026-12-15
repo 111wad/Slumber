@@ -59,6 +59,8 @@ final class AppLauncherService {
     static let braveBundleID = "com.brave.Browser"
     static let vacuumTubeBundleID = "rocks.shy.VacuumTube"
     static let vacuumTubeAppPath = "/Applications/VacuumTube.app"
+    static let spotifastBundleID = "rocks.spotifast.Spotifast"
+    static let spotifyBundleID = "com.spotify.client"
     /// Sobrescrituras de Qt que pueden alterar el DPI que recibe Plex HTPC.
     /// Al abrir Plex dejamos que Qt/macOS utilicen la escala nativa de la pantalla.
     private static let qtDisplayScalingEnvironmentVariables: Set<String> = [
@@ -135,6 +137,8 @@ final class AppLauncherService {
     var isPlexServerInstalled: Bool = false
     var isBraveInstalled: Bool = false
     var isVacuumTubeInstalled: Bool = false
+    var isSpotifastInstalled: Bool = false
+    var isSpotifyOfficialInstalled: Bool = false
     var resolvedPlexDisplayName: String = "Plex HTPC"
     var customInstallDirectoryPath: String?
 
@@ -197,6 +201,16 @@ final class AppLauncherService {
             customInstallDirectory: customInstallDirectoryPath
         ) != nil
         isVacuumTubeInstalled = Self.resolvedVacuumTubeAppURL(customInstallDirectory: customInstallDirectoryPath) != nil
+        isSpotifastInstalled = Self.resolvedAppURL(
+            bundleIDs: [Self.spotifastBundleID],
+            appBundleName: "Spotifast.app",
+            customInstallDirectory: customInstallDirectoryPath
+        ) != nil
+        isSpotifyOfficialInstalled = Self.resolvedAppURL(
+            bundleIDs: [Self.spotifyBundleID],
+            appBundleName: "Spotify.app",
+            customInstallDirectory: customInstallDirectoryPath
+        ) != nil
         resolvedPlexDisplayName = "Plex HTPC"
     }
 
@@ -234,6 +248,66 @@ final class AppLauncherService {
             onRequestAutoFullScreen?(bundleID)
         }
         return .launched(message: "Abriendo \(customApp.name) · Mantén View (-) + Menú (+) para volver")
+    }
+
+    /// Arranca Spotifast o Spotify oculto en segundo plano (`open -g -j`) para actuar como receptor
+    /// Spotify Connect sin robar el foco a Slumber ni modificar ninguna app externa.
+    @discardableResult
+    func launchSpotifyAudioReceiverInBackground(preference: SpotifyAudioReceiverPreference?) -> String? {
+        let chosen: SpotifyAudioReceiverPreference? = if let preference {
+            preference == .connectOnly ? nil : preference
+        } else if isSpotifastInstalled {
+            .spotifast
+        } else if isSpotifyOfficialInstalled {
+            .spotify
+        } else {
+            nil
+        }
+
+        guard let chosen else { return nil }
+        let (bundleID, appName, label): (String, String, String) = switch chosen {
+        case .spotifast: (Self.spotifastBundleID, "Spotifast.app", "Spotifast")
+        case .spotify: (Self.spotifyBundleID, "Spotify.app", "Spotify")
+        case .connectOnly: ("", "", "")
+        }
+        guard !bundleID.isEmpty else { return nil }
+
+        if !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty {
+            return label
+        }
+        guard let appURL = Self.resolvedAppURL(
+            bundleIDs: [bundleID],
+            appBundleName: appName,
+            customInstallDirectory: customInstallDirectoryPath
+        ) else {
+            return nil
+        }
+        return runCleanOpen(arguments: ["-g", "-j", "-a", appURL.path]) ? label : nil
+    }
+
+    func launchSpotifyExternalApp(preference: SpotifyAudioReceiverPreference, forceFullScreen: Bool = true) -> LaunchOutcome {
+        let (bundleID, appName, label): (String, String, String) = switch preference {
+        case .spotifast: (Self.spotifastBundleID, "Spotifast.app", "Spotifast")
+        case .spotify: (Self.spotifyBundleID, "Spotify.app", "Spotify")
+        case .connectOnly: ("", "", "Spotify")
+        }
+        guard let appURL = Self.resolvedAppURL(
+            bundleIDs: [bundleID],
+            appBundleName: appName,
+            customInstallDirectory: customInstallDirectoryPath
+        ) else {
+            return .notInstalled(message: "\(label) no está instalado.")
+        }
+        guard runCleanOpen(arguments: ["-a", appURL.path]) else {
+            return .failed(message: "No se pudo abrir \(label).")
+        }
+        focusRestoreTask?.cancel()
+        lastLaunchedExternalBundleID = bundleID
+        activeExternalBundleID = bundleID
+        if forceFullScreen {
+            onRequestAutoFullScreen?(bundleID)
+        }
+        return .launched(message: "Abriendo \(label) · Mantén View (-) + Menú (+) para volver")
     }
 
     /// Motor YouTube 2: Brave en modo app sin bordes + Brave Shields AdBlock + perfil aislado de Slumber.

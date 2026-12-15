@@ -9,6 +9,9 @@ enum ManagedPackageID: String, CaseIterable, Identifiable, Sendable {
     case youtubeTV
     case vacuumTube
     case braveTV
+    case spotifyModule
+    case spotifast
+    case spotifyOfficial
     case infuse
     case steam
 
@@ -19,10 +22,12 @@ enum PackageInstallKind: Sendable, Equatable {
     case directArchiveInstall(targetAppName: String, quitBundleIDFirst: String?)
     case openExternalURL(URL)
     case setIntegratedYouTube(installed: Bool)
+    case setSpotifyModule(installed: Bool)
 }
 
 enum SupportedAppGroup: String, Equatable, Sendable {
     case youtube
+    case music
     case apps
 }
 
@@ -220,9 +225,12 @@ final class PackageManagerService {
     var installedPlexServerVersion: String?
     var installedVacuumTubeVersion: String?
     var installedBraveVersion: String?
+    var installedSpotifastVersion: String?
+    var installedSpotifyOfficialVersion: String?
     var installedInfuseVersion: String?
     var installedSteamVersion: String?
     var isIntegratedYouTubeInstalled: Bool = false
+    var isSpotifyModuleInstalled: Bool = false
     var isPlexDesktopInstalled: Bool = false
     var isPlexServerRunning: Bool = false
 
@@ -264,6 +272,7 @@ final class PackageManagerService {
 
     @ObservationIgnored var onAppsChanged: (() -> Void)?
     @ObservationIgnored var onIntegratedYouTubeChanged: ((Bool) -> Void)?
+    @ObservationIgnored var onSpotifyModuleChanged: ((Bool) -> Void)?
     @ObservationIgnored var onPackageInstalled: ((ManagedPackageID) -> Void)?
 
     init() {
@@ -306,6 +315,14 @@ final class PackageManagerService {
         installedBraveVersion = installedVersion(
             forBundleID: AppLauncherService.braveBundleID,
             fallbackAppName: "Brave Browser.app"
+        )
+        installedSpotifastVersion = installedVersion(
+            forBundleID: AppLauncherService.spotifastBundleID,
+            fallbackAppName: "Spotifast.app"
+        )
+        installedSpotifyOfficialVersion = installedVersion(
+            forBundleID: AppLauncherService.spotifyBundleID,
+            fallbackAppName: "Spotify.app"
         )
         installedInfuseVersion = installedVersion(
             forBundleID: "com.firecore.infuse",
@@ -425,6 +442,16 @@ final class PackageManagerService {
         }
     }
 
+    func setSpotifyModuleInstalled(_ installed: Bool, notify: Bool = false) {
+        isSpotifyModuleInstalled = installed
+        if !initialScanEntries.isEmpty || isShowingDetectionModal {
+            rebuildSupportedAppsScanEntries()
+        }
+        if notify {
+            onSpotifyModuleChanged?(installed)
+        }
+    }
+
     /// Abre la ventana emergente de detección instantánea (LaunchServices, sin leer todo el disco).
     func presentDetectionModal(trigger: AppDetectionTrigger) {
         refreshLocalStatus()
@@ -484,6 +511,39 @@ final class PackageManagerService {
                 isRecommended: false,
                 isExternalStore: false,
                 version: installedBraveVersion
+            ),
+            SupportedAppScanEntry(
+                id: ManagedPackageID.spotifyModule.rawValue,
+                packageID: .spotifyModule,
+                group: .music,
+                name: "Spotify Consola",
+                detail: "Interfaz nativa 10-foot de Slumber (Premium · 0 MB extra)",
+                isInstalled: isSpotifyModuleInstalled,
+                isRecommended: true,
+                isExternalStore: false,
+                version: nil
+            ),
+            SupportedAppScanEntry(
+                id: ManagedPackageID.spotifast.rawValue,
+                packageID: .spotifast,
+                group: .music,
+                name: "Spotifast",
+                detail: "Motor de audio Spotify Connect ligero en Rust (opcional)",
+                isInstalled: installedSpotifastVersion != nil,
+                isRecommended: false,
+                isExternalStore: false,
+                version: installedSpotifastVersion
+            ),
+            SupportedAppScanEntry(
+                id: ManagedPackageID.spotifyOfficial.rawValue,
+                packageID: .spotifyOfficial,
+                group: .music,
+                name: "Spotify oficial",
+                detail: "App oficial de Spotify para macOS (motor de audio opcional)",
+                isInstalled: installedSpotifyOfficialVersion != nil,
+                isRecommended: false,
+                isExternalStore: false,
+                version: installedSpotifyOfficialVersion
             ),
             SupportedAppScanEntry(
                 id: ManagedPackageID.infuse.rawValue,
@@ -555,6 +615,12 @@ final class PackageManagerService {
             foundUpdates[.vacuumTube] = release.version
         }
 
+        if let localSpotifast = installedSpotifastVersion,
+           let release = await fetchSpotifastRelease(),
+           Self.isRemoteVersionNewer(remote: release.version, local: localSpotifast) {
+            foundUpdates[.spotifast] = release.version
+        }
+
         if let localInfuse = installedInfuseVersion,
            let url = URL(string: "https://itunes.apple.com/lookup?id=1136220934"),
            let (data, _) = try? await URLSession.shared.data(from: url),
@@ -574,6 +640,9 @@ final class PackageManagerService {
                 case .plexMediaServer: "Plex Media Server"
                 case .vacuumTube: "VacuumTube"
                 case .braveTV: "Brave Browser"
+                case .spotifyModule: "Spotify Consola"
+                case .spotifast: "Spotifast"
+                case .spotifyOfficial: "Spotify"
                 case .infuse: "Infuse"
                 case .steam: "Steam"
                 case .youtubeTV: "YouTube TV"
@@ -620,6 +689,54 @@ final class PackageManagerService {
         case .braveTV:
             busyStatusText = "Consultando instalador oficial ARM64 de Brave Browser…"
             await prepareBraveRelease()
+
+        case .spotifyModule:
+            if isSpotifyModuleInstalled {
+                pendingConfirmation = PendingPackageConfirmation(
+                    id: "spotify-module-remove",
+                    packageID: .spotifyModule,
+                    title: "Desactivar Spotify Consola",
+                    version: "Módulo nativo de Slumber",
+                    summary: "Desactiva el cliente estilo consola de Spotify dentro de Slumber. No borra ni modifica Spotifast ni Spotify.app.",
+                    sourceName: "Módulo opcional de Slumber",
+                    sizeText: "0 MB",
+                    destinationNote: "Preferencia local de Slumber",
+                    downloadURL: nil,
+                    installKind: .setSpotifyModule(installed: false)
+                )
+            } else {
+                pendingConfirmation = PendingPackageConfirmation(
+                    id: "spotify-module-install",
+                    packageID: .spotifyModule,
+                    title: "Instalar Spotify Consola (Premium)",
+                    version: "Módulo nativo SwiftUI (PKCE + Connect)",
+                    summary: "Activa la interfaz 10-foot de Spotify navegable con mando dentro de Slumber. Requiere Spotify Premium y usa Spotifast, Spotify o cualquier dispositivo Spotify Connect sin modificar tus apps.",
+                    sourceName: "Integrado opcional en Slumber",
+                    sizeText: "0 MB de descarga extra",
+                    destinationNote: "Módulo interno de Slumber",
+                    downloadURL: nil,
+                    installKind: .setSpotifyModule(installed: true)
+                )
+            }
+
+        case .spotifast:
+            busyStatusText = "Consultando última versión de Spotifast en GitHub…"
+            await prepareSpotifastRelease()
+
+        case .spotifyOfficial:
+            let spotifyURL = URL(string: "https://www.spotify.com/download/mac/")!
+            pendingConfirmation = PendingPackageConfirmation(
+                id: "spotify-official-web",
+                packageID: .spotifyOfficial,
+                title: "Spotify oficial (macOS)",
+                version: installedSpotifyOfficialVersion.map { "Instalada v\($0) · Abrir web oficial" } ?? "Descarga oficial macOS",
+                summary: "Abre la página oficial de Spotify para descargar su app de macOS (puede actuar como receptor de audio oculto para Spotify Consola).",
+                sourceName: "spotify.com",
+                sizeText: "~170 MB (según web oficial)",
+                destinationNote: destinationPath(forAppName: "Spotify.app"),
+                downloadURL: nil,
+                installKind: .openExternalURL(spotifyURL)
+            )
 
         case .infuse:
             let appStoreURL = URL(string: "macappstore://apps.apple.com/app/id1136220934")!
@@ -705,6 +822,15 @@ final class PackageManagerService {
                 onPackageInstalled?(.youtubeTV)
             }
 
+        case .setSpotifyModule(let installed):
+            setSpotifyModuleInstalled(installed, notify: true)
+            statusBanner = installed
+                ? "Spotify Consola activado (0 MB extra)."
+                : "Spotify Consola desactivado."
+            if installed {
+                onPackageInstalled?(.spotifyModule)
+            }
+
         case .directArchiveInstall(let targetAppName, let quitBundleID):
             guard let downloadURL = confirmation.downloadURL else { return }
             await downloadAndInstall(
@@ -718,6 +844,9 @@ final class PackageManagerService {
             let succeeded: Bool = switch confirmation.packageID {
             case .vacuumTube: installedVacuumTubeVersion != nil
             case .braveTV: installedBraveVersion != nil
+            case .spotifyModule: isSpotifyModuleInstalled
+            case .spotifast: installedSpotifastVersion != nil
+            case .spotifyOfficial: installedSpotifyOfficialVersion != nil
             case .plexHTPC: installedPlexHTPCVersion != nil
             case .steam: installedSteamVersion != nil
             case .infuse: installedInfuseVersion != nil
@@ -955,6 +1084,83 @@ final class PackageManagerService {
         saveCustomApps()
         onAppsChanged?()
         return (valid.count, skipped)
+    }
+
+    private func fetchSpotifastRelease() async -> (version: String, url: URL, sizeBytes: Int64?)? {
+        guard let apiURL = URL(string: "https://api.github.com/repos/crmne/spotifast/releases/latest") else {
+            return nil
+        }
+        var request = URLRequest(url: apiURL)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("Slumber-macOS", forHTTPHeaderField: "User-Agent")
+
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let assets = root["assets"] as? [[String: Any]] else {
+            return nil
+        }
+
+        let tag = ((root["tag_name"] as? String) ?? "latest").trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+        let preferredAsset = assets.first(where: { asset in
+            let name = (asset["name"] as? String ?? "").lowercased()
+            return (name.contains("arm64") || name.contains("aarch64")) && name.hasSuffix(".dmg")
+        }) ?? assets.first(where: { asset in
+            let name = (asset["name"] as? String ?? "").lowercased()
+            return name.contains("universal") && name.hasSuffix(".dmg")
+        }) ?? assets.first(where: { asset in
+            let name = (asset["name"] as? String ?? "").lowercased()
+            return name.hasSuffix(".dmg")
+        })
+
+        guard let asset = preferredAsset,
+              let urlString = asset["browser_download_url"] as? String,
+              let url = URL(string: urlString) else {
+            return nil
+        }
+        let sizeBytes = (asset["size"] as? NSNumber)?.int64Value
+        return (version: tag, url: url, sizeBytes: sizeBytes)
+    }
+
+    private func prepareSpotifastRelease() async {
+        let fallbackURL = URL(string: "https://github.com/crmne/spotifast/releases/latest")!
+        if let release = await fetchSpotifastRelease() {
+            let sizeText: String
+            if let bytes = release.sizeBytes {
+                sizeText = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+            } else {
+                sizeText = await fetchRemoteSizeString(for: release.url) ?? "Tamaño desconocido"
+            }
+            let versionLabel = installedSpotifastVersion.map { "v\(release.version) (instalada: v\($0))" } ?? "v\(release.version)"
+            pendingConfirmation = PendingPackageConfirmation(
+                id: "spotifast-\(release.version)",
+                packageID: .spotifast,
+                title: "Spotifast (Cliente Spotify Rust)",
+                version: versionLabel,
+                summary: "Cliente ligero de Spotify basado en librespot (requiere Premium). Puede ejecutarse oculto como receptor de audio de Spotify Consola.",
+                sourceName: "GitHub (crmne/spotifast)",
+                sizeText: sizeText,
+                destinationNote: destinationPath(forAppName: "Spotifast.app"),
+                downloadURL: release.url,
+                installKind: .directArchiveInstall(
+                    targetAppName: "Spotifast.app",
+                    quitBundleIDFirst: AppLauncherService.spotifastBundleID
+                )
+            )
+            return
+        }
+
+        pendingConfirmation = PendingPackageConfirmation(
+            id: "spotifast-web",
+            packageID: .spotifast,
+            title: "Spotifast (GitHub Releases)",
+            version: installedSpotifastVersion.map { "Instalada v\($0) · Abrir GitHub" } ?? "Última versión",
+            summary: "Abre las descargas oficiales de Spotifast en GitHub.",
+            sourceName: "github.com/crmne/spotifast",
+            sizeText: "Según release",
+            destinationNote: destinationPath(forAppName: "Spotifast.app"),
+            downloadURL: nil,
+            installKind: .openExternalURL(fallbackURL)
+        )
     }
 
     private func prepareBraveRelease() async {

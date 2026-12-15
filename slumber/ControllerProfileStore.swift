@@ -935,6 +935,9 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
     var infuseGyroMouseEnabled: Bool? = nil
     var youtubeEnginePreference: String? = nil
     var isIntegratedYouTubeInstalled: Bool? = nil
+    var isSpotifyModuleInstalled: Bool? = nil
+    var spotifyAudioReceiver: String? = nil
+    var spotifyClientID: String? = nil
     var packageInstallDirectoryPath: String? = nil
     var youtubeAdBlockerEnabled: Bool
     var autoSyncICloud: Bool? = nil
@@ -954,6 +957,9 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         infuseGyroMouseEnabled: Bool? = nil,
         youtubeEnginePreference: String? = nil,
         isIntegratedYouTubeInstalled: Bool? = nil,
+        isSpotifyModuleInstalled: Bool? = nil,
+        spotifyAudioReceiver: String? = nil,
+        spotifyClientID: String? = nil,
         packageInstallDirectoryPath: String? = nil,
         youtubeAdBlockerEnabled: Bool,
         autoSyncICloud: Bool? = nil,
@@ -972,6 +978,9 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.infuseGyroMouseEnabled = infuseGyroMouseEnabled
         self.youtubeEnginePreference = youtubeEnginePreference
         self.isIntegratedYouTubeInstalled = isIntegratedYouTubeInstalled
+        self.isSpotifyModuleInstalled = isSpotifyModuleInstalled
+        self.spotifyAudioReceiver = spotifyAudioReceiver
+        self.spotifyClientID = spotifyClientID
         self.packageInstallDirectoryPath = packageInstallDirectoryPath
         self.youtubeAdBlockerEnabled = youtubeAdBlockerEnabled
         self.autoSyncICloud = autoSyncICloud
@@ -993,6 +1002,9 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.infuseGyroMouseEnabled = try c.decodeIfPresent(Bool.self, forKey: .infuseGyroMouseEnabled)
         self.youtubeEnginePreference = try c.decodeIfPresent(String.self, forKey: .youtubeEnginePreference)
         self.isIntegratedYouTubeInstalled = try c.decodeIfPresent(Bool.self, forKey: .isIntegratedYouTubeInstalled)
+        self.isSpotifyModuleInstalled = try c.decodeIfPresent(Bool.self, forKey: .isSpotifyModuleInstalled)
+        self.spotifyAudioReceiver = try c.decodeIfPresent(String.self, forKey: .spotifyAudioReceiver)
+        self.spotifyClientID = try c.decodeIfPresent(String.self, forKey: .spotifyClientID)
         self.packageInstallDirectoryPath = try c.decodeIfPresent(String.self, forKey: .packageInstallDirectoryPath)
         self.youtubeAdBlockerEnabled = try c.decodeIfPresent(Bool.self, forKey: .youtubeAdBlockerEnabled) ?? true
         self.autoSyncICloud = try c.decodeIfPresent(Bool.self, forKey: .autoSyncICloud)
@@ -1273,6 +1285,9 @@ final class ControllerProfileStore {
             infuseGyroMouseEnabled: settings.infuseGyroMouseEnabled,
             youtubeEnginePreference: settings.youtubeEnginePreference?.rawValue,
             isIntegratedYouTubeInstalled: settings.isIntegratedYouTubeInstalled,
+            isSpotifyModuleInstalled: settings.isSpotifyModuleInstalled,
+            spotifyAudioReceiver: settings.spotifyAudioReceiver?.rawValue,
+            spotifyClientID: settings.spotifyClientID.isEmpty ? nil : settings.spotifyClientID,
             packageInstallDirectoryPath: settings.customPackageInstallDirectoryPath,
             youtubeAdBlockerEnabled: settings.youtubeAdBlockerEnabled,
             autoSyncICloud: autoSyncICloud,
@@ -1322,6 +1337,16 @@ final class ControllerProfileStore {
                 packageManager.setIntegratedYouTubeInstalled(true)
             }
             settings.youtubeAdBlockerEnabled = doc.youtubeAdBlockerEnabled
+            if let spotifyInstalled = doc.isSpotifyModuleInstalled {
+                settings.isSpotifyModuleInstalled = spotifyInstalled
+                packageManager.setSpotifyModuleInstalled(spotifyInstalled)
+            }
+            if let rawReceiver = doc.spotifyAudioReceiver {
+                settings.spotifyAudioReceiver = SpotifyAudioReceiverPreference(rawValue: rawReceiver)
+            }
+            if let importedClientID = doc.spotifyClientID {
+                settings.spotifyClientID = importedClientID
+            }
             if let installDir = doc.packageInstallDirectoryPath {
                 settings.customPackageInstallDirectoryPath = installDir
                 packageManager.customInstallDirectoryPath = settings.customPackageInstallDirectoryPath

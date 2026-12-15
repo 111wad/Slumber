@@ -20,6 +20,10 @@ struct AppDetectionModalView: View {
         entries.enumerated().compactMap { $0.element.group == .youtube ? ($0.offset, $0.element) : nil }
     }
 
+    private var musicEntries: [(index: Int, entry: SupportedAppScanEntry)] {
+        entries.enumerated().compactMap { $0.element.group == .music ? ($0.offset, $0.element) : nil }
+    }
+
     private var appEntries: [(index: Int, entry: SupportedAppScanEntry)] {
         entries.enumerated().compactMap { $0.element.group == .apps ? ($0.offset, $0.element) : nil }
     }
@@ -81,6 +85,13 @@ struct AppDetectionModalView: View {
                                 )
 
                                 sectionBlock(
+                                    title: "Música · Spotify (Premium)",
+                                    systemImage: "waveform",
+                                    note: "Consola nativa dentro de Slumber + motor de audio opcional en segundo plano (sin modificar tus apps).",
+                                    rows: musicEntries
+                                )
+
+                                sectionBlock(
                                     title: "Apps de entretenimiento",
                                     systemImage: "tv.and.mediabox",
                                     note: nil,
@@ -99,7 +110,7 @@ struct AppDetectionModalView: View {
                         }
                     }
 
-                Text("Próxima integración principal: Spotify. Esta ventana solo vuelve a salir tras una actualización de Slumber.")
+                Text("Ninguna app se instala sin tu permiso. Esta ventana solo vuelve a salir tras una actualización de Slumber.")
                     .font(.system(size: 11.5, weight: .medium, design: .rounded))
                     .foregroundStyle(theme.textMuted)
 
@@ -305,14 +316,14 @@ struct AppDetectionModalView: View {
         let badgeText: String = if entry.isInstalled {
             if let version = entry.version, version != "Instalada" {
                 "Detectada · v\(version)"
-            } else if entry.packageID == .youtubeTV {
+            } else if entry.packageID == .youtubeTV || entry.packageID == .spotifyModule {
                 "Instalado"
             } else {
                 "Detectada"
             }
         } else if entry.isExternalStore {
             "App Store"
-        } else if entry.packageID == .youtubeTV {
+        } else if entry.packageID == .youtubeTV || entry.packageID == .spotifyModule {
             "Instalar (0 MB)"
         } else {
             "Instalar"

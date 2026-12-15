@@ -8,6 +8,9 @@ enum PackagesFocusItem: Equatable, Hashable, Sendable {
     case vacuumTubePackage
     case youtubePackage
     case braveTVPackage
+    case spotifyModulePackage
+    case spotifastPackage
+    case spotifyOfficialPackage
     case infusePackage
     case steamPackage
     case addCustomApp
@@ -177,7 +180,7 @@ struct PackagesView: View {
 
             packageRow(
                 title: packageManager.isCheckingUpdates ? "Buscando actualizaciones…" : "Buscar actualizaciones",
-                subtitle: "Comprueba rápidamente si hay versiones nuevas para tus apps instaladas (Plex HTPC, Plex Server, VacuumTube e Infuse)",
+                subtitle: "Comprueba rápidamente si hay versiones nuevas para tus apps instaladas (Plex HTPC, Plex Server, VacuumTube, Spotifast e Infuse)",
                 systemImage: "sparkles",
                 badge: packageManager.availableUpdates.isEmpty
                     ? (packageManager.isCheckingUpdates ? "Buscando" : "Comprobar")
@@ -190,7 +193,7 @@ struct PackagesView: View {
 
             packageRow(
                 title: "Detectar apps compatibles",
-                subtitle: "Abre la ventana de comprobación instantánea (sin escanear tu disco): VacuumTube, YouTube Integrado, Brave, Infuse, Plex HTPC y Steam",
+                subtitle: "Abre la ventana de comprobación instantánea (sin escanear tu disco): YouTube, Spotify/Spotifast, Infuse, Plex HTPC y Steam",
                 systemImage: "sparkle.magnifyingglass",
                 badge: "Escanear",
                 focusTarget: .scanSupportedApps
@@ -231,6 +234,20 @@ struct PackagesView: View {
             "Detectado · v\(version)"
         } else {
             "Descargar"
+        }
+
+        let spotifastBadge: String = if let update = packageManager.availableUpdates[.spotifast] {
+            "Actualizar v\(update)"
+        } else if let version = packageManager.installedSpotifastVersion {
+            "Detectado · v\(version)"
+        } else {
+            "Descargar"
+        }
+
+        let spotifyOfficialBadge: String = if let version = packageManager.installedSpotifyOfficialVersion {
+            "Detectado · v\(version)"
+        } else {
+            "Web oficial"
         }
 
         let infuseBadge: String = if let update = packageManager.availableUpdates[.infuse] {
@@ -303,6 +320,45 @@ struct PackagesView: View {
                 Task { await packageManager.preparePackage(.braveTV) }
             }
             .id(PackagesFocusItem.braveTVPackage)
+
+            packageRow(
+                title: "Spotify Consola (Recomendado · Premium)",
+                subtitle: packageManager.isSpotifyModuleInstalled
+                    ? "Módulo nativo 10-foot activado (0 MB extra) · Usa Spotifast, Spotify o cualquier dispositivo Connect sin modificarlos"
+                    : "No instalado de fábrica · Interfaz nativa de Spotify navegable con mando dentro de Slumber (0 MB extra)",
+                systemImage: "waveform",
+                badge: packageManager.isSpotifyModuleInstalled ? "Instalado" : "Instalar (0 MB)",
+                focusTarget: .spotifyModulePackage
+            ) {
+                Task { await packageManager.preparePackage(.spotifyModule) }
+            }
+            .id(PackagesFocusItem.spotifyModulePackage)
+
+            packageRow(
+                title: "Spotifast (Motor de audio Spotify · Rust)",
+                subtitle: packageManager.installedSpotifastVersion != nil
+                    ? "Detectado en tu Mac · Slumber puede iniciarlo oculto en segundo plano para Spotify Consola"
+                    : "No viene preinstalado · Cliente ligero basado en librespot (requiere Spotify Premium)",
+                systemImage: "hifispeaker.fill",
+                badge: spotifastBadge,
+                focusTarget: .spotifastPackage
+            ) {
+                Task { await packageManager.preparePackage(.spotifast) }
+            }
+            .id(PackagesFocusItem.spotifastPackage)
+
+            packageRow(
+                title: "Spotify oficial (Motor de audio macOS)",
+                subtitle: packageManager.installedSpotifyOfficialVersion != nil
+                    ? "Detectado en tu Mac · Slumber puede usarlo oculto como receptor Spotify Connect sin parchearlo"
+                    : "No viene preinstalado · Descargar desde spotify.com",
+                systemImage: "music.note",
+                badge: spotifyOfficialBadge,
+                focusTarget: .spotifyOfficialPackage
+            ) {
+                Task { await packageManager.preparePackage(.spotifyOfficial) }
+            }
+            .id(PackagesFocusItem.spotifyOfficialPackage)
 
             packageRow(
                 title: "Infuse",

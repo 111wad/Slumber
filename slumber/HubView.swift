@@ -137,7 +137,7 @@ struct HubView: View {
             return launcher.icon(for: target)
         case .launchCustomApp(let customApp):
             return launcher.icon(forAppPath: customApp.appPath)
-        case .openYouTubeTV, .openPackages, .openRadar, .openSettings:
+        case .openYouTubeTV, .openSpotify, .openPackages, .openRadar, .openSettings:
             return nil
         }
     }
@@ -544,6 +544,8 @@ private struct AppleTVAppTile: View {
         switch item.action {
         case .openYouTubeTV:
             Color(hex: 0xE62117)
+        case .openSpotify:
+            Color(hex: 0x1DB954)
         case .launchExternal(.plex):
             Color(hex: 0xE5A00D)
         case .launchExternal(.infuse):
@@ -580,6 +582,31 @@ private struct AppleTVAppTile: View {
                     Text("YouTube")
                         .font(.system(size: isTVMode ? 28 : 22, weight: .heavy, design: .rounded))
                         .tracking(-0.6)
+                        .foregroundStyle(.white)
+                }
+            }
+
+        case .openSpotify:
+            ZStack {
+                shape.fill(
+                    LinearGradient(
+                        colors: [Color(hex: 0x102117), Color(hex: 0x0A120D)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                HStack(spacing: 11) {
+                    ZStack {
+                        Circle()
+                            .fill(Color(hex: 0x1DB954))
+                            .frame(width: isTVMode ? 52 : 44, height: isTVMode ? 52 : 44)
+                        Image(systemName: "waveform")
+                            .font(.system(size: isTVMode ? 24 : 20, weight: .heavy))
+                            .foregroundStyle(.black)
+                    }
+                    Text("Spotify")
+                        .font(.system(size: isTVMode ? 28 : 22, weight: .heavy, design: .rounded))
+                        .tracking(-0.5)
                         .foregroundStyle(.white)
                 }
             }

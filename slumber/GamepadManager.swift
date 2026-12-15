@@ -175,6 +175,9 @@ final class GamepadManager {
     /// Si es `true`, Slumber está en un menú propio (Hub/Ajustes/Paquetes/Menú rápido) y se protege `A`/`B` para no bloquear la navegación.
     var isInSlumberNavigationMenu: Bool = true
 
+    /// Si es `true`, Slumber muestra la consola nativa de Spotify y reserva sus botones de transporte/navegación.
+    var isSpotifyConsoleActive: Bool = false
+
     /// Si está asignado (modo «Detectar botón» estilo Yuzu), la próxima pulsación física devuelve el botón y no navega.
     @ObservationIgnored var onCapturePhysicalButton: ((MappableControllerButton) -> Void)?
 
@@ -743,6 +746,10 @@ final class GamepadManager {
             }
             // Protege A y B dentro de los menús propios de Slumber para no quedarse sin poder confirmar/salir.
             if inSlumberMenus && (button == .a || button == .b) {
+                continue
+            }
+            // En la consola nativa de Spotify, reserva navegación y transporte (X, Y, LB, RB, R3) sin chocar con atajos globales.
+            if isSpotifyConsoleActive && !isQuickMenuActive && [.a, .b, .x, .y, .lb, .rb, .r3].contains(button) {
                 continue
             }
 

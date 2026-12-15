@@ -158,6 +158,68 @@ struct AppOptionsView: View {
                 ),
             ]
 
+        case .openSpotify:
+            let receiverLabel: String = if let chosen = settings.spotifyAudioReceiver {
+                chosen.shortLabel
+            } else if launcher.isSpotifastInstalled {
+                "Auto (Spotifast)"
+            } else if launcher.isSpotifyOfficialInstalled {
+                "Auto (Spotify)"
+            } else {
+                "Auto (Connect)"
+            }
+            let spotifastLabel = packageManager.installedSpotifastVersion.map { "Abrir (v\($0))" } ?? "Instalar"
+            return [
+                AppOptionActionItem(
+                    id: 0,
+                    title: "Motor de audio en este Mac",
+                    subtitle: "Se arranca oculto en segundo plano si no hay otro dispositivo Spotify Connect activo",
+                    systemImage: "hifispeaker.fill",
+                    trailingLabel: receiverLabel,
+                    perform: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                            settings.spotifyAudioReceiver = settings.spotifyAudioReceiver?.next ?? .spotifast
+                        }
+                    }
+                ),
+                AppOptionActionItem(
+                    id: 1,
+                    title: launcher.isSpotifastInstalled ? "Abrir Spotifast (escritorio)" : "Instalar Spotifast",
+                    subtitle: launcher.isSpotifastInstalled
+                        ? "Lanza directamente la app Spotifast en pantalla completa"
+                        : "Cliente Spotify ligero en Rust (librespot · Premium)",
+                    systemImage: "bolt.circle.fill",
+                    trailingLabel: spotifastLabel,
+                    perform: {
+                        if launcher.isSpotifastInstalled {
+                            onClose()
+                            _ = launcher.launchSpotifyExternalApp(preference: .spotifast, forceFullScreen: settings.forceExternalAppsFullScreen)
+                        } else {
+                            Task { await packageManager.preparePackage(.spotifast) }
+                        }
+                    }
+                ),
+                AppOptionActionItem(
+                    id: 2,
+                    title: settings.isSpotifyModuleInstalled ? "Desactivar Spotify Consola" : "Instalar Spotify Consola (0 MB)",
+                    subtitle: "Módulo nativo 10-foot de Slumber (no modifica tus apps instaladas)",
+                    systemImage: "waveform",
+                    trailingLabel: settings.isSpotifyModuleInstalled ? "Instalado" : "Instalar",
+                    perform: { Task { await packageManager.preparePackage(.spotifyModule) } }
+                ),
+                AppOptionActionItem(
+                    id: 3,
+                    title: "Abrir Spotify Consola",
+                    subtitle: "Interfaz nativa estilo TV/consola controlable al 100 % con mando",
+                    systemImage: "play.fill",
+                    trailingLabel: "Abrir",
+                    perform: {
+                        onClose()
+                        onOpenApp()
+                    }
+                ),
+            ]
+
         case .launchExternal(.infuse):
             return [
                 AppOptionActionItem(
