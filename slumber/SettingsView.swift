@@ -8,8 +8,12 @@ enum SettingsFocusItem: Equatable, Hashable, Sendable {
     case toggleForceExternalFullScreen
     case toggleFullScreenNow
     case requestAccessibility
-    case toggleCaptureHomeButton
-    case openGamepadRadar
+    case openControllerSettings
+    case syncToICloud
+    case importFromICloud
+    case exportManualJSON
+    case importManualJSON
+    case revealICloudFolder
 
     static func paletteItem(for palette: SlumberPalette) -> SettingsFocusItem {
         switch palette {
@@ -24,10 +28,14 @@ struct SettingsView: View {
     let displayModeManager: DisplayModeManager
     let accessibilityControl: AccessibilityControlService
     let gamepadManager: GamepadManager
+    let profileStore: ControllerProfileStore
+    let packageManager: PackageManagerService
     let isFullScreen: Bool
+    let toastMessage: String?
     @Binding var focusedItem: SettingsFocusItem
     let onToggleFullScreen: () -> Void
-    let onOpenRadar: () -> Void
+    let onOpenControllerSettings: () -> Void
+    let onShowToast: (String) -> Void
     let onBack: () -> Void
 
     private var theme: SlumberTheme {
@@ -54,6 +62,7 @@ struct SettingsView: View {
                             paletteSection
                             windowSection
                             controllerSection
+                            cloudSyncSection
                         }
                         .padding(.horizontal, 52)
                         .padding(.vertical, 8)
@@ -67,6 +76,24 @@ struct SettingsView: View {
 
                 Spacer(minLength: 10)
 
+                if let toastMessage {
+                    HStack(spacing: 10) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(theme.accentPrimary)
+                        Text(toastMessage)
+                            .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                            .foregroundStyle(theme.textPrimary)
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                    .background(theme.surfaceCardFocusedTop, in: Capsule())
+                    .overlay(Capsule().strokeBorder(theme.accentPrimary.opacity(0.55), lineWidth: 1))
+                    .shadow(color: Color.black.opacity(0.32), radius: 12, y: 4)
+                    .padding(.bottom, 10)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+
                 footerBar
                     .padding(.horizontal, 52)
                     .padding(.bottom, 24)
@@ -75,6 +102,7 @@ struct SettingsView: View {
         .onAppear {
             accessibilityControl.refreshPermissionStatus()
             displayModeManager.refreshDisplayState()
+            profileStore.refreshICloudStatus()
         }
     }
 
@@ -329,10 +357,11 @@ struct SettingsView: View {
     }
 
     private var controllerSection: some View {
+        let batteryText = gamepadManager.activeControllerBattery.map { " · Batería \($0.percentage)%" } ?? ""
         let controllerSubtitle: String = if gamepadManager.connectedControllers.isEmpty {
-            "Ningún mando conectado · Escucha en segundo plano activa"
+            "Visor 3D, perfiles por modelo, zona muerta, puntero y botón Home · Sin mando conectado"
         } else {
-            "Conectado: \(gamepadManager.activeControllerName) · \(gamepadManager.activeProfileSummary)"
+            "Conectado: \(gamepadManager.activeControllerName)\(batteryText) · Perfil \(profileStore.activeProfile.deadzone.displayName)"
         }
 
         let accessibilitySubtitle = accessibilityControl.isAccessibilityGranted
@@ -340,7 +369,7 @@ struct SettingsView: View {
             : "Pendiente · Necesario para forzar pantalla completa en Infuse/apps externas y controlar Infuse con mando"
 
         return VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("Mandos y permisos", systemImage: "gamecontroller.fill")
+            sectionTitle("Sistema y mandos", systemImage: "gearshape.2.fill")
 
             settingsRow(
                 title: "Permiso de Accesibilidad de macOS",
@@ -370,45 +399,143 @@ struct SettingsView: View {
             .id(SettingsFocusItem.requestAccessibility)
 
             settingsRow(
-                title: "Capturar botón Home en Slumber",
-                subtitle: "Solicita a macOS ceder Home a Slumber (desactívalo también en Ajustes del Sistema → Mandos si Apple Games lo intercepta)",
-                systemImage: "house.circle.fill",
-                focusTarget: .toggleCaptureHomeButton,
-                action: {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                        settings.captureHomeButton.toggle()
-                    }
-                }
-            ) {
-                consoleTogglePill(isOn: settings.captureHomeButton)
-            }
-            .id(SettingsFocusItem.toggleCaptureHomeButton)
-
-            settingsRow(
-                title: "Abrir Radar de Mandos",
+                title: "Ajustes de Mandos y Visor 3D",
                 subtitle: controllerSubtitle,
-                systemImage: "antenna.radiowaves.left.and.right",
-                focusTarget: .openGamepadRadar,
-                action: onOpenRadar
+                systemImage: "gamecontroller.fill",
+                focusTarget: .openControllerSettings,
+                action: onOpenControllerSettings
             ) {
                 HStack(spacing: 6) {
-                    Text("Abrir")
+                    Text("Configurar")
                         .font(.system(size: 13, weight: .bold, design: .rounded))
                     Image(systemName: "chevron.right")
                         .font(.system(size: 12, weight: .bold))
                 }
                 .foregroundStyle(
-                    focusedItem == .openGamepadRadar ? theme.activeBadgeForeground : theme.textPrimary
+                    focusedItem == .openControllerSettings ? theme.activeBadgeForeground : theme.textPrimary
                 )
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
                 .background(
-                    focusedItem == .openGamepadRadar ? theme.activeBadgeBackground : theme.surfacePill,
+                    focusedItem == .openControllerSettings ? theme.activeBadgeBackground : theme.surfacePill,
                     in: Capsule()
                 )
             }
-            .id(SettingsFocusItem.openGamepadRadar)
+            .id(SettingsFocusItem.openControllerSettings)
         }
+    }
+
+    private var cloudSyncSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionTitle("Copia y sincronización (iCloud Drive / JSON)", systemImage: "icloud.fill")
+
+            settingsRow(
+                title: "Guardar configuración en iCloud Drive",
+                subtitle: profileStore.lastSyncSummary,
+                systemImage: "icloud.and.arrow.up.fill",
+                focusTarget: .syncToICloud,
+                action: {
+                    let message = profileStore.exportToICloudDrive(
+                        settings: settings,
+                        customApps: packageManager.customApps
+                    )
+                    onShowToast(message)
+                }
+            ) {
+                actionCapsule(
+                    title: profileStore.isICloudDriveAvailable ? "Guardar" : "No disp.",
+                    isFocused: focusedItem == .syncToICloud
+                )
+            }
+            .id(SettingsFocusItem.syncToICloud)
+
+            settingsRow(
+                title: "Restaurar desde iCloud Drive",
+                subtitle: "Importa paletas, preferencias, perfiles de mando y apps propias desde iCloud Drive/Slumber",
+                systemImage: "icloud.and.arrow.down.fill",
+                focusTarget: .importFromICloud,
+                action: {
+                    let message = profileStore.importFromICloudDrive(
+                        into: settings,
+                        packageManager: packageManager
+                    )
+                    onShowToast(message)
+                }
+            ) {
+                actionCapsule(
+                    title: "Restaurar",
+                    isFocused: focusedItem == .importFromICloud
+                )
+            }
+            .id(SettingsFocusItem.importFromICloud)
+
+            settingsRow(
+                title: "Exportar copia local en JSON",
+                subtitle: "Guarda un archivo slumber-config.json donde quieras para respaldo o compartir entre Macs",
+                systemImage: "square.and.arrow.up.fill",
+                focusTarget: .exportManualJSON,
+                action: {
+                    if let message = profileStore.exportJSONWithSavePanel(
+                        settings: settings,
+                        customApps: packageManager.customApps
+                    ) {
+                        onShowToast(message)
+                    }
+                }
+            ) {
+                actionCapsule(
+                    title: "Exportar",
+                    isFocused: focusedItem == .exportManualJSON
+                )
+            }
+            .id(SettingsFocusItem.exportManualJSON)
+
+            settingsRow(
+                title: "Importar copia local desde JSON",
+                subtitle: "Carga un archivo slumber-config.json guardado anteriormente",
+                systemImage: "square.and.arrow.down.fill",
+                focusTarget: .importManualJSON,
+                action: {
+                    if let message = profileStore.importJSONWithOpenPanel(
+                        into: settings,
+                        packageManager: packageManager
+                    ) {
+                        onShowToast(message)
+                    }
+                }
+            ) {
+                actionCapsule(
+                    title: "Importar",
+                    isFocused: focusedItem == .importManualJSON
+                )
+            }
+            .id(SettingsFocusItem.importManualJSON)
+
+            settingsRow(
+                title: "Abrir carpeta Slumber en iCloud Drive",
+                subtitle: "Muestra la carpeta de sincronización en Finder",
+                systemImage: "folder.fill",
+                focusTarget: .revealICloudFolder,
+                action: {
+                    profileStore.revealICloudFolderInFinder()
+                }
+            ) {
+                actionCapsule(
+                    title: "Finder",
+                    isFocused: focusedItem == .revealICloudFolder
+                )
+            }
+            .id(SettingsFocusItem.revealICloudFolder)
+        }
+    }
+
+    private func actionCapsule(title: String, isFocused: Bool) -> some View {
+        Text(title)
+            .font(.system(size: 12.5, weight: .bold, design: .rounded))
+            .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(isFocused ? theme.activeBadgeBackground : theme.surfacePill, in: Capsule())
     }
 
     private func settingsRow<Trailing: View>(

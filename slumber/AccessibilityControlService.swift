@@ -9,6 +9,7 @@ import Observation
 @Observable
 final class AccessibilityControlService {
     var isAccessibilityGranted: Bool = false
+    var rescueCursorSpeed: Double = 17.5
 
     @ObservationIgnored private var activeObserver: NSObjectProtocol?
     @ObservationIgnored private var fullScreenTask: Task<Void, Never>?
@@ -219,7 +220,7 @@ final class AccessibilityControlService {
                 }
 
                 // Curva suave: movimientos precisos en inclinaciones cortas, desplazamiento ágil al límite
-                let speed = 17.5 * pow(min(mag, 1.0), 1.65)
+                let speed = self.rescueCursorSpeed * pow(min(mag, 1.0), 1.65)
                 let dx = (vec.x / mag) * speed
                 let dy = (vec.y / mag) * speed
                 Self.moveCursor(dx: dx, dy: dy)

@@ -40,6 +40,33 @@ struct GamepadSnapshot: Sendable {
     var buttonPR = false
 }
 
+nonisolated struct ControllerBatteryStatus: Equatable, Sendable {
+    let level: Float
+    let isCharging: Bool
+    let isFull: Bool
+
+    var percentage: Int {
+        max(0, min(100, Int((level * 100).rounded())))
+    }
+
+    var isLow: Bool {
+        !isCharging && percentage <= 20
+    }
+
+    var symbolName: String {
+        if isCharging {
+            return "battery.100percent.bolt"
+        }
+        switch percentage {
+        case 85...100: return "battery.100percent"
+        case 60..<85: return "battery.75percent"
+        case 35..<60: return "battery.50percent"
+        case 15..<35: return "battery.25percent"
+        default: return "battery.0percent"
+        }
+    }
+}
+
 struct ConnectedGamepadInfo: Identifiable, Sendable {
     let id: String
     let name: String
@@ -95,6 +122,7 @@ final class GamepadManager {
     var eventLog: [String] = []
     var activeControllerName: String = "Ninguno"
     var activeProfileSummary: String = "Sin mando"
+    var activeControllerBattery: ControllerBatteryStatus?
     var detectedExtraInputs: [String] = []
 
     /// Callback para acciones discretas de navegación (solo se dispara con la app en primer plano).
@@ -125,20 +153,94 @@ final class GamepadManager {
         }
     }
 
+    /// Callback al cambiar el mando conectado activo (para cargar su perfil automáticamente).
+    @ObservationIgnored var onActiveControllerChanged: ((String) -> Void)?
+
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var previousState = GamepadSnapshot()
     @ObservationIgnored private var activeDirection: GamepadDirection?
     @ObservationIgnored private var directionRepeatTask: Task<Void, Never>?
     @ObservationIgnored private var globalReturnChordTask: Task<Void, Never>?
+    @ObservationIgnored private var batteryPollingTask: Task<Void, Never>?
+    @ObservationIgnored private var hidBatteryMonitor: HIDBatteryMonitor?
+    @ObservationIgnored private var hidBatteriesByProduct: [String: ControllerBatteryStatus] = [:]
 
-    private let stickEngageThreshold: Float = 0.52
-    private let stickReleaseThreshold: Float = 0.30
+    var stickEngageThreshold: Float = 0.52
+    var stickReleaseThreshold: Float = 0.30
+    var repeatIntervalMs: Int = 145
+
+    func applyProfile(_ profile: ControllerProfile) {
+        stickEngageThreshold = profile.deadzone.engageThreshold
+        stickReleaseThreshold = profile.deadzone.releaseThreshold
+        repeatIntervalMs = profile.repeatIntervalMs
+    }
 
     init() {
         // Permite leer el mando aunque Infuse, Plex o YouTube estén en primer plano
         GCController.shouldMonitorBackgroundEvents = true
         setupNotifications()
+        startHIDBatteryMonitor()
         refreshControllers()
+        startBatteryPolling()
+    }
+
+    private func startHIDBatteryMonitor() {
+        let monitor = HIDBatteryMonitor { [weak self] productName, status in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let key = productName.lowercased()
+                if let status {
+                    self.hidBatteriesByProduct[key] = status
+                } else {
+                    self.hidBatteriesByProduct.removeValue(forKey: key)
+                }
+                self.refreshActiveBattery()
+            }
+        }
+        monitor.start()
+        hidBatteryMonitor = monitor
+    }
+
+    private func startBatteryPolling() {
+        batteryPollingTask?.cancel()
+        batteryPollingTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(25))
+                guard !Task.isCancelled else { return }
+                self?.refreshActiveBattery()
+            }
+        }
+    }
+
+    func refreshActiveBattery() {
+        guard let controller = GCController.controllers().first else {
+            activeControllerBattery = nil
+            return
+        }
+
+        // 1. Fuente nativa de macOS (DualSense, DualShock 4, Xbox Series S/X, Switch Pro)
+        if let battery = controller.battery,
+           battery.batteryState != .unknown || battery.batteryLevel > 0 {
+            let clamped = max(0, min(1, battery.batteryLevel))
+            activeControllerBattery = ControllerBatteryStatus(
+                level: clamped,
+                isCharging: battery.batteryState == .charging,
+                isFull: battery.batteryState == .full
+            )
+            return
+        }
+
+        // 2. Respaldo HID pasivo (8BitDo Ultimate 2 Wireless en BLE y mandos HID con BatteryPercent)
+        let vendorKey = (controller.vendorName ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let exact = hidBatteriesByProduct[vendorKey] {
+            activeControllerBattery = exact
+            return
+        }
+        if let partial = hidBatteriesByProduct.first(where: { !vendorKey.isEmpty && ($0.key.contains(vendorKey) || vendorKey.contains($0.key)) })?.value {
+            activeControllerBattery = partial
+            return
+        }
+        activeControllerBattery = hidBatteriesByProduct.count == 1 ? hidBatteriesByProduct.values.first : nil
     }
 
     private func setupNotifications() {
@@ -180,6 +282,7 @@ final class GamepadManager {
             Task { @MainActor [weak self] in
                 self?.reapplySystemGesturePreferences()
                 self?.cancelGlobalReturnChord()
+                self?.refreshActiveBattery()
             }
         }
 
@@ -206,14 +309,18 @@ final class GamepadManager {
             activeControllerName = first.name
             detectedExtraInputs = first.detectedExtras
             activeProfileSummary = "\(first.profileType) · \(first.totalButtonCount) botones reportados por macOS"
+            refreshActiveBattery()
+            onActiveControllerChanged?(first.name)
         } else {
             activeControllerName = "Ninguno"
             activeProfileSummary = "Sin mando"
+            activeControllerBattery = nil
             detectedExtraInputs = []
             state = GamepadSnapshot()
             previousState = GamepadSnapshot()
             cancelDirectionRepeat()
             cancelGlobalReturnChord()
+            onActiveControllerChanged?("Ninguno")
         }
 
         for controller in controllers {
@@ -375,7 +482,7 @@ final class GamepadManager {
                     guard NSApplication.shared.isActive else { break }
                 }
                 self.emit(nextDirection.action, inBackground: inBackground)
-                try? await Task.sleep(for: .milliseconds(145))
+                try? await Task.sleep(for: .milliseconds(self.repeatIntervalMs))
             }
         }
     }

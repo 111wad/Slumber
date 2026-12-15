@@ -3,6 +3,7 @@ import SwiftUI
 enum HubRoute: Equatable {
     case hub
     case settings
+    case controllerSettings(returnToSettings: Bool)
     case packages
     case gamepadRadar(returnToSettings: Bool)
     case youtubeTV
@@ -12,6 +13,7 @@ struct ContentView: View {
     @State private var settings = AppSettingsStore()
     @State private var displayModeManager = DisplayModeManager()
     @State private var gamepadManager = GamepadManager()
+    @State private var profileStore = ControllerProfileStore()
     @State private var windowController = WindowController()
     @State private var launcher = AppLauncherService()
     @State private var packageManager = PackageManagerService()
@@ -21,6 +23,7 @@ struct ContentView: View {
     @State private var route: HubRoute = .hub
     @State private var hubFocusedIndex: Int = 0
     @State private var settingsFocusedItem: SettingsFocusItem = .paletteCarbonSalvia
+    @State private var controllerSettingsFocusedItem: ControllerSettingsFocusItem = .openGamepad3D
     @State private var packagesFocusedItem: PackagesFocusItem = .plexHTPCPackage
     @State private var appOptionsItem: HubAppItem?
     @State private var appOptionsFocusedIndex: Int = 0
@@ -57,7 +60,7 @@ struct ContentView: View {
                         onOpenAppOptions: openAppOptions,
                         onOpenPackages: { openPackages(initialFocus: .plexHTPCPackage) },
                         onOpenSettings: openSettings,
-                        onOpenRadar: { openRadar(returnToSettings: false) }
+                        onOpenRadar: { openControllerSettings(returnToSettings: false) }
                     )
 
                     if let optionsItem = appOptionsItem {
@@ -83,11 +86,33 @@ struct ContentView: View {
                     displayModeManager: displayModeManager,
                     accessibilityControl: accessibilityControl,
                     gamepadManager: gamepadManager,
+                    profileStore: profileStore,
+                    packageManager: packageManager,
                     isFullScreen: windowController.isFullScreen,
+                    toastMessage: toastMessage,
                     focusedItem: $settingsFocusedItem,
                     onToggleFullScreen: { windowController.toggleFullScreen() },
-                    onOpenRadar: { openRadar(returnToSettings: true) },
+                    onOpenControllerSettings: { openControllerSettings(returnToSettings: true) },
+                    onShowToast: showToast,
                     onBack: returnToHub
+                )
+                .transition(.opacity.combined(with: .scale(scale: 1.015)))
+
+            case .controllerSettings(let returnToSettings):
+                ControllerSettingsView(
+                    settings: settings,
+                    gamepadManager: gamepadManager,
+                    profileStore: profileStore,
+                    focusedItem: $controllerSettingsFocusedItem,
+                    backLabel: returnToSettings ? "Volver a Ajustes" : "Volver al Hub",
+                    onOpenGamepad3D: { openRadar(returnToSettings: returnToSettings) },
+                    onBack: {
+                        if returnToSettings {
+                            openSettings()
+                        } else {
+                            returnToHub()
+                        }
+                    }
                 )
                 .transition(.opacity.combined(with: .scale(scale: 1.015)))
 
@@ -104,14 +129,11 @@ struct ContentView: View {
             case .gamepadRadar(let returnToSettings):
                 GamepadRadarView(
                     manager: gamepadManager,
+                    profileStore: profileStore,
                     theme: settings.theme,
-                    backLabel: returnToSettings ? "Volver a Ajustes" : "Volver al Hub",
+                    backLabel: "Volver a Mandos",
                     onBack: {
-                        if returnToSettings {
-                            openSettings()
-                        } else {
-                            returnToHub()
-                        }
+                        openControllerSettings(returnToSettings: returnToSettings)
                     }
                 )
                 .transition(.opacity)
@@ -266,6 +288,15 @@ struct ContentView: View {
         packageManager.onAppsChanged = {
             launcher.refreshInstalledApps()
         }
+
+        profileStore.onActiveProfileChanged = { profile in
+            gamepadManager.applyProfile(profile)
+            accessibilityControl.rescueCursorSpeed = profile.rescueCursorSpeed.pixelsPerTick
+        }
+        gamepadManager.onActiveControllerChanged = { controllerName in
+            profileStore.selectProfile(forControllerName: controllerName)
+        }
+        profileStore.selectProfile(forControllerName: gamepadManager.activeControllerName)
     }
 
     // MARK: - Routing
@@ -289,6 +320,14 @@ struct ContentView: View {
         settingsFocusedItem = SettingsFocusItem.paletteItem(for: settings.selectedPalette)
         withAnimation(.easeInOut(duration: 0.24)) {
             route = .settings
+        }
+    }
+
+    private func openControllerSettings(returnToSettings: Bool) {
+        appOptionsItem = nil
+        controllerSettingsFocusedItem = .openGamepad3D
+        withAnimation(.easeInOut(duration: 0.24)) {
+            route = .controllerSettings(returnToSettings: returnToSettings)
         }
     }
 
@@ -357,7 +396,7 @@ struct ContentView: View {
         case .openPackages:
             openPackages(initialFocus: .plexHTPCPackage)
         case .openRadar:
-            openRadar(returnToSettings: false)
+            openControllerSettings(returnToSettings: false)
         case .openYouTubeTV:
             openYouTubeTV()
         case .launchCustomApp(let customApp):
@@ -472,8 +511,17 @@ struct ContentView: View {
         case .confirm:
             handleConfirm()
         case .back:
-            if route == .settings || route == .packages {
+            switch route {
+            case .settings, .packages:
                 returnToHub()
+            case .controllerSettings(let returnToSettings):
+                if returnToSettings {
+                    openSettings()
+                } else {
+                    returnToHub()
+                }
+            default:
+                break
             }
         case .options:
             if route == .hub, hubItems.indices.contains(hubFocusedIndex) {
@@ -484,20 +532,26 @@ struct ContentView: View {
                 quickSwitchPalette()
             }
         case .tertiary, .menu:
-            if route == .hub {
+            switch route {
+            case .hub:
                 openSettings()
-            } else if route == .settings || route == .packages {
+            case .settings, .packages, .controllerSettings:
                 returnToHub()
+            default:
+                break
             }
         case .home:
             guard settings.captureHomeButton else { return }
-            if route == .settings || route == .packages {
+            switch route {
+            case .settings, .packages, .controllerSettings:
                 returnToHub()
-            } else if route == .hub {
+            case .hub:
                 withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
                     hubFocusedIndex = 0
                 }
                 showToast("Botón Home capturado por Slumber")
+            default:
+                break
             }
         case .leftShoulder, .rightShoulder, .share, .profile, .l4, .r4, .pl, .pr:
             break
@@ -657,12 +711,14 @@ struct ContentView: View {
             }
         case .settings, .packages:
             returnToHub()
-        case .gamepadRadar(let returnToSettings):
+        case .controllerSettings(let returnToSettings):
             if returnToSettings {
                 openSettings()
             } else {
                 returnToHub()
             }
+        case .gamepadRadar(let returnToSettings):
+            openControllerSettings(returnToSettings: returnToSettings)
         case .youtubeTV:
             if isYouTubeOverlayVisible {
                 isYouTubeOverlayVisible = false
@@ -686,6 +742,8 @@ struct ContentView: View {
             moveHubFocus(direction)
         case .settings:
             moveSettingsFocus(direction)
+        case .controllerSettings:
+            moveControllerSettingsFocus(direction)
         case .packages:
             movePackagesFocus(direction)
         case .gamepadRadar, .youtubeTV:
@@ -710,6 +768,8 @@ struct ContentView: View {
             activateHubItem(hubItems[hubFocusedIndex])
         case .settings:
             activateFocusedSetting()
+        case .controllerSettings(let returnToSettings):
+            activateFocusedControllerSetting(returnToSettings: returnToSettings)
         case .packages:
             activateFocusedPackage()
         case .gamepadRadar, .youtubeTV:
@@ -803,25 +863,43 @@ struct ContentView: View {
         case .requestAccessibility:
             switch direction {
             case .up: .toggleFullScreenNow
-            case .down: .toggleCaptureHomeButton
+            case .down: .openControllerSettings
             case .left, .right: .requestAccessibility
             }
-        case .toggleCaptureHomeButton:
+        case .openControllerSettings:
             switch direction {
             case .up: .requestAccessibility
-            case .down: .openGamepadRadar
-            case .left, .right:
-                {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                        settings.captureHomeButton.toggle()
-                    }
-                    return .toggleCaptureHomeButton
-                }()
+            case .down: .syncToICloud
+            case .left, .right: .openControllerSettings
             }
-        case .openGamepadRadar:
+        case .syncToICloud:
             switch direction {
-            case .up: .toggleCaptureHomeButton
-            case .down, .left, .right: .openGamepadRadar
+            case .up: .openControllerSettings
+            case .down: .importFromICloud
+            case .left, .right: .syncToICloud
+            }
+        case .importFromICloud:
+            switch direction {
+            case .up: .syncToICloud
+            case .down: .exportManualJSON
+            case .left, .right: .importFromICloud
+            }
+        case .exportManualJSON:
+            switch direction {
+            case .up: .importFromICloud
+            case .down: .importManualJSON
+            case .left, .right: .exportManualJSON
+            }
+        case .importManualJSON:
+            switch direction {
+            case .up: .exportManualJSON
+            case .down: .revealICloudFolder
+            case .left, .right: .importManualJSON
+            }
+        case .revealICloudFolder:
+            switch direction {
+            case .up: .importManualJSON
+            case .down, .left, .right: .revealICloudFolder
             }
         }
 
@@ -858,12 +936,104 @@ struct ContentView: View {
             windowController.toggleFullScreen()
         case .requestAccessibility:
             accessibilityControl.requestAccessibilityPermission()
+        case .openControllerSettings:
+            openControllerSettings(returnToSettings: true)
+        case .syncToICloud:
+            let message = profileStore.exportToICloudDrive(
+                settings: settings,
+                customApps: packageManager.customApps
+            )
+            showToast(message)
+        case .importFromICloud:
+            let message = profileStore.importFromICloudDrive(
+                into: settings,
+                packageManager: packageManager
+            )
+            showToast(message)
+        case .exportManualJSON:
+            if let message = profileStore.exportJSONWithSavePanel(
+                settings: settings,
+                customApps: packageManager.customApps
+            ) {
+                showToast(message)
+            }
+        case .importManualJSON:
+            if let message = profileStore.importJSONWithOpenPanel(
+                into: settings,
+                packageManager: packageManager
+            ) {
+                showToast(message)
+            }
+        case .revealICloudFolder:
+            profileStore.revealICloudFolderInFinder()
+        }
+    }
+
+    private func moveControllerSettingsFocus(_ direction: GamepadDirection) {
+        let next: ControllerSettingsFocusItem = switch controllerSettingsFocusedItem {
+        case .openGamepad3D:
+            direction == .down ? .cycleDeadzone : .openGamepad3D
+        case .cycleDeadzone:
+            switch direction {
+            case .up: .openGamepad3D
+            case .down: .cycleRescueCursorSpeed
+            case .left, .right:
+                {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                        profileStore.cycleActiveDeadzone()
+                    }
+                    return .cycleDeadzone
+                }()
+            }
+        case .cycleRescueCursorSpeed:
+            switch direction {
+            case .up: .cycleDeadzone
+            case .down: .toggleCaptureHomeButton
+            case .left, .right:
+                {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                        profileStore.cycleActiveRescueCursorSpeed()
+                    }
+                    return .cycleRescueCursorSpeed
+                }()
+            }
+        case .toggleCaptureHomeButton:
+            switch direction {
+            case .up: .cycleRescueCursorSpeed
+            case .down: .toggleCaptureHomeButton
+            case .left, .right:
+                {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                        settings.captureHomeButton.toggle()
+                    }
+                    return .toggleCaptureHomeButton
+                }()
+            }
+        }
+
+        if next != controllerSettingsFocusedItem {
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                controllerSettingsFocusedItem = next
+            }
+        }
+    }
+
+    private func activateFocusedControllerSetting(returnToSettings: Bool) {
+        switch controllerSettingsFocusedItem {
+        case .openGamepad3D:
+            openRadar(returnToSettings: returnToSettings)
+        case .cycleDeadzone:
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                profileStore.cycleActiveDeadzone()
+            }
+        case .cycleRescueCursorSpeed:
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                profileStore.cycleActiveRescueCursorSpeed()
+            }
         case .toggleCaptureHomeButton:
             withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                 settings.captureHomeButton.toggle()
             }
-        case .openGamepadRadar:
-            openRadar(returnToSettings: true)
         }
     }
 

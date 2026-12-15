@@ -239,6 +239,22 @@ struct HubView: View {
                 .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                 .foregroundStyle(isConnected ? theme.textPrimary : theme.textSecondary)
                 .lineLimit(1)
+
+            if isConnected, let battery = gamepadManager.activeControllerBattery {
+                HStack(spacing: 4) {
+                    Image(systemName: battery.symbolName)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(
+                            battery.isLow
+                                ? theme.disconnectedIndicator
+                                : (battery.isCharging ? theme.connectedIndicator : theme.accentPrimary)
+                        )
+                    Text("\(battery.percentage)%")
+                        .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                        .foregroundStyle(battery.isLow ? theme.disconnectedIndicator : theme.textPrimary)
+                }
+                .padding(.leading, 4)
+            }
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 8)

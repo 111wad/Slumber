@@ -4,20 +4,21 @@
 
 ## Proyecto y entorno
 - **Ruta:** `/Users/wad/Documents/slumber` · **Scheme:** `MyApp` · **Target:** `slumber` · **Bundle ID:** `com.alvarowadpersonalteam.slumber`
-- **Stack:** Swift + SwiftUI + AppKit + `GameController` (`GCControllerLiveInput`) + `WebKit` + `AXUIElement`/`CGEvent`. Sin App Sandbox (`ENABLE_APP_SANDBOX = NO`), Apple Silicon macOS nativo.
+- **Stack:** Swift + SwiftUI + AppKit + `GameController` (`GCControllerLiveInput`) + `SceneKit` + `WebKit` + `AXUIElement`/`CGEvent`. Sin App Sandbox (`ENABLE_APP_SANDBOX = NO`), Apple Silicon macOS nativo.
 - **Formato Xcode:** `project.xcproj` con carpeta sincronizada `slumber/` (cualquier `.swift` nuevo entra solo al target).
 - **Hardware de prueba:** MacBook Air M4 (`Mac16,13`, macOS 27.3) + mando **8BitDo Ultimate 2**.
 
 ## Qué está implementado
 
-### 1. Entrada de mandos y diagnóstico (`GamepadManager.swift`, `GamepadRadarView.swift`)
-- Escucha en primer y segundo plano (`GCController.shouldMonitorBackgroundEvents = true`).
-- Navegación con cruceta/stick izq. (zona muerta `0.52`/`0.30`, repetición `340/145 ms`) + teclado de respaldo.
+### 1. Entrada de mandos, Centro de Mandos, Batería y Visor 3D (`GamepadManager.swift`, `ControllerSettingsView.swift`, `Gamepad3DView.swift`, `GamepadRadarView.swift`, `ControllerProfileStore.swift`)
+- Escucha en primer y segundo plano (`GCController.shouldMonitorBackgroundEvents = true`) + lectura de **batería del mando** (`GCController.battery` nativo + respaldo pasivo `IOHIDManager` en `HIDBatteryMonitor.swift` para **8BitDo Ultimate 2 Wireless** en BLE `0x2DC8:0x6012` byte `14` según SDL3) mostrada en la barra superior del **Hub**, en **Ajustes de Mandos** y en el **Visor 3D**.
+- **Ajustes de Mandos separados** (`ControllerSettingsView.swift`): pantalla propia separada de Ajustes generales para el Visor 3D, perfil por modelo, zona muerta (`38%` / `52%` / `66%`), velocidad del puntero de rescate (`Preciso` / `Normal` / `Ágil`) y captura del botón Home.
+- **Visor 3D interactivo (SceneKit):** carcasa ergonómica bicolor de una sola pieza (`SCNShape` con bisel PBR, sin cortes ni solapes), iluminación reactiva a la paleta activa, Fire Rings, cruceta basculante, gatillos pivotantes `LT/RT`, todos los botones animados y **modo `Auto-Zoom`** por defecto que hace mini zoom y enfoca automáticamente cualquier botón, gatillo o palanca trasera al pulsarlo (sin usar comandos), además de vistas `Frontal`, `Superior`, `Trasera` y `Girar 360°`.
 - **8BitDo Ultimate 2 verificado:**
   - `A/B/X/Y`, cruceta, sticks, `LB/RB/LT/RT`, `Menú (+)` OK.
   - `View (-)`: delay de ~300 ms resuelto con `preferredSystemGestureState = .disabled`.
-  - `Home`: interruptor en Ajustes para cederlo a Slumber (tras desactivar Apple Games en macOS).
-  - `Square`, `Star` (LEDs HW), `Profile` (perfiles HW), `L4/R4`, `PL/PR`: añadidos en modelo/Radar; actualmente el driver estándar `GameController` no reporta `Square`/`Star`/`Profile` en modo Bluetooth (pendiente lectura HID bruta en `PENDIENTE.md`).
+  - `Home`: interruptor en Ajustes de Mandos para cederlo a Slumber (tras desactivar Apple Games en macOS).
+  - `Square`, `Star` (LEDs HW), `Profile` (perfiles HW), `L4/R4`, `PL/PR`: integrados en modelo 3D/Radar; el driver estándar `GameController` no reporta `Square`/`Star`/`Profile` por Bluetooth (pendiente lectura HID bruta en `PENDIENTE.md`).
 - **Combos globales en segundo plano** (desactivados automáticamente durante passthrough de Steam):
   - Mantener **`View (-) + Menú (+)`** (~0,65 s): vuelve a Slumber desde apps externas.
   - **`View (-) + Y`**: alterna pantalla completa nativa de la app al frente.
@@ -45,5 +46,8 @@
 - Fuerza pantalla completa al abrir Infuse / Plex HTPC / apps propias (`AXFullScreen` → botón verde `AXFullScreenButton` → respaldo `⌃⌘F`).
 - En **Infuse** y **Plex HTPC**: cruceta/stick izq. → flechas, `A` Enter, `B` Esc, `X` Espacio, `LB/RB` salto, **stick derecho** → puntero de rescate 60 Hz y **`RSB`/`RT`** → clic izquierdo. `bringSlumberToFront()` usa `open -a` para cambiar de Space de pantalla completa de forma fiable.
 
+### 5. Sincronización iCloud Drive y backup JSON (`ControllerProfileStore.swift`, `SettingsView.swift`)
+- Exportación e importación de configuración completa (`slumber-config.json`: paletas, preferencias de pantalla/YouTube/Home, apps personalizadas y todos los perfiles de mando) directo a `iCloud Drive/Slumber` + respaldo/restauración manual vía `NSSavePanel`/`NSOpenPanel` y acceso rápido a Finder.
+
 ## Hitos Git
-- `7d3baff` Initial Commit · `883ca6d` Parte 1 (radar) · *(Pendiente commit + push de Partes 2–4 tras validar)*
+- `7d3baff` Initial Commit · `883ca6d` Parte 1 (radar) · `ee9daa9` Partes 2–4 (checkpoint local, pendiente push) · *(Parte 5 en trabajo, pendiente commit + push tras validar)*

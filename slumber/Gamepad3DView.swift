@@ -1,0 +1,984 @@
+import AppKit
+import QuartzCore
+import SceneKit
+import SwiftUI
+
+enum Gamepad3DCameraPreset: String, CaseIterable, Identifiable, Sendable {
+    case autoFocus = "auto"
+    case front = "front"
+    case topShoulders = "top"
+    case rearPaddles = "rear"
+    case freeOrbit = "orbit"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .autoFocus: "Auto-Zoom"
+        case .front: "Frontal"
+        case .topShoulders: "Superior"
+        case .rearPaddles: "Trasera"
+        case .freeOrbit: "Girar 360°"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .autoFocus: "scope"
+        case .front: "gamecontroller.fill"
+        case .topShoulders: "arrow.down.to.line"
+        case .rearPaddles: "arrow.triangle.2.circlepath"
+        case .freeOrbit: "rotate.3d"
+        }
+    }
+
+    var next: Gamepad3DCameraPreset {
+        switch self {
+        case .autoFocus: .front
+        case .front: .topShoulders
+        case .topShoulders: .rearPaddles
+        case .rearPaddles: .freeOrbit
+        case .freeOrbit: .autoFocus
+        }
+    }
+}
+
+struct Gamepad3DSceneView: NSViewRepresentable {
+    let snapshot: GamepadSnapshot
+    let theme: SlumberTheme
+    let cameraPreset: Gamepad3DCameraPreset
+    let onAutoFocusLabelChanged: (String?) -> Void
+
+    func makeCoordinator() -> Gamepad3DCoordinator {
+        Gamepad3DCoordinator(onAutoFocusLabelChanged: onAutoFocusLabelChanged)
+    }
+
+    func makeNSView(context: Context) -> SCNView {
+        let view = SCNView()
+        view.backgroundColor = .clear
+        view.antialiasingMode = .multisampling4X
+        view.autoenablesDefaultLighting = false
+        view.isJitteringEnabled = false
+        view.scene = context.coordinator.scene
+        view.pointOfView = context.coordinator.cameraNode
+        view.allowsCameraControl = (cameraPreset == .freeOrbit)
+
+        context.coordinator.applyTheme(theme)
+        context.coordinator.applyCameraPreset(cameraPreset, animated: false)
+        context.coordinator.update(snapshot: snapshot, theme: theme)
+        return view
+    }
+
+    func updateNSView(_ nsView: SCNView, context: Context) {
+        let wantsFreeOrbit = (cameraPreset == .freeOrbit)
+        if nsView.allowsCameraControl != wantsFreeOrbit {
+            nsView.allowsCameraControl = wantsFreeOrbit
+            if !wantsFreeOrbit {
+                nsView.pointOfView = context.coordinator.cameraNode
+            }
+        }
+
+        context.coordinator.onAutoFocusLabelChanged = onAutoFocusLabelChanged
+        context.coordinator.applyThemeIfNeeded(theme)
+        context.coordinator.applyCameraPresetIfNeeded(cameraPreset)
+        context.coordinator.update(snapshot: snapshot, theme: theme)
+    }
+}
+
+private struct CameraFocusPose: Equatable {
+    let cameraPosition: SCNVector3
+    let presetAngles: SCNVector3
+    let label: String?
+
+    static func == (lhs: CameraFocusPose, rhs: CameraFocusPose) -> Bool {
+        lhs.label == rhs.label
+            && abs(lhs.cameraPosition.x - rhs.cameraPosition.x) < 0.01
+            && abs(lhs.cameraPosition.y - rhs.cameraPosition.y) < 0.01
+            && abs(lhs.cameraPosition.z - rhs.cameraPosition.z) < 0.01
+            && abs(lhs.presetAngles.x - rhs.presetAngles.x) < 0.01
+            && abs(lhs.presetAngles.y - rhs.presetAngles.y) < 0.01
+            && abs(lhs.presetAngles.z - rhs.presetAngles.z) < 0.01
+    }
+}
+
+@MainActor
+final class Gamepad3DCoordinator {
+    let scene = SCNScene()
+    let cameraNode = SCNNode()
+
+    var onAutoFocusLabelChanged: (String?) -> Void
+
+    private let floatNode = SCNNode()
+    private let presetNode = SCNNode()
+    private let rigNode = SCNNode()
+
+    private var appliedPalette: SlumberPalette?
+    private var appliedPreset: Gamepad3DCameraPreset?
+    private var currentAutoFocusPose: CameraFocusPose?
+    private var resetFocusTask: Task<Void, Never>?
+    private var reportedFocusLabel: String?
+
+    // Materiales PBR actualizados con la paleta activa
+    private let shellMaterial = SCNMaterial()
+    private let backShellMaterial = SCNMaterial()
+    private let accentTrimMaterial = SCNMaterial()
+    private let idleButtonMaterial = SCNMaterial()
+    private let stickWellMaterial = SCNMaterial()
+    private let ledDotMaterial = SCNMaterial()
+
+    // Nodos animados y posiciones base
+    private var buttonNodes: [String: (node: SCNNode, basePos: SCNVector3, pressDelta: SCNVector3, material: SCNMaterial)] = [:]
+
+    private let leftStickPivot = SCNNode()
+    private let leftStickBasePos = SCNVector3(-1.02, 0.28, 0.22)
+    private let leftFireRingMaterial = SCNMaterial()
+
+    private let rightStickPivot = SCNNode()
+    private let rightStickBasePos = SCNVector3(0.62, -0.22, 0.22)
+    private let rightFireRingMaterial = SCNMaterial()
+
+    private let dpadPivot = SCNNode()
+    private var dpadArmMaterials: [String: SCNMaterial] = [:]
+
+    private let leftTriggerPivot = SCNNode()
+    private let leftTriggerMaterial = SCNMaterial()
+    private let rightTriggerPivot = SCNNode()
+    private let rightTriggerMaterial = SCNMaterial()
+
+    private let rimLight = SCNLight()
+    private let keyLight = SCNLight()
+
+    private var activeEmitColor = NSColor(srgbRed: 0.78, green: 0.76, blue: 0.64, alpha: 1)
+    private var secondaryEmitColor = NSColor(srgbRed: 0.58, green: 0.59, blue: 0.48, alpha: 1)
+
+    private static let neutralCameraPosition = SCNVector3(0, 0.04, 5.75)
+
+    init(onAutoFocusLabelChanged: @escaping (String?) -> Void) {
+        self.onAutoFocusLabelChanged = onAutoFocusLabelChanged
+        setupMaterials()
+        setupCameraAndLights()
+        buildControllerGeometry()
+        startSubtleFloatAnimation()
+    }
+
+    private func setupMaterials() {
+        shellMaterial.lightingModel = .physicallyBased
+        shellMaterial.roughness.contents = 0.38
+        shellMaterial.metalness.contents = 0.14
+
+        backShellMaterial.lightingModel = .physicallyBased
+        backShellMaterial.roughness.contents = 0.58
+        backShellMaterial.metalness.contents = 0.08
+
+        accentTrimMaterial.lightingModel = .physicallyBased
+        accentTrimMaterial.roughness.contents = 0.26
+        accentTrimMaterial.metalness.contents = 0.48
+
+        idleButtonMaterial.lightingModel = .physicallyBased
+        idleButtonMaterial.roughness.contents = 0.28
+        idleButtonMaterial.metalness.contents = 0.20
+
+        stickWellMaterial.lightingModel = .physicallyBased
+        stickWellMaterial.roughness.contents = 0.65
+        stickWellMaterial.metalness.contents = 0.10
+        stickWellMaterial.diffuse.contents = NSColor(srgbRed: 0.05, green: 0.06, blue: 0.09, alpha: 1)
+
+        ledDotMaterial.lightingModel = .physicallyBased
+        ledDotMaterial.roughness.contents = 0.2
+    }
+
+    private func setupCameraAndLights() {
+        let camera = SCNCamera()
+        camera.fieldOfView = 37
+        camera.zNear = 0.1
+        camera.zFar = 50
+        cameraNode.camera = camera
+        cameraNode.position = Self.neutralCameraPosition
+        scene.rootNode.addChildNode(cameraNode)
+
+        // Luz principal suave de estudio (arriba-izquierda)
+        keyLight.type = .directional
+        keyLight.intensity = 1080
+        keyLight.color = NSColor(srgbRed: 1.0, green: 0.98, blue: 0.96, alpha: 1)
+        let keyNode = SCNNode()
+        keyNode.light = keyLight
+        keyNode.eulerAngles = SCNVector3(-0.52, 0.42, 0)
+        scene.rootNode.addChildNode(keyNode)
+
+        // Luz de contorno trasera (tinte de la paleta activa)
+        rimLight.type = .omni
+        rimLight.intensity = 820
+        let rimNode = SCNNode()
+        rimNode.light = rimLight
+        rimNode.position = SCNVector3(3.2, 2.3, -2.8)
+        scene.rootNode.addChildNode(rimNode)
+
+        // Luz de relleno inferior izquierda para perfilar agarres
+        let fillLight = SCNLight()
+        fillLight.type = .omni
+        fillLight.intensity = 420
+        fillLight.color = NSColor(srgbRed: 0.88, green: 0.92, blue: 1.0, alpha: 1)
+        let fillNode = SCNNode()
+        fillNode.light = fillLight
+        fillNode.position = SCNVector3(-3.4, -2.1, 3.2)
+        scene.rootNode.addChildNode(fillNode)
+
+        // Luz ambiente equilibrada para leer bien la cara trasera al girar
+        let ambient = SCNLight()
+        ambient.type = .ambient
+        ambient.intensity = 310
+        ambient.color = NSColor(white: 0.88, alpha: 1)
+        let ambientNode = SCNNode()
+        ambientNode.light = ambient
+        scene.rootNode.addChildNode(ambientNode)
+
+        scene.rootNode.addChildNode(floatNode)
+        floatNode.addChildNode(presetNode)
+        presetNode.addChildNode(rigNode)
+    }
+
+    // MARK: - Sculpted Seamless Controller Silhouette
+
+    private func makeControllerSilhouettePath() -> NSBezierPath {
+        let p = NSBezierPath()
+        p.flatness = 0.015
+
+        // Silueta ergonómica continua simétrica (estilo 8BitDo Ultimate 2 / Pro)
+        p.move(to: NSPoint(x: 0.0, y: 0.90))
+        // Hombro superior derecho
+        p.curve(
+            to: NSPoint(x: 1.30, y: 0.84),
+            controlPoint1: NSPoint(x: 0.56, y: 0.92),
+            controlPoint2: NSPoint(x: 1.00, y: 0.93)
+        )
+        // Mejilla exterior derecha hacia el agarre
+        p.curve(
+            to: NSPoint(x: 1.74, y: -0.08),
+            controlPoint1: NSPoint(x: 1.62, y: 0.72),
+            controlPoint2: NSPoint(x: 1.75, y: 0.36)
+        )
+        // Agarre derecho exterior hasta la punta inferior redondeada
+        p.curve(
+            to: NSPoint(x: 1.54, y: -1.26),
+            controlPoint1: NSPoint(x: 1.80, y: -0.58),
+            controlPoint2: NSPoint(x: 1.79, y: -1.08)
+        )
+        // Punta inferior redondeada del agarre derecho
+        p.curve(
+            to: NSPoint(x: 1.00, y: -1.18),
+            controlPoint1: NSPoint(x: 1.35, y: -1.39),
+            controlPoint2: NSPoint(x: 1.11, y: -1.35)
+        )
+        // Cara interior del agarre derecho subiendo hacia el puente central
+        p.curve(
+            to: NSPoint(x: 0.52, y: -0.70),
+            controlPoint1: NSPoint(x: 0.85, y: -0.94),
+            controlPoint2: NSPoint(x: 0.72, y: -0.72)
+        )
+        // Puente inferior central
+        p.curve(
+            to: NSPoint(x: -0.52, y: -0.70),
+            controlPoint1: NSPoint(x: 0.18, y: -0.68),
+            controlPoint2: NSPoint(x: -0.18, y: -0.68)
+        )
+        // Cara interior del agarre izquierdo bajando a la punta
+        p.curve(
+            to: NSPoint(x: -1.00, y: -1.18),
+            controlPoint1: NSPoint(x: -0.72, y: -0.72),
+            controlPoint2: NSPoint(x: -0.85, y: -0.94)
+        )
+        // Punta inferior redondeada del agarre izquierdo
+        p.curve(
+            to: NSPoint(x: -1.54, y: -1.26),
+            controlPoint1: NSPoint(x: -1.11, y: -1.35),
+            controlPoint2: NSPoint(x: -1.35, y: -1.39)
+        )
+        // Agarre izquierdo exterior subiendo a la mejilla
+        p.curve(
+            to: NSPoint(x: -1.74, y: -0.08),
+            controlPoint1: NSPoint(x: -1.79, y: -1.08),
+            controlPoint2: NSPoint(x: -1.80, y: -0.58)
+        )
+        // Mejilla exterior izquierda hacia el hombro superior
+        p.curve(
+            to: NSPoint(x: -1.30, y: 0.84),
+            controlPoint1: NSPoint(x: -1.75, y: 0.36),
+            controlPoint2: NSPoint(x: -1.62, y: 0.72)
+        )
+        // Cierre superior al centro
+        p.curve(
+            to: NSPoint(x: 0.0, y: 0.90),
+            controlPoint1: NSPoint(x: -1.00, y: 0.93),
+            controlPoint2: NSPoint(x: -0.56, y: 0.92)
+        )
+        p.close()
+        return p
+    }
+
+    private func buildControllerGeometry() {
+        let silhouette = makeControllerSilhouettePath()
+
+        // 1. Carcasa frontal esculpida de una sola pieza (cero cortes ni solapes)
+        let frontShell = SCNShape(path: silhouette, extrusionDepth: 0.28)
+        frontShell.chamferRadius = 0.13
+        frontShell.chamferMode = .both
+        frontShell.materials = [shellMaterial]
+        let frontShellNode = SCNNode(geometry: frontShell)
+        frontShellNode.position = SCNVector3(0, 0, 0.06)
+        rigNode.addChildNode(frontShellNode)
+
+        // Carcasa trasera bicolor ligeramente más profunda (agarre ergonómico)
+        let backShell = SCNShape(path: silhouette, extrusionDepth: 0.34)
+        backShell.chamferRadius = 0.15
+        backShell.chamferMode = .both
+        backShell.materials = [backShellMaterial]
+        let backShellNode = SCNNode(geometry: backShell)
+        backShellNode.position = SCNVector3(0, -0.01, -0.14)
+        backShellNode.scale = SCNVector3(0.985, 0.985, 1.0)
+        rigNode.addChildNode(backShellNode)
+
+        // Detalle superior metálico / puerto USB-C centrado
+        let topStrip = SCNBox(width: 0.92, height: 0.06, length: 0.18, chamferRadius: 0.025)
+        topStrip.materials = [accentTrimMaterial]
+        let topStripNode = SCNNode(geometry: topStrip)
+        topStripNode.position = SCNVector3(0, 0.91, -0.02)
+        rigNode.addChildNode(topStripNode)
+
+        let usbPort = SCNBox(width: 0.22, height: 0.045, length: 0.08, chamferRadius: 0.02)
+        usbPort.materials = [stickWellMaterial]
+        let usbNode = SCNNode(geometry: usbPort)
+        usbNode.position = SCNVector3(0, 0.93, -0.02)
+        rigNode.addChildNode(usbNode)
+
+        // 3 micro-LEDs de perfil en el centro inferior (como 8BitDo Ultimate 2)
+        for index in 0..<3 {
+            let dot = SCNSphere(radius: 0.022)
+            dot.materials = [index == 0 ? ledDotMaterial : stickWellMaterial]
+            let dotNode = SCNNode(geometry: dot)
+            dotNode.position = SCNVector3(0, -0.15 - CGFloat(index) * 0.085, 0.21)
+            rigNode.addChildNode(dotNode)
+        }
+
+        // 2. Sticks asimétricos con pozos oscuros y Fire Rings luminosos
+        buildThumbstick(
+            pivot: leftStickPivot,
+            position: leftStickBasePos,
+            fireRingMaterial: leftFireRingMaterial
+        )
+        buildThumbstick(
+            pivot: rightStickPivot,
+            position: rightStickBasePos,
+            fireRingMaterial: rightFireRingMaterial
+        )
+
+        // 3. Cruceta (D-Pad) basculante
+        buildDPad(at: SCNVector3(-0.62, -0.22, 0.22))
+
+        // 4. Botones frontales A / B / X / Y (diamante despejado)
+        addFaceButton(key: "Y", label: "Y", position: SCNVector3(1.02, 0.54, 0.23), radius: 0.135)
+        addFaceButton(key: "A", label: "A", position: SCNVector3(1.02, 0.02, 0.23), radius: 0.135)
+        addFaceButton(key: "X", label: "X", position: SCNVector3(0.76, 0.28, 0.23), radius: 0.135)
+        addFaceButton(key: "B", label: "B", position: SCNVector3(1.28, 0.28, 0.23), radius: 0.135)
+
+        // 5. Clúster central (View -, Home, Menú +, Square, Star, Profile)
+        addFaceButton(key: "View", label: "-", position: SCNVector3(-0.42, 0.54, 0.22), radius: 0.088)
+        addFaceButton(key: "Home", label: "⌂", position: SCNVector3(0.0, 0.54, 0.23), radius: 0.118)
+        addFaceButton(key: "Menu", label: "+", position: SCNVector3(0.42, 0.54, 0.22), radius: 0.088)
+        addFaceButton(key: "Square", label: "■", position: SCNVector3(-0.26, 0.26, 0.22), radius: 0.078)
+        addFaceButton(key: "Star", label: "★", position: SCNVector3(0.26, 0.26, 0.22), radius: 0.078)
+        addPillButton(
+            key: "Profile",
+            size: SCNVector3(0.20, 0.075, 0.07),
+            position: SCNVector3(0.0, 0.03, 0.22),
+            pressDelta: SCNVector3(0, 0, -0.04)
+        )
+
+        // 6. Botones superiores: LB, RB y micro-bumpers extra L4, R4
+        addPillButton(
+            key: "LB",
+            size: SCNVector3(0.66, 0.13, 0.26),
+            position: SCNVector3(-1.12, 0.94, 0.02),
+            pressDelta: SCNVector3(0, -0.055, 0),
+            eulerAngles: SCNVector3(0, 0, 0.12)
+        )
+        addPillButton(
+            key: "RB",
+            size: SCNVector3(0.66, 0.13, 0.26),
+            position: SCNVector3(1.12, 0.94, 0.02),
+            pressDelta: SCNVector3(0, -0.055, 0),
+            eulerAngles: SCNVector3(0, 0, -0.12)
+        )
+        addPillButton(
+            key: "L4",
+            size: SCNVector3(0.30, 0.11, 0.22),
+            position: SCNVector3(-0.56, 0.96, -0.04),
+            pressDelta: SCNVector3(0, -0.045, 0),
+            eulerAngles: SCNVector3(0, 0, 0.04)
+        )
+        addPillButton(
+            key: "R4",
+            size: SCNVector3(0.30, 0.11, 0.22),
+            position: SCNVector3(0.56, 0.96, -0.04),
+            pressDelta: SCNVector3(0, -0.045, 0),
+            eulerAngles: SCNVector3(0, 0, -0.04)
+        )
+
+        // 7. Gatillos analógicos LT / RT pivotantes en la cara superior trasera
+        buildTrigger(pivot: leftTriggerPivot, material: leftTriggerMaterial, x: -1.12)
+        buildTrigger(pivot: rightTriggerPivot, material: rightTriggerMaterial, x: 1.12)
+
+        // 8. Palancas traseras PL / PR integradas en la cara posterior de los agarres
+        addPillButton(
+            key: "PL",
+            size: SCNVector3(0.28, 0.62, 0.10),
+            position: SCNVector3(-1.02, -0.44, -0.34),
+            pressDelta: SCNVector3(0, 0, 0.06),
+            eulerAngles: SCNVector3(0, 0, -0.18)
+        )
+        addPillButton(
+            key: "PR",
+            size: SCNVector3(0.28, 0.62, 0.10),
+            position: SCNVector3(1.02, -0.44, -0.34),
+            pressDelta: SCNVector3(0, 0, 0.06),
+            eulerAngles: SCNVector3(0, 0, 0.18)
+        )
+    }
+
+    private func buildThumbstick(
+        pivot: SCNNode,
+        position: SCNVector3,
+        fireRingMaterial: SCNMaterial
+    ) {
+        fireRingMaterial.lightingModel = .physicallyBased
+        fireRingMaterial.roughness.contents = 0.22
+
+        // Pozo oscuro debajo del stick para dar profundidad real
+        let well = SCNCylinder(radius: 0.26, height: 0.04)
+        well.materials = [stickWellMaterial]
+        let wellNode = SCNNode(geometry: well)
+        wellNode.position = SCNVector3(position.x, position.y, position.z - 0.01)
+        wellNode.eulerAngles = SCNVector3(CGFloat.pi / 2, 0, 0)
+        rigNode.addChildNode(wellNode)
+
+        // Fire Ring luminoso alrededor del borde
+        let ring = SCNTorus(ringRadius: 0.265, pipeRadius: 0.024)
+        ring.materials = [fireRingMaterial]
+        let ringNode = SCNNode(geometry: ring)
+        ringNode.position = SCNVector3(position.x, position.y, position.z + 0.005)
+        ringNode.eulerAngles = SCNVector3(CGFloat.pi / 2, 0, 0)
+        rigNode.addChildNode(ringNode)
+
+        pivot.position = position
+        rigNode.addChildNode(pivot)
+
+        let stem = SCNCylinder(radius: 0.088, height: 0.20)
+        stem.materials = [backShellMaterial]
+        let stemNode = SCNNode(geometry: stem)
+        stemNode.eulerAngles = SCNVector3(CGFloat.pi / 2, 0, 0)
+        stemNode.position = SCNVector3(0, 0, 0.07)
+        pivot.addChildNode(stemNode)
+
+        let cap = SCNCylinder(radius: 0.215, height: 0.065)
+        cap.materials = [idleButtonMaterial]
+        let capNode = SCNNode(geometry: cap)
+        capNode.eulerAngles = SCNVector3(CGFloat.pi / 2, 0, 0)
+        capNode.position = SCNVector3(0, 0, 0.18)
+        pivot.addChildNode(capNode)
+
+        let lip = SCNTorus(ringRadius: 0.195, pipeRadius: 0.024)
+        lip.materials = [accentTrimMaterial]
+        let lipNode = SCNNode(geometry: lip)
+        lipNode.eulerAngles = SCNVector3(CGFloat.pi / 2, 0, 0)
+        lipNode.position = SCNVector3(0, 0, 0.215)
+        pivot.addChildNode(lipNode)
+    }
+
+    private func buildDPad(at position: SCNVector3) {
+        let basePlate = SCNCylinder(radius: 0.29, height: 0.03)
+        basePlate.materials = [stickWellMaterial]
+        let basePlateNode = SCNNode(geometry: basePlate)
+        basePlateNode.position = SCNVector3(position.x, position.y, position.z - 0.01)
+        basePlateNode.eulerAngles = SCNVector3(CGFloat.pi / 2, 0, 0)
+        rigNode.addChildNode(basePlateNode)
+
+        dpadPivot.position = position
+        rigNode.addChildNode(dpadPivot)
+
+        let centerHub = SCNCylinder(radius: 0.115, height: 0.09)
+        centerHub.materials = [idleButtonMaterial]
+        let centerNode = SCNNode(geometry: centerHub)
+        centerNode.eulerAngles = SCNVector3(CGFloat.pi / 2, 0, 0)
+        centerNode.position = SCNVector3(0, 0, 0.025)
+        dpadPivot.addChildNode(centerNode)
+
+        let arms: [(String, SCNVector3, SCNVector3)] = [
+            ("up", SCNVector3(0.165, 0.21, 0.095), SCNVector3(0, 0.16, 0.03)),
+            ("down", SCNVector3(0.165, 0.21, 0.095), SCNVector3(0, -0.16, 0.03)),
+            ("left", SCNVector3(0.21, 0.165, 0.095), SCNVector3(-0.16, 0, 0.03)),
+            ("right", SCNVector3(0.21, 0.165, 0.095), SCNVector3(0.16, 0, 0.03)),
+        ]
+
+        for (key, size, pos) in arms {
+            let mat = makeButtonMaterial()
+            let box = SCNBox(width: size.x, height: size.y, length: size.z, chamferRadius: 0.028)
+            box.materials = [mat]
+            let node = SCNNode(geometry: box)
+            node.position = pos
+            dpadPivot.addChildNode(node)
+            dpadArmMaterials[key] = mat
+        }
+    }
+
+    private func buildTrigger(pivot: SCNNode, material: SCNMaterial, x: CGFloat) {
+        material.lightingModel = .physicallyBased
+        material.roughness.contents = 0.34
+        material.metalness.contents = 0.22
+
+        pivot.position = SCNVector3(x, 0.80, -0.26)
+        rigNode.addChildNode(pivot)
+
+        let blade = SCNBox(width: 0.54, height: 0.38, length: 0.16, chamferRadius: 0.065)
+        blade.materials = [material]
+        let bladeNode = SCNNode(geometry: blade)
+        bladeNode.position = SCNVector3(0, -0.15, -0.10)
+        bladeNode.eulerAngles = SCNVector3(-0.34, 0, 0)
+        pivot.addChildNode(bladeNode)
+    }
+
+    private func addFaceButton(key: String, label: String, position: SCNVector3, radius: CGFloat) {
+        let mat = makeButtonMaterial()
+        let cyl = SCNCylinder(radius: radius, height: 0.10)
+        cyl.materials = [mat]
+        let node = SCNNode(geometry: cyl)
+        node.position = position
+        node.eulerAngles = SCNVector3(CGFloat.pi / 2, 0, 0)
+
+        let textGeo = SCNText(string: label, extrusionDepth: 0.01)
+        textGeo.font = NSFont.systemFont(ofSize: radius * 0.92, weight: .bold)
+        textGeo.flatness = 0.08
+        let textMat = SCNMaterial()
+        textMat.diffuse.contents = NSColor.white.withAlphaComponent(0.95)
+        textMat.emission.contents = NSColor.white.withAlphaComponent(0.4)
+        textGeo.materials = [textMat]
+
+        let textNode = SCNNode(geometry: textGeo)
+        let (minB, maxB) = textGeo.boundingBox
+        let w = maxB.x - minB.x
+        let h = maxB.y - minB.y
+        textNode.position = SCNVector3(-w / 2 - minB.x, 0.056, h / 2 + minB.y)
+        textNode.eulerAngles = SCNVector3(-CGFloat.pi / 2, 0, 0)
+        node.addChildNode(textNode)
+
+        rigNode.addChildNode(node)
+        buttonNodes[key] = (node: node, basePos: position, pressDelta: SCNVector3(0, 0, -0.05), material: mat)
+    }
+
+    private func addPillButton(
+        key: String,
+        size: SCNVector3,
+        position: SCNVector3,
+        pressDelta: SCNVector3,
+        eulerAngles: SCNVector3 = SCNVector3Zero
+    ) {
+        let mat = makeButtonMaterial()
+        let box = SCNBox(width: size.x, height: size.y, length: size.z, chamferRadius: min(size.x, size.y) * 0.36)
+        box.materials = [mat]
+        let node = SCNNode(geometry: box)
+        node.position = position
+        node.eulerAngles = eulerAngles
+        rigNode.addChildNode(node)
+        buttonNodes[key] = (node: node, basePos: position, pressDelta: pressDelta, material: mat)
+    }
+
+    private func makeButtonMaterial() -> SCNMaterial {
+        let mat = SCNMaterial()
+        mat.lightingModel = .physicallyBased
+        mat.roughness.contents = 0.28
+        mat.metalness.contents = 0.20
+        return mat
+    }
+
+    private func startSubtleFloatAnimation() {
+        let up = SCNAction.moveBy(x: 0, y: 0.035, z: 0, duration: 2.1)
+        up.timingMode = .easeInEaseOut
+        let down = SCNAction.moveBy(x: 0, y: -0.035, z: 0, duration: 2.1)
+        down.timingMode = .easeInEaseOut
+        floatNode.runAction(.repeatForever(.sequence([up, down])))
+    }
+
+    // MARK: - Live Theme, Camera & Auto-Zoom Focus
+
+    func applyThemeIfNeeded(_ theme: SlumberTheme) {
+        guard appliedPalette != theme.palette else { return }
+        applyTheme(theme)
+    }
+
+    func applyTheme(_ theme: SlumberTheme) {
+        appliedPalette = theme.palette
+
+        switch theme.palette {
+        case .carbonSalvia:
+            shellMaterial.diffuse.contents = NSColor(srgbRed: 0.18, green: 0.24, blue: 0.28, alpha: 1)
+            backShellMaterial.diffuse.contents = NSColor(srgbRed: 0.11, green: 0.15, blue: 0.18, alpha: 1)
+            accentTrimMaterial.diffuse.contents = NSColor(srgbRed: 0.62, green: 0.64, blue: 0.52, alpha: 1)
+            idleButtonMaterial.diffuse.contents = NSColor(srgbRed: 0.26, green: 0.32, blue: 0.31, alpha: 1)
+            activeEmitColor = NSColor(srgbRed: 0.784, green: 0.757, blue: 0.635, alpha: 1) // #C8C1A2
+            secondaryEmitColor = NSColor(srgbRed: 0.584, green: 0.592, blue: 0.482, alpha: 1) // #95977B
+            rimLight.color = NSColor(srgbRed: 0.784, green: 0.757, blue: 0.635, alpha: 1)
+
+        case .indigoSol:
+            shellMaterial.diffuse.contents = NSColor(srgbRed: 0.19, green: 0.15, blue: 0.42, alpha: 1)
+            backShellMaterial.diffuse.contents = NSColor(srgbRed: 0.11, green: 0.07, blue: 0.26, alpha: 1)
+            accentTrimMaterial.diffuse.contents = NSColor(srgbRed: 0.85, green: 0.08, blue: 0.52, alpha: 1) // #D1087D
+            idleButtonMaterial.diffuse.contents = NSColor(srgbRed: 0.29, green: 0.17, blue: 0.52, alpha: 1)
+            activeEmitColor = NSColor(srgbRed: 0.996, green: 0.965, blue: 0.596, alpha: 1) // #FEF698
+            secondaryEmitColor = NSColor(srgbRed: 0.988, green: 0.624, blue: 0.227, alpha: 1) // #FC9F3A
+            rimLight.color = NSColor(srgbRed: 0.85, green: 0.08, blue: 0.52, alpha: 1)
+        }
+
+        ledDotMaterial.diffuse.contents = activeEmitColor
+        ledDotMaterial.emission.contents = activeEmitColor.withAlphaComponent(0.9)
+
+        for entry in buttonNodes.values {
+            entry.material.diffuse.contents = idleButtonMaterial.diffuse.contents
+        }
+        for mat in dpadArmMaterials.values {
+            mat.diffuse.contents = idleButtonMaterial.diffuse.contents
+        }
+        leftTriggerMaterial.diffuse.contents = idleButtonMaterial.diffuse.contents
+        rightTriggerMaterial.diffuse.contents = idleButtonMaterial.diffuse.contents
+        leftFireRingMaterial.diffuse.contents = secondaryEmitColor
+        rightFireRingMaterial.diffuse.contents = secondaryEmitColor
+    }
+
+    func applyCameraPresetIfNeeded(_ preset: Gamepad3DCameraPreset) {
+        guard appliedPreset != preset else { return }
+        applyCameraPreset(preset, animated: true)
+    }
+
+    func applyCameraPreset(_ preset: Gamepad3DCameraPreset, animated: Bool) {
+        appliedPreset = preset
+        resetFocusTask?.cancel()
+        resetFocusTask = nil
+        currentAutoFocusPose = nil
+        reportFocusLabel(nil)
+
+        let targetAngles: SCNVector3 = switch preset {
+        case .autoFocus, .front, .freeOrbit:
+            SCNVector3(-0.15, 0.0, 0.0)
+        case .topShoulders:
+            SCNVector3(0.92, 0.0, 0.0)
+        case .rearPaddles:
+            SCNVector3(0.14, CGFloat.pi, 0.0)
+        }
+
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = animated ? 0.45 : 0.0
+        SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        presetNode.eulerAngles = targetAngles
+        cameraNode.position = Self.neutralCameraPosition
+        SCNTransaction.commit()
+    }
+
+    func update(snapshot: GamepadSnapshot, theme: SlumberTheme) {
+        // 1. Auto-Zoom y enfoque dinámico sin comandos al pulsar cualquier botón
+        if appliedPreset == .autoFocus {
+            updateAutoFocusCamera(for: snapshot)
+        }
+
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = 0.07
+
+        // Sutil inclinación física del mando con sticks cuando estamos en vista frontal/auto
+        if appliedPreset == .front || appliedPreset == .autoFocus {
+            let tiltX = -CGFloat(snapshot.leftY + snapshot.rightY) * 0.04
+            let tiltY = CGFloat(snapshot.leftX + snapshot.rightX) * 0.055
+            rigNode.eulerAngles = SCNVector3(tiltX, tiltY, 0)
+        } else {
+            rigNode.eulerAngles = SCNVector3Zero
+        }
+
+        // Sticks 3D + Fire Rings
+        updateStick(
+            pivot: leftStickPivot,
+            basePos: leftStickBasePos,
+            x: snapshot.leftX,
+            y: snapshot.leftY,
+            clicked: snapshot.leftStickClick,
+            fireRingMaterial: leftFireRingMaterial
+        )
+        updateStick(
+            pivot: rightStickPivot,
+            basePos: rightStickBasePos,
+            x: snapshot.rightX,
+            y: snapshot.rightY,
+            clicked: snapshot.rightStickClick,
+            fireRingMaterial: rightFireRingMaterial
+        )
+
+        // Cruceta basculante + iluminación direccional
+        let dpadPitch = (snapshot.dpadUp ? -0.18 : 0.0) + (snapshot.dpadDown ? 0.18 : 0.0)
+        let dpadYaw = (snapshot.dpadLeft ? -0.18 : 0.0) + (snapshot.dpadRight ? 0.18 : 0.0)
+        dpadPivot.eulerAngles = SCNVector3(dpadPitch, dpadYaw, 0)
+        setEmission(dpadArmMaterials["up"], active: snapshot.dpadUp)
+        setEmission(dpadArmMaterials["down"], active: snapshot.dpadDown)
+        setEmission(dpadArmMaterials["left"], active: snapshot.dpadLeft)
+        setEmission(dpadArmMaterials["right"], active: snapshot.dpadRight)
+
+        // Botones frontales, sistema, hombros y palancas traseras
+        updateButton("A", active: snapshot.buttonA)
+        updateButton("B", active: snapshot.buttonB)
+        updateButton("X", active: snapshot.buttonX)
+        updateButton("Y", active: snapshot.buttonY)
+        updateButton("View", active: snapshot.buttonOptions)
+        updateButton("Home", active: snapshot.buttonHome)
+        updateButton("Menu", active: snapshot.buttonMenu)
+        updateButton("Square", active: snapshot.buttonShare)
+        updateButton("Profile", active: snapshot.buttonProfile)
+        updateButton("LB", active: snapshot.leftShoulder)
+        updateButton("RB", active: snapshot.rightShoulder)
+        updateButton("L4", active: snapshot.buttonL4)
+        updateButton("R4", active: snapshot.buttonR4)
+        updateButton("PL", active: snapshot.buttonPL)
+        updateButton("PR", active: snapshot.buttonPR)
+
+        // Gatillos analógicos LT / RT
+        leftTriggerPivot.eulerAngles = SCNVector3(CGFloat(snapshot.leftTrigger) * 0.44, 0, 0)
+        leftTriggerMaterial.emission.contents = activeEmitColor.withAlphaComponent(CGFloat(snapshot.leftTrigger) * 0.95)
+        rightTriggerPivot.eulerAngles = SCNVector3(CGFloat(snapshot.rightTrigger) * 0.44, 0, 0)
+        rightTriggerMaterial.emission.contents = activeEmitColor.withAlphaComponent(CGFloat(snapshot.rightTrigger) * 0.95)
+
+        SCNTransaction.commit()
+    }
+
+    private func updateAutoFocusCamera(for snapshot: GamepadSnapshot) {
+        if let target = resolveFocusPose(for: snapshot) {
+            resetFocusTask?.cancel()
+            resetFocusTask = nil
+            if currentAutoFocusPose != target {
+                currentAutoFocusPose = target
+                reportFocusLabel(target.label)
+                SCNTransaction.begin()
+                SCNTransaction.animationDuration = 0.28
+                SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeOut)
+                cameraNode.position = target.cameraPosition
+                presetNode.eulerAngles = target.presetAngles
+                SCNTransaction.commit()
+            }
+        } else if currentAutoFocusPose != nil && resetFocusTask == nil {
+            resetFocusTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(950))
+                guard let self, !Task.isCancelled, self.appliedPreset == .autoFocus else { return }
+                self.currentAutoFocusPose = nil
+                self.resetFocusTask = nil
+                self.reportFocusLabel(nil)
+                SCNTransaction.begin()
+                SCNTransaction.animationDuration = 0.52
+                SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                self.cameraNode.position = Self.neutralCameraPosition
+                self.presetNode.eulerAngles = SCNVector3(-0.15, 0.0, 0.0)
+                SCNTransaction.commit()
+            }
+        }
+    }
+
+    private func reportFocusLabel(_ label: String?) {
+        guard reportedFocusLabel != label else { return }
+        reportedFocusLabel = label
+        let callback = onAutoFocusLabelChanged
+        Task { @MainActor in
+            callback(label)
+        }
+    }
+
+    private func resolveFocusPose(for s: GamepadSnapshot) -> CameraFocusPose? {
+        // Palancas traseras -> gira automáticamente a la parte trasera con mini zoom
+        if s.buttonPL {
+            return CameraFocusPose(
+                cameraPosition: SCNVector3(0.45, -0.20, 4.45),
+                presetAngles: SCNVector3(0.14, CGFloat.pi - 0.14, 0),
+                label: "Palanca trasera PL"
+            )
+        }
+        if s.buttonPR {
+            return CameraFocusPose(
+                cameraPosition: SCNVector3(-0.45, -0.20, 4.45),
+                presetAngles: SCNVector3(0.14, CGFloat.pi + 0.14, 0),
+                label: "Palanca trasera PR"
+            )
+        }
+
+        // Botones superiores y gatillos -> inclina hacia delante y enfoca el borde superior
+        if s.buttonL4 {
+            return CameraFocusPose(
+                cameraPosition: SCNVector3(-0.34, 0.38, 4.35),
+                presetAngles: SCNVector3(0.84, 0.12, 0),
+                label: "Botón superior L4"
+            )
+        }
+        if s.buttonR4 {
+            return CameraFocusPose(
+                cameraPosition: SCNVector3(0.34, 0.38, 4.35),
+                presetAngles: SCNVector3(0.84, -0.12, 0),
+                label: "Botón superior R4"
+            )
+        }
+        if s.leftShoulder {
+            return CameraFocusPose(
+                cameraPosition: SCNVector3(-0.62, 0.38, 4.35),
+                presetAngles: SCNVector3(0.80, 0.18, 0),
+                label: "Botón LB / L1"
+            )
+        }
+        if s.rightShoulder {
+            return CameraFocusPose(
+                cameraPosition: SCNVector3(0.62, 0.38, 4.35),
+                presetAngles: SCNVector3(0.80, -0.18, 0),
+                label: "Botón RB / R1"
+            )
+        }
+        if s.leftTrigger > 0.14 {
+            return CameraFocusPose(
+                cameraPosition: SCNVector3(-0.62, 0.34, 4.45),
+                presetAngles: SCNVector3(1.05, 0.22, 0),
+                label: "Gatillo LT (\(Int(s.leftTrigger * 100))%)"
+            )
+        }
+        if s.rightTrigger > 0.14 {
+            return CameraFocusPose(
+                cameraPosition: SCNVector3(0.62, 0.34, 4.45),
+                presetAngles: SCNVector3(1.05, -0.22, 0),
+                label: "Gatillo RT (\(Int(s.rightTrigger * 100))%)"
+            )
+        }
+
+        // Botones frontales A / B / X / Y -> mini zoom suave al lado derecho
+        if s.buttonY {
+            return CameraFocusPose(
+                cameraPosition: SCNVector3(0.62, 0.32, 4.30),
+                presetAngles: SCNVector3(-0.14, -0.18, 0),
+                label: "Botón Y"
+            )
+        }
+        if s.buttonB {
+            return CameraFocusPose(
+                cameraPosition: SCNVector3(0.76, 0.18, 4.30),
+                presetAngles: SCNVector3(-0.14, -0.22, 0),
+                label: "Botón B"
+            )
+        }
+        if s.buttonA {
+            return CameraFocusPose(
+                cameraPosition: SCNVector3(0.62, 0.02, 4.30),
+                presetAngles: SCNVector3(-0.12, -0.18, 0),
+                label: "Botón A"
+            )
+        }
+        if s.buttonX {
+            return CameraFocusPose(
+                cameraPosition: SCNVector3(0.46, 0.18, 4.30),
+                presetAngles: SCNVector3(-0.14, -0.14, 0),
+                label: "Botón X"
+            )
+        }
+
+        // Clúster central
+        if s.buttonHome {
+            return CameraFocusPose(
+                cameraPosition: SCNVector3(0.0, 0.34, 4.25),
+                presetAngles: SCNVector3(-0.14, 0.0, 0),
+                label: "Botón Home"
+            )
+        }
+        if s.buttonOptions {
+            return CameraFocusPose(
+                cameraPosition: SCNVector3(-0.26, 0.34, 4.25),
+                presetAngles: SCNVector3(-0.14, 0.08, 0),
+                label: "Botón View (-)"
+            )
+        }
+        if s.buttonMenu {
+            return CameraFocusPose(
+                cameraPosition: SCNVector3(0.26, 0.34, 4.25),
+                presetAngles: SCNVector3(-0.14, -0.08, 0),
+                label: "Botón Menú (+)"
+            )
+        }
+        if s.buttonShare {
+            return CameraFocusPose(
+                cameraPosition: SCNVector3(-0.18, 0.18, 4.25),
+                presetAngles: SCNVector3(-0.14, 0.06, 0),
+                label: "Botón Square"
+            )
+        }
+        if s.buttonProfile {
+            return CameraFocusPose(
+                cameraPosition: SCNVector3(0.0, 0.04, 4.25),
+                presetAngles: SCNVector3(-0.12, 0.0, 0),
+                label: "Botón Profile"
+            )
+        }
+
+        // Cruceta
+        if s.dpadUp || s.dpadDown || s.dpadLeft || s.dpadRight {
+            let dir = s.dpadUp ? "↑" : (s.dpadDown ? "↓" : (s.dpadLeft ? "←" : "→"))
+            return CameraFocusPose(
+                cameraPosition: SCNVector3(-0.42, -0.14, 4.40),
+                presetAngles: SCNVector3(-0.10, 0.14, 0),
+                label: "Cruceta \(dir)"
+            )
+        }
+
+        // Sticks analógicos / clicks LSB & RSB
+        if s.leftStickClick || hypot(s.leftX, s.leftY) > 0.32 {
+            return CameraFocusPose(
+                cameraPosition: SCNVector3(-0.62, 0.20, 4.45),
+                presetAngles: SCNVector3(-0.14, 0.18, 0),
+                label: s.leftStickClick ? "Click Stick Izq. (LSB)" : "Stick Izquierdo"
+            )
+        }
+        if s.rightStickClick || hypot(s.rightX, s.rightY) > 0.32 {
+            return CameraFocusPose(
+                cameraPosition: SCNVector3(0.42, -0.14, 4.45),
+                presetAngles: SCNVector3(-0.10, -0.14, 0),
+                label: s.rightStickClick ? "Click Stick Der. (RSB)" : "Stick Derecho"
+            )
+        }
+
+        return nil
+    }
+
+    private func updateStick(
+        pivot: SCNNode,
+        basePos: SCNVector3,
+        x: Float,
+        y: Float,
+        clicked: Bool,
+        fireRingMaterial: SCNMaterial
+    ) {
+        pivot.eulerAngles = SCNVector3(CGFloat(-y) * 0.44, CGFloat(x) * 0.44, 0)
+        pivot.position = SCNVector3(basePos.x, basePos.y, basePos.z + (clicked ? -0.045 : 0))
+
+        let mag = min(1.0, hypot(CGFloat(x), CGFloat(y)))
+        let glowStrength = clicked ? 1.0 : max(0.22, mag * 0.95)
+        fireRingMaterial.emission.contents = (clicked ? activeEmitColor : secondaryEmitColor)
+            .withAlphaComponent(glowStrength)
+    }
+
+    private func updateButton(_ key: String, active: Bool) {
+        guard let entry = buttonNodes[key] else { return }
+        entry.node.position = active
+            ? SCNVector3(
+                entry.basePos.x + entry.pressDelta.x,
+                entry.basePos.y + entry.pressDelta.y,
+                entry.basePos.z + entry.pressDelta.z
+            )
+            : entry.basePos
+        setEmission(entry.material, active: active)
+    }
+
+    private func setEmission(_ material: SCNMaterial?, active: Bool) {
+        guard let material else { return }
+        material.emission.contents = active ? activeEmitColor : NSColor.black
+    }
+}

@@ -572,6 +572,12 @@ final class PackageManagerService {
         }
     }
 
+    func replaceCustomApps(_ importedApps: [CustomHubApp]) {
+        customApps = importedApps.filter { FileManager.default.fileExists(atPath: $0.appPath) }
+        saveCustomApps()
+        onAppsChanged?()
+    }
+
     // MARK: - Private Network & Install Implementation
 
     /// Obtiene la URL directa oficial de Plex HTPC (`downloads.plex.tv/htpc/.../PlexHTPC-...-universal.zip`)
