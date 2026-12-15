@@ -11,18 +11,25 @@ nonisolated struct HIDExtraButtonsState: Equatable, Sendable {
     var home = false
 }
 
-/// Lector pasivo (solo lectura, `kIOHIDOptionsTypeNone`) de batería y botones extra para mandos
-/// que macOS no expone por completo en `GCController`, como el 8BitDo Ultimate 2 Wireless en
-/// Bluetooth LE (`VID 0x2DC8`, `PID 0x6012`), siguiendo el formato verificado de SDL3 (`SDL_hidapi_8bitdo.c`).
+nonisolated struct HIDGyroMotionSample: Equatable, Sendable {
+    let gyroXDegreesPerSecond: Double
+    let gyroYDegreesPerSecond: Double
+    let gyroZDegreesPerSecond: Double
+}
+
+/// Lector pasivo (solo lectura, `kIOHIDOptionsTypeNone`) de batería, botones extra y giroscopio para mandos
+/// que macOS no expone por completo en `GCController`, como el 8BitDo Ultimate 2 Wireless (`VID 0x2DC8`,
+/// `PID 0x6012`), siguiendo el formato HID documentado por SDL3 (`SDL_hidapi_8bitdo.c`).
 ///
 /// Se ejecuta en un hilo propio de baja prioridad con su `CFRunLoop` para no despertar el hilo
-/// principal con los reportes de 125 Hz: solo notifica cuando cambia el %, la carga o algún botón extra.
+/// principal con todos los reportes: el giroscopio se entrega como máximo a 60 Hz y batería/botones al cambiar.
 nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
     private static let vendorID8BitDo = 0x2DC8
     private static let reportBufferSize = 64
 
     private let onBatteryUpdate: @Sendable (String, ControllerBatteryStatus?) -> Void
     private let onExtraButtonsUpdate: @Sendable (String, HIDExtraButtonsState) -> Void
+    private let onGyroUpdate: @Sendable (String, HIDGyroMotionSample?) -> Void
     private let stateLock = NSLock()
 
     private var workerThread: Thread?
@@ -37,6 +44,7 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
         var lastRawBattery: UInt8?
         var lastStatus: ControllerBatteryStatus?
         var lastExtras = HIDExtraButtonsState()
+        var lastGyroUpdateUptime: TimeInterval = 0
 
         init(productName: String, productID: Int) {
             self.productName = productName
@@ -52,10 +60,12 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
 
     init(
         onBatteryUpdate: @escaping @Sendable (String, ControllerBatteryStatus?) -> Void,
-        onExtraButtonsUpdate: @escaping @Sendable (String, HIDExtraButtonsState) -> Void = { _, _ in }
+        onExtraButtonsUpdate: @escaping @Sendable (String, HIDExtraButtonsState) -> Void = { _, _ in },
+        onGyroUpdate: @escaping @Sendable (String, HIDGyroMotionSample?) -> Void = { _, _ in }
     ) {
         self.onBatteryUpdate = onBatteryUpdate
         self.onExtraButtonsUpdate = onExtraButtonsUpdate
+        self.onGyroUpdate = onGyroUpdate
     }
 
     func start() {
@@ -188,6 +198,9 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
         if let tracked = trackedDevices.removeValue(forKey: key) {
             onBatteryUpdate(tracked.productName, nil)
             onExtraButtonsUpdate(tracked.productName, HIDExtraButtonsState())
+            if tracked.productID == 0x6012 {
+                onGyroUpdate(tracked.productName, nil)
+            }
         } else if let productName = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String {
             let trimmed = productName.trimmingCharacters(in: .whitespacesAndNewlines)
             onBatteryUpdate(trimmed, nil)
@@ -202,6 +215,28 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
         guard reportID == 0x01 || reportID == 0x03 || reportID == 0x04 else { return }
 
         guard let tracked = trackedDevices[deviceKey] else { return }
+
+        if tracked.productID == 0x6012 {
+            // Ultimate 2 Wireless Bluetooth input report: gyro X/Y/Z are signed LE int16
+            // at offsets 21...26, scaled at 16.384 counts per degree/second.
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - tracked.lastGyroUpdateUptime >= (1.0 / 60.0) {
+                tracked.lastGyroUpdateUptime = now
+
+                func signedLE16(_ lowOffset: Int) -> Int16 {
+                    let raw = UInt16(report[lowOffset]) | (UInt16(report[lowOffset + 1]) << 8)
+                    return Int16(bitPattern: raw)
+                }
+                onGyroUpdate(
+                    tracked.productName,
+                    HIDGyroMotionSample(
+                        gyroXDegreesPerSecond: Double(signedLE16(21)) / 16.384,
+                        gyroYDegreesPerSecond: Double(signedLE16(23)) / 16.384,
+                        gyroZDegreesPerSecond: Double(signedLE16(25)) / 16.384
+                    )
+                )
+            }
+        }
 
         // 1. Botones extra (SDL_hidapi_8bitdo.c líneas 590–615)
         // Ultimate 2 Wireless / BT / Pro 2 / Pro 3: PL = b8&0x20, PR = b8&0x04, L4 = b10&0x01, R4 = b10&0x02

@@ -52,6 +52,15 @@ struct ControllerSettingsView: View {
 
     private var theme: SlumberTheme { settings.theme }
     private var scopes: [ControllerBindingScope] { ControllerBindingScope.allScopes(customApps: customApps) }
+    private var resetBindingsLabel: String {
+        switch selectedScopeKey {
+        case ControllerBindingScope.globalKey: "Restablecer Global"
+        case ControllerBindingScope.youtubeKey: "Restablecer YouTube"
+        case ControllerBindingScope.infuseKey: "Restablecer Infuse"
+        case ControllerBindingScope.plexHTPCKey: "Restablecer Plex HTPC"
+        default: "Limpiar app"
+        }
+    }
     private var activeScope: ControllerBindingScope {
         scopes.first(where: { $0.key == selectedScopeKey }) ?? scopes[0]
     }
@@ -92,7 +101,7 @@ struct ControllerSettingsView: View {
             }
         }
         .onChange(of: selectedScopeKey) { _, newScope in
-            if draftMacroAction.isYouTubeOnly && newScope != ControllerBindingScope.youtubeKey {
+            if !draftMacroAction.isAvailable(inScopeKey: newScope) {
                 draftMacroAction = .openQuickMenu
             }
         }
@@ -298,7 +307,10 @@ struct ControllerSettingsView: View {
 
             fixedChip("Cruceta / Stick Izq.", "Moverse")
             fixedChip("A", "Confirmar (en menús)")
-            fixedChip("B", "Atrás (en menús)")
+            fixedChip("B", selectedScopeKey == ControllerBindingScope.infuseKey ? "Escape / Atrás" : "Atrás (en menús)")
+            if selectedScopeKey == ControllerBindingScope.infuseKey {
+                fixedChip("R3", "Clic")
+            }
             fixedChip("Stick Der.", "Puntero de rescate")
             fixedChip("Mantener View + Menú", "Volver al Hub")
             fixedChip("View + Y", "Pantalla completa")
@@ -341,7 +353,11 @@ struct ControllerSettingsView: View {
                     bindingBox(.pl)
                 }
 
-                macrosCard
+                if selectedScopeKey == ControllerBindingScope.infuseKey {
+                    infuseTrackCombosCard
+                } else {
+                    macrosCard
+                }
 
                 Spacer(minLength: 0)
             }
@@ -586,10 +602,158 @@ struct ControllerSettingsView: View {
         )
     }
 
+    private var infuseTrackCombosCard: some View {
+        let scopeMacros = profileStore.activeProfile.customMacros.filter { $0.scopeKey == selectedScopeKey }
+        let otherMacros = scopeMacros.filter { !InfuseTrackComboSlot.isSlotMacro($0) }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Atajos de Infuse")
+                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+                    .tracking(1.0)
+                    .textCase(.uppercase)
+                    .foregroundStyle(theme.textMuted)
+                Spacer()
+                Button {
+                    openNewMacroEditor()
+                } label: {
+                    Label("Añadir", systemImage: "plus")
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .foregroundStyle(theme.activeBadgeForeground)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(theme.activeBadgeBackground, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 6) {
+                    infuseTrackComboSection("Audio", slots: InfuseTrackComboSlot.audioSlots)
+                    infuseTrackComboSection("Vídeo / subtítulos", slots: InfuseTrackComboSlot.subtitleSlots)
+
+                    if !otherMacros.isEmpty {
+                        Text("Otros combos")
+                            .font(.system(size: 9, weight: .heavy, design: .rounded))
+                            .foregroundStyle(theme.textMuted)
+                            .textCase(.uppercase)
+                            .padding(.top, 2)
+                        ForEach(otherMacros) { macro in
+                            HStack(spacing: 5) {
+                                Button {
+                                    openEditMacroEditor(macro)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(macro.comboLabel)
+                                            .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                            .foregroundStyle(theme.textPrimary)
+                                        Text(macro.action.shortLabel)
+                                            .font(.system(size: 9, weight: .semibold, design: .rounded))
+                                            .foregroundStyle(theme.accentPrimary)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .buttonStyle(.plain)
+                                Button {
+                                    profileStore.removeMacro(id: macro.id)
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 8, weight: .bold))
+                                        .foregroundStyle(theme.textMuted)
+                                        .frame(width: 18, height: 18)
+                                        .background(theme.surfacePill, in: Circle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(theme.backgroundBase.opacity(0.55), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                    }
+                }
+            }
+            .frame(maxHeight: 178)
+
+            Text("R2 + ↑: siguiente audio · ←: subtítulos on/off · →: pista siguiente · ↓: configurar.")
+                .font(.system(size: 9, weight: .medium, design: .rounded))
+                .foregroundStyle(theme.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(theme.surfacePanel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(theme.borderSubtle, lineWidth: 1)
+        )
+    }
+
+    private func infuseTrackComboSection(_ title: String, slots: [InfuseTrackComboSlot]) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.system(size: 9, weight: .heavy, design: .rounded))
+                .foregroundStyle(theme.textMuted)
+                .textCase(.uppercase)
+
+            ForEach(slots) { slot in
+                infuseTrackComboRow(slot)
+            }
+        }
+    }
+
+    private func infuseTrackComboRow(_ slot: InfuseTrackComboSlot) -> some View {
+        let macro = profileStore.activeProfile.customMacros.first(where: { $0.id == slot.macroID })
+        let displayMacro = macro ?? slot.defaultMacro
+        let action = macro?.action ?? slot.defaultAction
+        return HStack(spacing: 4) {
+            Button {
+                openInfuseComboEditor(for: slot)
+            } label: {
+                HStack(spacing: 6) {
+                    Text(displayMacro.comboLabel)
+                        .font(.system(size: 9.5, weight: .heavy, design: .rounded))
+                        .foregroundStyle(theme.textPrimary)
+                        .lineLimit(1)
+                    Spacer(minLength: 2)
+                    Text(action?.shortLabel ?? "Configurar")
+                        .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(action == nil ? theme.textMuted : theme.accentPrimary)
+                        .lineLimit(1)
+                    Image(systemName: "pencil")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(theme.textMuted)
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 5)
+                .background(theme.backgroundBase.opacity(0.55), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
+            if slot.defaultAction == nil, macro != nil {
+                Button {
+                    profileStore.removeMacro(id: slot.macroID)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(theme.textMuted)
+                        .frame(width: 20, height: 20)
+                        .background(theme.surfacePill, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Dejar este combo sin asignar")
+            }
+        }
+        .help(action?.displayName ?? "Sin asignar · pulsa para configurar")
+    }
+
+    private func openInfuseComboEditor(for slot: InfuseTrackComboSlot) {
+        let macro = profileStore.activeProfile.customMacros.first(where: { $0.id == slot.macroID }) ?? slot.defaultMacro
+        openEditMacroEditor(macro)
+    }
+
     private func openNewMacroEditor() {
         editingMacroID = nil
         draftMacroKeys = []
-        draftMacroAction = .openQuickMenu
+        draftMacroAction = selectedScopeKey == ControllerBindingScope.infuseKey ? .infuseCycleAudio : .openQuickMenu
         draftMacroRequiresHold = false
         isRecordingMacro = false
         withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
@@ -738,6 +902,8 @@ struct ControllerSettingsView: View {
                         .foregroundStyle(theme.textSecondary)
 
                     Picker("Acción", selection: $draftMacroAction) {
+                        Text("Sin asignar")
+                            .tag(SystemControlAction.none)
                         ForEach(SystemControlCategory.categories(forScopeKey: selectedScopeKey)) { category in
                             Section(category.rawValue) {
                                 ForEach(SystemControlAction.actions(in: category)) { action in
@@ -953,9 +1119,7 @@ struct ControllerSettingsView: View {
 
             miniSettingPill(
                 icon: "arrow.counterclockwise",
-                label: activeScope.isGlobal
-                    ? "Restablecer Global"
-                    : (selectedScopeKey == ControllerBindingScope.youtubeKey ? "Restablecer YouTube" : "Limpiar app")
+                label: resetBindingsLabel
             ) {
                 profileStore.resetBindings(forScopeKey: selectedScopeKey)
             }

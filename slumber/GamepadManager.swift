@@ -135,6 +135,11 @@ final class GamepadManager {
     /// Callback continuo con snapshot en segundo plano (usado por el puntero de rescate de Infuse).
     @ObservationIgnored var onBackgroundSnapshot: ((GamepadSnapshot) -> Void)?
 
+    /// Callback de giroscopio bruto, usado para el puntero opcional de Infuse en 8BitDo Ultimate 2.
+    @ObservationIgnored var onGyroMotion: ((HIDGyroMotionSample?) -> Void)?
+
+    @ObservationIgnored var infuseGyroMouseEnabled = false
+
     /// Callback global cuando el usuario mantiene View (-) + Menú (+) desde otra app (p. ej. Plex / Infuse).
     @ObservationIgnored var onGlobalReturnToHub: (() -> Void)?
 
@@ -265,6 +270,16 @@ final class GamepadManager {
                     let merged = self.mergedSnapshot(gc: self.lastGCSnapshot, hid: extras)
                     let name = self.activeControllerName == "Ninguno" ? productName : self.activeControllerName
                     self.handleSnapshot(merged, controllerName: name, description: label)
+                }
+            },
+            onGyroUpdate: { [weak self] _, sample in
+                Task { @MainActor [weak self] in
+                    guard let self,
+                          self.infuseGyroMouseEnabled,
+                          NSWorkspace.shared.frontmostApplication?.bundleIdentifier == AccessibilityControlService.infuseBundleID else {
+                        return
+                    }
+                    self.onGyroMotion?(sample)
                 }
             }
         )
@@ -685,7 +700,7 @@ final class GamepadManager {
         for macro in macros {
             guard !macro.keys.isEmpty, macro.action != .none else { continue }
             if macro.action.isSlumberMenuOnly && !inSlumberMenus { continue }
-            if macro.action.isYouTubeOnly && scopeKey != ControllerBindingScope.youtubeKey { continue }
+            if !macro.action.isAvailable(inScopeKey: scopeKey) { continue }
 
             let wasAllPressed = macro.keys.allSatisfy { isMacroKeyPressed($0, in: previous) }
             let isAllPressed = macro.keys.allSatisfy { isMacroKeyPressed($0, in: current) }
@@ -726,9 +741,9 @@ final class GamepadManager {
                 continue
             }
 
-            // Si en YouTube TV el usuario desactivó explícitamente un botón (distinto de A/B),
-            // lo consumimos para que tampoco dispare el comportamiento por defecto de YouTube.
-            if scopeKey == ControllerBindingScope.youtubeKey,
+            // Si en una app (YouTube TV, Infuse, Plex HTPC…) el usuario desactivó explícitamente un botón
+            // (distinto de A/B), lo consumimos para que tampoco dispare el comportamiento por defecto de esa app.
+            if scopeKey != ControllerBindingScope.globalKey,
                button != .a && button != .b,
                currentProfile.perAppBindings[scopeKey]?[button.rawValue] == SystemControlAction.none {
                 if isPhysicalButtonPressed(button, in: current) {
@@ -740,7 +755,8 @@ final class GamepadManager {
             let action = effectiveBindings[button.rawValue] ?? .none
             guard action != .none else { continue }
 
-            if action.isYouTubeOnly && scopeKey != ControllerBindingScope.youtubeKey {
+            // Las acciones propias de una app (YouTube / Infuse / Plex HTPC) solo se disparan en su ámbito.
+            if !action.isAvailable(inScopeKey: scopeKey) {
                 continue
             }
 

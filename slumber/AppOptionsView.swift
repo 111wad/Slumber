@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct AppOptionActionItem: Identifiable {
@@ -30,7 +31,7 @@ struct AppOptionsView: View {
             let serverUpdateNote = packageManager.availableUpdates[.plexMediaServer].map { "Actualización v\($0)" } ?? "Comprobar"
             let htpcStatus = packageManager.installedPlexHTPCVersion.map { "v\($0)" } ?? "Instalar"
 
-            return [
+            var items = [
                 AppOptionActionItem(
                     id: 0,
                     title: packageManager.isPlexServerRunning ? "Apagar Plex Media Server" : "Iniciar Plex Media Server",
@@ -64,6 +65,43 @@ struct AppOptionsView: View {
                     perform: { Task { await packageManager.preparePackage(.plexHTPC) } }
                 ),
             ]
+
+            if launcher.isPlexHTPCInstalled {
+                let interfaceResolution = plexHTPCInterfaceResolution
+                let resolutionLabel: String
+                let resolutionSubtitle: String
+                switch interfaceResolution {
+                case "4K":
+                    resolutionLabel = "4K · 3840×2160"
+                    resolutionSubtitle = "Interfaz 4K. Las bandas superior e inferior son por la interfaz 16:9 de Plex en esta pantalla 16:10; Plex no ofrece un ajuste para quitarlas sin deformar o recortar. Pulsa para abrir Plex HTPC."
+                case "FHD":
+                    resolutionLabel = "FHD · 1080p"
+                    resolutionSubtitle = "Plex está dibujando la interfaz en 1080p, que puede verse borrosa al ampliarse en una pantalla Retina. Cambia Ajustes > Avanzado > Resolución a 4K. Pulsa para abrir Plex HTPC."
+                case "HD":
+                    resolutionLabel = "HD · 720p"
+                    resolutionSubtitle = "Plex está dibujando la interfaz en 720p. Cambia Ajustes > Avanzado > Resolución a 4K para mayor nitidez. Pulsa para abrir Plex HTPC."
+                case "Auto":
+                    resolutionLabel = "Automática"
+                    resolutionSubtitle = "Plex elige automáticamente la resolución de su interfaz. Para nitidez máxima en una pantalla 4K, selecciona 4K en Ajustes > Avanzado > Resolución. Pulsa para abrir Plex HTPC."
+                default:
+                    resolutionLabel = "Revisar ajuste"
+                    resolutionSubtitle = "No se pudo leer la resolución de interfaz. Revísala en Plex HTPC > Ajustes > Avanzado > Resolución. Pulsa para abrir Plex HTPC."
+                }
+
+                items.append(
+                    AppOptionActionItem(
+                        id: 4,
+                        title: "Resolución de interfaz Plex HTPC",
+                        subtitle: resolutionSubtitle,
+                        systemImage: interfaceResolution == "4K" ? "display.2" : "exclamationmark.display",
+                        trailingLabel: resolutionLabel,
+                        perform: {
+                            Task { _ = await launcher.launch(.plex, autoStartPlexServer: false, forceFullScreen: false) }
+                        }
+                    )
+                )
+            }
+            return items
 
         case .openYouTubeTV:
             let vacuumStatus = packageManager.installedVacuumTubeVersion.map { "v\($0)" } ?? "Instalar"
@@ -131,7 +169,7 @@ struct AppOptionsView: View {
                     id: 1,
                     title: "Permiso de Accesibilidad de macOS",
                     subtitle: accessibilityControl.isAccessibilityGranted
-                        ? "Concedido · Mando, puntero de rescate (stick der. + RT/RSB) y pantalla completa listos"
+                        ? "Concedido · Mando, puntero con stick derecho y giroscopio opcional para Infuse"
                         : "Pendiente · Obligatorio para pantalla completa forzada y mando dentro de Infuse",
                     systemImage: accessibilityControl.isAccessibilityGranted ? "checkmark.shield.fill" : "hand.raised.fill",
                     trailingLabel: accessibilityControl.isAccessibilityGranted ? "Concedido" : "Activar",
@@ -139,8 +177,28 @@ struct AppOptionsView: View {
                 ),
                 AppOptionActionItem(
                     id: 2,
+                    title: "Ratón con giroscopio para Infuse",
+                    subtitle: !accessibilityControl.isAccessibilityGranted
+                        ? "Requiere el permiso de Accesibilidad de la opción anterior. Stick derecho = puntero; cruceta = flechas."
+                        : settings.infuseGyroMouseEnabled
+                            ? "Activado · Inclina el 8BitDo Ultimate 2 para mover el puntero. El stick derecho también funciona."
+                            : "Desactivado · La cruceta navega con flechas y el stick derecho mueve el puntero. Pulsa para añadir control por giro.",
+                    systemImage: "gyroscope",
+                    trailingLabel: !accessibilityControl.isAccessibilityGranted
+                        ? "Requiere permiso"
+                        : settings.infuseGyroMouseEnabled ? "Activado" : "Desactivado",
+                    perform: {
+                        guard accessibilityControl.isAccessibilityGranted else {
+                            accessibilityControl.requestAccessibilityPermission()
+                            return
+                        }
+                        settings.infuseGyroMouseEnabled.toggle()
+                    }
+                ),
+                AppOptionActionItem(
+                    id: 3,
                     title: "Abrir Infuse",
-                    subtitle: "Cruceta/Stick navegan · A Enter · B Esc · X Play/Pausa · Stick Der puntero · View + Y pantalla completa",
+                    subtitle: "Cruceta = flechas · A = Enter · Stick derecho = puntero · Perfil Infuse en Ajustes > Mandos para remapear acciones.",
                     systemImage: "play.fill",
                     trailingLabel: "Abrir",
                     perform: {
@@ -208,6 +266,19 @@ struct AppOptionsView: View {
     }
 
     var actionCount: Int { actions.count }
+
+    private var plexHTPCInterfaceResolution: String? {
+        let configURL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Plex HTPC/plex.ini")
+        guard let config = try? String(contentsOf: configURL, encoding: .utf8),
+              let line = config.components(separatedBy: .newlines)
+                .first(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("Resolution=") }) else {
+            return nil
+        }
+        return line
+            .trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: "Resolution=", with: "")
+    }
 
     func triggerFocusedAction() {
         guard actions.indices.contains(focusedIndex) else { return }

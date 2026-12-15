@@ -300,6 +300,7 @@ final class AppSettingsStore {
     private static let youtubeEngineKey = "slumber.youtubeEnginePreference"
     private static let displayModeKey = "slumber.displayModePreference"
     private static let forceExternalFullScreenKey = "slumber.forceExternalAppsFullScreen"
+    private static let infuseGyroMouseKey = "slumber.infuseGyroMouseEnabled"
 
     var selectedPalette: SlumberPalette {
         didSet {
@@ -324,6 +325,13 @@ final class AppSettingsStore {
     var forceExternalAppsFullScreen: Bool {
         didSet {
             UserDefaults.standard.set(forceExternalAppsFullScreen, forKey: Self.forceExternalFullScreenKey)
+        }
+    }
+
+    /// Mueve el puntero de rescate de Infuse con el giroscopio del mando 8BitDo compatible.
+    var infuseGyroMouseEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(infuseGyroMouseEnabled, forKey: Self.infuseGyroMouseKey)
         }
     }
 
@@ -379,6 +387,8 @@ final class AppSettingsStore {
         } else {
             self.forceExternalAppsFullScreen = true
         }
+
+        self.infuseGyroMouseEnabled = UserDefaults.standard.bool(forKey: Self.infuseGyroMouseKey)
 
         if UserDefaults.standard.object(forKey: Self.captureHomeButtonKey) != nil {
             self.captureHomeButton = UserDefaults.standard.bool(forKey: Self.captureHomeButtonKey)

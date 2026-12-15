@@ -191,6 +191,13 @@ struct ContentView: View {
         .onChange(of: settings.captureHomeButton) { _, newValue in
             gamepadManager.captureHomeButton = newValue
         }
+        .onChange(of: settings.infuseGyroMouseEnabled) { _, enabled in
+            gamepadManager.infuseGyroMouseEnabled = enabled
+            accessibilityControl.isInfuseGyroMouseEnabled = enabled
+            if !enabled {
+                accessibilityControl.updateInfuseGyroMouse(from: nil)
+            }
+        }
         .onChange(of: accessibilityControl.isAccessibilityGranted) { _, granted in
             launcher.refreshVacuumTubeStatus(accessibilityGranted: granted)
         }
@@ -306,6 +313,8 @@ struct ContentView: View {
 
     private func configureServices() {
         gamepadManager.captureHomeButton = settings.captureHomeButton
+        gamepadManager.infuseGyroMouseEnabled = settings.infuseGyroMouseEnabled
+        accessibilityControl.isInfuseGyroMouseEnabled = settings.infuseGyroMouseEnabled
         gamepadManager.onAction = { action in
             windowController.hideCursorForGamepad()
             handleGamepadAction(action)
@@ -321,6 +330,9 @@ struct ContentView: View {
                 from: snapshot,
                 isControlledAppFrontmost: launcher.isRescueCursorAppFrontmost && !quickMenuState.isVisible
             )
+        }
+        gamepadManager.onGyroMotion = { sample in
+            accessibilityControl.updateInfuseGyroMouse(from: sample)
         }
         gamepadManager.onGlobalReturnToHub = {
             launcher.bringSlumberToFront()
@@ -680,7 +692,8 @@ struct ContentView: View {
 
     private func appOptionCount(for item: HubAppItem) -> Int {
         switch item.action {
-        case .launchExternal(.plex), .openYouTubeTV: 4
+        case .launchExternal(.plex): launcher.isPlexHTPCInstalled ? 5 : 4
+        case .openYouTubeTV: 4
         case .launchExternal(.infuse), .launchCustomApp: 3
         default: 1
         }
@@ -694,6 +707,10 @@ struct ContentView: View {
             case 1: Task { await packageManager.refreshPlexLibraries() }
             case 2: Task { await packageManager.preparePackage(.plexMediaServer) }
             case 3: Task { await packageManager.preparePackage(.plexHTPC) }
+            case 4:
+                if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: AppLauncherService.plexHTPCBundleID) {
+                    NSWorkspace.shared.activateFileViewerSelecting([appURL])
+                }
             default: break
             }
         case .openYouTubeTV:
@@ -1399,6 +1416,13 @@ struct ContentView: View {
             } else {
                 accessibilityControl.performYouTubeAction(action)
             }
+        case .infuseToggleGyroMouse:
+            settings.infuseGyroMouseEnabled.toggle()
+            showToast(settings.infuseGyroMouseEnabled ? "Ratón giroscópico activado" : "Ratón giroscópico desactivado")
+        case .infusePlayPause, .infuseBack, .infuseMouseClick, .infuseToggleSubtitles, .infuseCycleSubtitles, .infuseCycleAudio, .infuseAdvancedOptions, .infuseNextVideo, .infusePreviousVideo, .infuseNextChapter, .infusePreviousChapter, .infusePictureInPicture, .infuseSeekForward, .infuseSeekBackward, .infuseSpeedUp, .infuseSpeedDown, .infuseNormalSpeed, .infuseVolumeUp, .infuseVolumeDown, .infuseMute, .infuseToggleFullScreen:
+            accessibilityControl.performInfuseAction(action)
+        case .plexPlayPause, .plexSearch, .plexInfo, .plexToggleSubtitles, .plexCycleSubtitles, .plexCycleAudio, .plexStop, .plexHome, .plexContextMenu, .plexPreviousChapter, .plexNextChapter, .plexAspectRatio, .plexMarkWatched:
+            accessibilityControl.performPlexHTPCAction(action)
         }
     }
 

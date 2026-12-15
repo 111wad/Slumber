@@ -51,6 +51,18 @@ final class AppLauncherService {
     static let braveBundleID = "com.brave.Browser"
     static let vacuumTubeBundleID = "rocks.shy.VacuumTube"
     static let vacuumTubeAppPath = "/Applications/VacuumTube.app"
+    /// Sobrescrituras de Qt que pueden alterar el DPI que recibe Plex HTPC.
+    /// Al abrir Plex dejamos que Qt/macOS utilicen la escala nativa de la pantalla.
+    private static let qtDisplayScalingEnvironmentVariables: Set<String> = [
+        "QT_SCALE_FACTOR",
+        "QT_SCREEN_SCALE_FACTORS",
+        "QT_FONT_DPI",
+        "QT_USE_PHYSICAL_DPI",
+        "QT_ENABLE_HIGHDPI_SCALING",
+        "QT_DEVICE_PIXEL_RATIO",
+        "QT_AUTO_SCREEN_SCALE_FACTOR",
+        "QT_SCALE_FACTOR_ROUNDING_POLICY",
+    ]
 
     static var vacuumTubeConfigURL: URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -445,11 +457,13 @@ final class AppLauncherService {
         return .failed(message: "No se pudo abrir Steam Big Picture.")
     }
 
-    /// Lanza la app mediante `/usr/bin/open` con un entorno limpio sin variables `DYLD_*` ni de Xcode.
+    /// Lanza la app mediante `/usr/bin/open` sin variables `DYLD_*` ni de Xcode; para Plex también
+    /// elimina overrides de escala Qt para respetar el DPI nativo de macOS.
     /// Esto evita que apps Mac Catalyst como Infuse hereden `libViewDebuggerSupport.dylib` al depurar desde Xcode.
     private func launchCleanViaOpen(target: ExternalAppTarget, appURL: URL) -> LaunchOutcome {
         focusRestoreTask?.cancel()
-        guard runCleanOpen(arguments: ["-a", appURL.path]) else {
+        let excludedEnvironmentVariables = target == .plex ? Self.qtDisplayScalingEnvironmentVariables : []
+        guard runCleanOpen(arguments: ["-a", appURL.path], excludingEnvironmentVariables: excludedEnvironmentVariables) else {
             return .failed(message: "No se pudo abrir \(target.displayName).")
         }
 
@@ -473,11 +487,11 @@ final class AppLauncherService {
     }
 
     @discardableResult
-    private func runCleanOpen(arguments: [String]) -> Bool {
+    private func runCleanOpen(arguments: [String], excludingEnvironmentVariables: Set<String> = []) -> Bool {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         process.arguments = arguments
-        process.environment = Self.sanitizedEnvironment()
+        process.environment = Self.sanitizedEnvironment(excluding: excludingEnvironmentVariables)
 
         do {
             try process.run()
@@ -487,7 +501,7 @@ final class AppLauncherService {
         }
     }
 
-    private static func sanitizedEnvironment() -> [String: String] {
+    private static func sanitizedEnvironment(excluding variables: Set<String> = []) -> [String: String] {
         let blockedPrefixes = [
             "DYLD_",
             "__XPC_DYLD_",
@@ -502,7 +516,7 @@ final class AppLauncherService {
         ]
 
         return ProcessInfo.processInfo.environment.filter { key, _ in
-            !blockedPrefixes.contains(where: { key.hasPrefix($0) })
+            !variables.contains(key) && !blockedPrefixes.contains(where: { key.hasPrefix($0) })
         }
     }
 

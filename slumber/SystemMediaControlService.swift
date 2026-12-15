@@ -125,7 +125,10 @@ final class SystemMediaControlService {
             postSystemKey(Int32(NX_KEYTYPE_PREVIOUS))
         case .sleepMac:
             putMacToSleep()
-        case .none, .youtubePlayPause, .youtubeToggleCaptions, .youtubeOpenSearch, .youtubeSpeedDown, .youtubeSpeedUp, .vacuumTubeOpenSettings, .youtubeCopyVideoURL, .toggleFullScreen, .focusSlumber, .returnToHub, .openQuickMenu, .openSettings, .openAppOptions, .reloadPage, .quitCurrentApp, .cycleAudioOutput, .switchPalette, .toggleDisplayMode, .hideCursor:
+        case .none, .youtubePlayPause, .youtubeToggleCaptions, .youtubeOpenSearch, .youtubeSpeedDown, .youtubeSpeedUp, .vacuumTubeOpenSettings, .youtubeCopyVideoURL,
+             .infusePlayPause, .infuseBack, .infuseMouseClick, .infuseToggleSubtitles, .infuseCycleSubtitles, .infuseCycleAudio, .infuseAdvancedOptions, .infuseNextVideo, .infusePreviousVideo, .infuseNextChapter, .infusePreviousChapter, .infusePictureInPicture, .infuseSeekForward, .infuseSeekBackward, .infuseSpeedUp, .infuseSpeedDown, .infuseNormalSpeed, .infuseVolumeUp, .infuseVolumeDown, .infuseMute, .infuseToggleFullScreen, .infuseToggleGyroMouse,
+             .plexPlayPause, .plexSearch, .plexInfo, .plexToggleSubtitles, .plexCycleSubtitles, .plexCycleAudio, .plexStop, .plexHome, .plexContextMenu, .plexPreviousChapter, .plexNextChapter, .plexAspectRatio, .plexMarkWatched,
+             .toggleFullScreen, .focusSlumber, .returnToHub, .openQuickMenu, .openSettings, .openAppOptions, .reloadPage, .quitCurrentApp, .cycleAudioOutput, .switchPalette, .toggleDisplayMode, .hideCursor:
             break
         }
     }

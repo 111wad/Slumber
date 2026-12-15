@@ -5,18 +5,21 @@
 ## Prioridad principal del usuario
 > Las dos apps clave que deben ir **10/10** son **YouTube** (con mando y sin anuncios) e **Infuse** (desde Infuse se puede ver Plex en máxima calidad 4K/HDR).
 
-## Prioridad inmediata (pruebas y cierre de hito)
-- [ ] Validar el **Menú rápido** (batería del mando, calidad Wi-Fi/cable, barras de volumen/brillo y cierre automático), la gestión **automática** del mando en **VacuumTube** (sin interruptor en Opciones) y las **7 acciones nuevas** en el perfil `YouTube TV` (subtítulos, búsqueda, play/pausa, velocidad ±0,25×, ajustes VT `Ctrl+O` y copiar URL). Nota upstream VacuumTube 2.1.1: su menú interno `Ctrl+O` (`settings/input.js`) lee el mando aunque `controller_support` sea `false`.
+## Prioridad inmediata
+- [ ] Validar con el mando físico Infuse: `B = Escape`, `R3 = clic`, cruceta como flechas, `A = Enter`, stick derecho como puntero y combos `R2 + ↑` audio, `R2 + ←/→` subtítulos. Probar también el interruptor de ratón giroscópico; se requiere el permiso de Accesibilidad.
+- [ ] Ajustar la sensibilidad y zona muerta del giroscopio tras probarlo físicamente por Bluetooth; el receptor HID está conectado, pero Apple indica que el movimiento no está disponible en su integración estándar de 8BitDo ([compatibilidad de 8BitDo con Apple](https://www.8bitdo.com/apple/)).
+- **Infuse `R2 + ↓`:** queda sin asignar; se puede configurar en el apartado Audio del perfil Infuse. El atajo oficial de Infuse permite avanzar a la siguiente pista, sin atajo documentado para volver a la anterior.
 - [ ] Comparar los motores de YouTube (**Integrado**, **Brave TV**, **VacuumTube** — VacuumTube verificado en 1080p60 HDR 10-bit AV1; nota: primer arranque puede salir gris hasta reiniciar la app) para elegir el motor principal definitivo.
-- [ ] Hacer **commit + `git push origin main`** cuando el usuario dé el visto bueno (ya existe checkpoint local `ee9daa9` de Partes 2–4).
+- *(Nota upstream VacuumTube 2.1.1: su menú interno `Ctrl+O` en `settings/input.js` lee el mando aunque `controller_support` sea `false`; usar ratón/teclado dentro si salta doble.)*
 
 ## Próximas funcionalidades e ideas del usuario
 
-### Rediseño visual (atrasado hasta cerrar funciones core)
+### Rediseño visual e internacionalización (tras cerrar funciones core)
 - [ ] **Nueva tipografía y estética global de la interfaz:** el usuario se plantea cambiar la fuente y el estilo visual general; dejar para una fase dedicada centralizando fuentes, radios y tokens en `Theme.swift` para actualizar toda la app de una sola vez sin duplicar trabajo.
+- [ ] **Inglés por defecto, selector de idiomas y código/docs en inglés (i18n):** añadir un **selector de idiomas** en Ajustes (con **inglés por defecto** + español y soporte para futuros idiomas vía `Localizable.xcstrings` de Xcode) y traducir al inglés todas las cadenas de la UI, comentarios del código y documentación (`README`, `HECHO`/`PENDIENTE`) para que el proyecto pueda llegar a más gente.
 
 ### Calidad visual de Plex HTPC e Infuse
-- [ ] **Nitidez de Plex HTPC en macOS Retina:** la interfaz nativa de Plex HTPC renderiza borrosa (no-HiDPI) en MacBook Retina; investigar flag/escala de ventana o priorizar **Infuse** como reproductor principal de Plex 4K/HDR.
+- **Plex nítido en 4K:** confirmado por el usuario. Las bandas superior e inferior son la interfaz fija 16:9 de Plex en el panel 16:10 del MacBook Air; no hay un control nativo para quitarlas sin deformar o recortar la imagen.
 - [ ] Revisar si **VacuumTube** requiere algún ajuste de primer arranque para evitar la pantalla gris inicial al instalarse limpio.
 
 ### Gestor de Paquetes avanzado (velocidad, formatos y QoL)

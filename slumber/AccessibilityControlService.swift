@@ -15,8 +15,22 @@ final class AccessibilityControlService {
     @ObservationIgnored private var fullScreenTask: Task<Void, Never>?
     @ObservationIgnored private var rescueCursorTask: Task<Void, Never>?
     @ObservationIgnored private var rightStickVector: CGPoint = .zero
+    @ObservationIgnored private var gyroCursorRate: CGPoint = .zero
     @ObservationIgnored private var previousRightTriggerPressed: Bool = false
     @ObservationIgnored private var previousRightStickClicked: Bool = false
+
+    var isInfuseGyroMouseEnabled: Bool = false {
+        didSet {
+            if !isInfuseGyroMouseEnabled {
+                gyroCursorRate = .zero
+                if hypot(rightStickVector.x, rightStickVector.y) < 0.20 {
+                    stopRescueCursorLoop()
+                }
+            }
+        }
+    }
+
+    var gyroMouseSensitivity: Double = 8.0
 
     init() {
         refreshPermissionStatus()
@@ -170,8 +184,10 @@ final class AccessibilityControlService {
 
     // MARK: - Parte 4: Control con mando para Infuse y Plex HTPC + puntero de rescate
 
+    static let infuseBundleID = "com.firecore.infuse"
+
     static let gamepadControlledExternalBundleIDs: Set<String> = [
-        "com.firecore.infuse",
+        infuseBundleID,
         AppLauncherService.plexHTPCBundleID,
     ]
 
@@ -281,8 +297,106 @@ final class AccessibilityControlService {
         }
     }
 
+    /// Ejecuta acciones propias de Infuse enviando sus atajos de teclado oficiales para macOS (Firecore).
+    /// Solo actúa si Infuse está al frente y Slumber tiene permiso de Accesibilidad.
+    func performInfuseAction(_ action: SystemControlAction) {
+        guard isAccessibilityGranted,
+              NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.infuseBundleID else {
+            return
+        }
+
+        let controlCommand: CGEventFlags = [.maskControl, .maskCommand]
+        switch action {
+        case .infusePlayPause:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_Space))
+        case .infuseBack:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_Escape))
+        case .infuseMouseClick:
+            Self.postLeftMouseClickAtCurrentLocation()
+        case .infuseToggleSubtitles:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_G), flags: controlCommand)
+        case .infuseCycleSubtitles:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_S), flags: controlCommand)
+        case .infuseCycleAudio:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_A), flags: controlCommand)
+        case .infuseAdvancedOptions:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_S), flags: .maskCommand)
+        case .infuseNextVideo:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_RightArrow), flags: .maskShift)
+        case .infusePreviousVideo:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_LeftArrow), flags: .maskShift)
+        case .infuseNextChapter:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_RightArrow), flags: .maskCommand)
+        case .infusePreviousChapter:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_LeftArrow), flags: .maskCommand)
+        case .infusePictureInPicture:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_P), flags: controlCommand)
+        case .infuseSeekForward:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_RightArrow))
+        case .infuseSeekBackward:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_LeftArrow))
+        case .infuseSpeedUp:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_RightBracket), flags: .maskShift)
+        case .infuseSpeedDown:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_LeftBracket), flags: .maskShift)
+        case .infuseNormalSpeed:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_LeftBracket), flags: [.maskShift, .maskCommand])
+        case .infuseVolumeUp:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_UpArrow))
+        case .infuseVolumeDown:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_DownArrow))
+        case .infuseMute:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_DownArrow), flags: [.maskShift, .maskCommand])
+        case .infuseToggleFullScreen:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_F), flags: controlCommand)
+        default:
+            break
+        }
+    }
+
+    /// Ejecuta acciones propias de Plex HTPC enviando los atajos de su mapa de teclado nativo (`keyboard.json`).
+    /// Solo actúa si Plex HTPC está al frente y Slumber tiene permiso de Accesibilidad.
+    func performPlexHTPCAction(_ action: SystemControlAction) {
+        guard isAccessibilityGranted,
+              NSWorkspace.shared.frontmostApplication?.bundleIdentifier == AppLauncherService.plexHTPCBundleID else {
+            return
+        }
+
+        switch action {
+        case .plexPlayPause:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_Space))
+        case .plexSearch:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_F), flags: .maskCommand)
+        case .plexInfo:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_I))
+        case .plexToggleSubtitles:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_S))
+        case .plexCycleSubtitles:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_L))
+        case .plexCycleAudio:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_A))
+        case .plexStop:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_X))
+        case .plexHome:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_H))
+        case .plexContextMenu:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_M))
+        case .plexPreviousChapter:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_Home))
+        case .plexNextChapter:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_End))
+        case .plexAspectRatio:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_Z))
+        case .plexMarkWatched:
+            Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_W))
+        default:
+            break
+        }
+    }
+
     func stopRescueCursor() {
         stopRescueCursorLoop()
+        gyroCursorRate = .zero
         previousRightTriggerPressed = false
         previousRightStickClicked = false
     }
@@ -290,15 +404,19 @@ final class AccessibilityControlService {
     func updateRescueCursor(from snapshot: GamepadSnapshot, isControlledAppFrontmost: Bool) {
         guard isAccessibilityGranted, isControlledAppFrontmost else {
             stopRescueCursorLoop()
+            gyroCursorRate = .zero
             previousRightTriggerPressed = false
             previousRightStickClicked = false
             return
         }
 
-        // Clic de ratón de rescate con RSB (clic stick derecho) o RT (> 65%)
+        // Plex conserva el clic directo con R3/RT. En Infuse, R3 es una acción remapeable y R2
+        // se reserva como modificador para los combos de audio y subtítulos.
         let triggerPressed = snapshot.rightTrigger > 0.65
         let stickClicked = snapshot.rightStickClick
-        if (!previousRightTriggerPressed && triggerPressed) || (!previousRightStickClicked && stickClicked) {
+        let isInfuseFrontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.infuseBundleID
+        if !isInfuseFrontmost,
+           (!previousRightTriggerPressed && triggerPressed || !previousRightStickClicked && stickClicked) {
             Self.postLeftMouseClickAtCurrentLocation()
         }
         previousRightTriggerPressed = triggerPressed
@@ -308,14 +426,50 @@ final class AccessibilityControlService {
         let ry = Double(snapshot.rightY)
         let magnitude = hypot(rx, ry)
 
-        if magnitude < 0.20 {
+        if magnitude >= 0.20 {
+            rightStickVector = CGPoint(x: rx, y: -ry) // Y invertida para coordenadas de pantalla macOS
+        } else {
             rightStickVector = .zero
+        }
+
+        guard magnitude >= 0.20 || hypot(gyroCursorRate.x, gyroCursorRate.y) > 0.5 else {
             stopRescueCursorLoop()
             return
         }
 
-        rightStickVector = CGPoint(x: rx, y: -ry) // Y invertida para coordenadas de pantalla macOS
         startRescueCursorLoopIfNeeded()
+    }
+
+    func updateInfuseGyroMouse(from sample: HIDGyroMotionSample?) {
+        guard isInfuseGyroMouseEnabled,
+              isAccessibilityGranted,
+              NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.infuseBundleID,
+              let sample else {
+            gyroCursorRate = .zero
+            if hypot(rightStickVector.x, rightStickVector.y) < 0.20 {
+                stopRescueCursorLoop()
+            }
+            return
+        }
+
+        func removeDeadZone(_ rate: Double) -> Double {
+            let threshold = 1.8
+            let magnitude = abs(rate)
+            guard magnitude > threshold else { return 0 }
+            return copysign(min(magnitude - threshold, 75), rate)
+        }
+
+        // El giro Y mueve el puntero a izquierda/derecha; giro X arriba/abajo.
+        gyroCursorRate = CGPoint(
+            x: removeDeadZone(sample.gyroYDegreesPerSecond),
+            y: -removeDeadZone(sample.gyroXDegreesPerSecond)
+        )
+
+        if hypot(gyroCursorRate.x, gyroCursorRate.y) > 0.5 {
+            startRescueCursorLoopIfNeeded()
+        } else if hypot(rightStickVector.x, rightStickVector.y) < 0.20 {
+            stopRescueCursorLoop()
+        }
     }
 
     private func startRescueCursorLoopIfNeeded() {
@@ -323,17 +477,30 @@ final class AccessibilityControlService {
         rescueCursorTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard let self else { break }
-                let vec = self.rightStickVector
-                let mag = hypot(vec.x, vec.y)
                 let frontID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+                let gyroMagnitude = hypot(self.gyroCursorRate.x, self.gyroCursorRate.y)
+                let usesGyro = self.isInfuseGyroMouseEnabled
+                    && frontID == Self.infuseBundleID
+                    && gyroMagnitude > 0.5
+                let vec = usesGyro ? self.gyroCursorRate : self.rightStickVector
+                let mag = hypot(vec.x, vec.y)
                 if mag < 0.20 || !Self.gamepadControlledExternalBundleIDs.contains(frontID) {
                     break
                 }
 
-                // Curva suave: movimientos precisos en inclinaciones cortas, desplazamiento ágil al límite
-                let speed = self.rescueCursorSpeed * pow(min(mag, 1.0), 1.65)
-                let dx = (vec.x / mag) * speed
-                let dy = (vec.y / mag) * speed
+                let dx: Double
+                let dy: Double
+                if usesGyro {
+                    // Convierte grados/segundo a puntos por tick a 60 Hz.
+                    let tickSeconds = 1.0 / 60.0
+                    dx = vec.x * self.gyroMouseSensitivity * tickSeconds
+                    dy = vec.y * self.gyroMouseSensitivity * tickSeconds
+                } else {
+                    // Curva suave del stick: precisión en inclinaciones cortas, velocidad al límite.
+                    let speed = self.rescueCursorSpeed * pow(min(mag, 1.0), 1.65)
+                    dx = (vec.x / mag) * speed
+                    dy = (vec.y / mag) * speed
+                }
                 Self.moveCursor(dx: dx, dy: dy)
 
                 try? await Task.sleep(for: .milliseconds(16))

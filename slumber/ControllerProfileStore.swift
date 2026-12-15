@@ -239,8 +239,80 @@ struct ControllerMacro: Identifiable, Codable, Equatable, Hashable, Sendable {
     }
 }
 
+nonisolated enum InfuseTrackComboSlot: String, CaseIterable, Identifiable, Sendable {
+    case audioUp
+    case audioDown
+    case subtitlesLeft
+    case subtitlesRight
+
+    var id: String { rawValue }
+
+    var macroID: UUID {
+        switch self {
+        case .audioUp: UUID(uuidString: "3d7e3f18-8d0d-4c94-8a5d-160f2c5bd601")!
+        case .audioDown: UUID(uuidString: "3d7e3f18-8d0d-4c94-8a5d-160f2c5bd602")!
+        case .subtitlesLeft: UUID(uuidString: "3d7e3f18-8d0d-4c94-8a5d-160f2c5bd603")!
+        case .subtitlesRight: UUID(uuidString: "3d7e3f18-8d0d-4c94-8a5d-160f2c5bd604")!
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .audioUp: "Siguiente pista de audio"
+        case .audioDown: "Acción abajo"
+        case .subtitlesLeft: "Activar / desactivar subtítulos"
+        case .subtitlesRight: "Siguiente pista de subtítulos"
+        }
+    }
+
+    var defaultKeys: [MacroTriggerKey] {
+        switch self {
+        case .audioUp: [.rt, .dpadUp]
+        case .audioDown: [.rt, .dpadDown]
+        case .subtitlesLeft: [.rt, .dpadLeft]
+        case .subtitlesRight: [.rt, .dpadRight]
+        }
+    }
+
+    var defaultAction: SystemControlAction? {
+        switch self {
+        case .audioUp: .infuseCycleAudio
+        case .audioDown: nil
+        case .subtitlesLeft: .infuseToggleSubtitles
+        case .subtitlesRight: .infuseCycleSubtitles
+        }
+    }
+
+    var defaultMacro: ControllerMacro {
+        ControllerMacro(
+            id: macroID,
+            keys: defaultKeys,
+            scopeKey: ControllerBindingScope.infuseKey,
+            action: defaultAction ?? .none
+        )
+    }
+
+    static let audioSlots: [InfuseTrackComboSlot] = [.audioUp, .audioDown]
+    static let subtitleSlots: [InfuseTrackComboSlot] = [.subtitlesLeft, .subtitlesRight]
+
+    static func isSlotMacro(_ macro: ControllerMacro) -> Bool {
+        allCases.contains { $0.macroID == macro.id }
+    }
+
+    static var defaultMacros: [ControllerMacro] {
+        allCases.compactMap { slot in
+            guard let action = slot.defaultAction else { return nil }
+            var macro = slot.defaultMacro
+            macro.action = action
+            return macro
+        }
+    }
+}
+
 nonisolated enum SystemControlCategory: String, CaseIterable, Identifiable, Sendable {
     case youtube = "YouTube / VacuumTube"
+    case infuse = "Infuse"
+    case plex = "Plex HTPC"
     case audio = "Audio"
     case display = "Pantalla"
     case app = "App y menú rápido"
@@ -251,10 +323,15 @@ nonisolated enum SystemControlCategory: String, CaseIterable, Identifiable, Send
 }
 
 extension SystemControlCategory {
-    /// Muestra la categoría de YouTube / VacuumTube arriba solo al editar el perfil de YouTube TV.
+    /// Muestra la categoría propia de cada app (YouTube / Infuse / Plex HTPC) arriba solo al editar su perfil.
     static func categories(forScopeKey scopeKey: String) -> [SystemControlCategory] {
         let general: [SystemControlCategory] = [.audio, .display, .app, .media, .system]
-        return scopeKey == ControllerBindingScope.youtubeKey ? [.youtube] + general : general
+        switch scopeKey {
+        case ControllerBindingScope.youtubeKey: return [.youtube] + general
+        case ControllerBindingScope.infuseKey: return [.infuse] + general
+        case ControllerBindingScope.plexHTPCKey: return [.plex] + general
+        default: return general
+        }
     }
 }
 
@@ -267,6 +344,41 @@ nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiabl
     case youtubeSpeedUp
     case vacuumTubeOpenSettings
     case youtubeCopyVideoURL
+    case infusePlayPause
+    case infuseBack
+    case infuseMouseClick
+    case infuseToggleSubtitles
+    case infuseCycleSubtitles
+    case infuseCycleAudio
+    case infuseAdvancedOptions
+    case infuseNextVideo
+    case infusePreviousVideo
+    case infuseNextChapter
+    case infusePreviousChapter
+    case infusePictureInPicture
+    case infuseSeekForward
+    case infuseSeekBackward
+    case infuseSpeedUp
+    case infuseSpeedDown
+    case infuseNormalSpeed
+    case infuseVolumeUp
+    case infuseVolumeDown
+    case infuseMute
+    case infuseToggleFullScreen
+    case infuseToggleGyroMouse
+    case plexPlayPause
+    case plexSearch
+    case plexInfo
+    case plexToggleSubtitles
+    case plexCycleSubtitles
+    case plexCycleAudio
+    case plexStop
+    case plexHome
+    case plexContextMenu
+    case plexPreviousChapter
+    case plexNextChapter
+    case plexAspectRatio
+    case plexMarkWatched
     case volumeUp
     case volumeDown
     case volumeMute
@@ -295,6 +407,8 @@ nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiabl
         switch self {
         case .none: nil
         case .youtubePlayPause, .youtubeToggleCaptions, .youtubeOpenSearch, .youtubeSpeedDown, .youtubeSpeedUp, .vacuumTubeOpenSettings, .youtubeCopyVideoURL: .youtube
+        case .infusePlayPause, .infuseBack, .infuseMouseClick, .infuseToggleSubtitles, .infuseCycleSubtitles, .infuseCycleAudio, .infuseAdvancedOptions, .infuseNextVideo, .infusePreviousVideo, .infuseNextChapter, .infusePreviousChapter, .infusePictureInPicture, .infuseSeekForward, .infuseSeekBackward, .infuseSpeedUp, .infuseSpeedDown, .infuseNormalSpeed, .infuseVolumeUp, .infuseVolumeDown, .infuseMute, .infuseToggleFullScreen, .infuseToggleGyroMouse: .infuse
+        case .plexPlayPause, .plexSearch, .plexInfo, .plexToggleSubtitles, .plexCycleSubtitles, .plexCycleAudio, .plexStop, .plexHome, .plexContextMenu, .plexPreviousChapter, .plexNextChapter, .plexAspectRatio, .plexMarkWatched: .plex
         case .volumeUp, .volumeDown, .volumeMute, .cycleAudioOutput: .audio
         case .brightnessUp, .brightnessDown, .toggleFullScreen, .toggleDisplayMode: .display
         case .openQuickMenu, .openSettings, .openAppOptions, .reloadPage, .focusSlumber, .returnToHub, .quitCurrentApp: .app
@@ -313,6 +427,41 @@ nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiabl
         case .youtubeSpeedUp: "Subir velocidad (+0,25×)"
         case .vacuumTubeOpenSettings: "Abrir ajustes propios de VacuumTube"
         case .youtubeCopyVideoURL: "Copiar URL del vídeo"
+        case .infusePlayPause: "Play / Pausa (Infuse)"
+        case .infuseBack: "Atrás / Escape (Infuse)"
+        case .infuseMouseClick: "Clic izquierdo (Infuse)"
+        case .infuseToggleSubtitles: "Activar / desactivar subtítulos"
+        case .infuseCycleSubtitles: "Siguiente pista de subtítulos"
+        case .infuseCycleAudio: "Siguiente pista de audio"
+        case .infuseAdvancedOptions: "Opciones avanzadas (audio, subtítulos, vídeo)"
+        case .infuseNextVideo: "Siguiente vídeo / episodio"
+        case .infusePreviousVideo: "Vídeo / episodio anterior"
+        case .infuseNextChapter: "Siguiente capítulo"
+        case .infusePreviousChapter: "Capítulo anterior"
+        case .infusePictureInPicture: "Imagen en imagen (PiP)"
+        case .infuseSeekForward: "Avanzar 15 segundos"
+        case .infuseSeekBackward: "Retroceder 15 segundos"
+        case .infuseSpeedUp: "Aumentar velocidad"
+        case .infuseSpeedDown: "Reducir velocidad"
+        case .infuseNormalSpeed: "Velocidad normal"
+        case .infuseVolumeUp: "Subir volumen (Infuse)"
+        case .infuseVolumeDown: "Bajar volumen (Infuse)"
+        case .infuseMute: "Silenciar audio (Infuse)"
+        case .infuseToggleFullScreen: "Alternar pantalla completa (Infuse)"
+        case .infuseToggleGyroMouse: "Alternar ratón giroscópico (Infuse)"
+        case .plexPlayPause: "Play / Pausa (Plex)"
+        case .plexSearch: "Abrir búsqueda de Plex"
+        case .plexInfo: "Mostrar información"
+        case .plexToggleSubtitles: "Activar / desactivar subtítulos"
+        case .plexCycleSubtitles: "Siguiente pista de subtítulos"
+        case .plexCycleAudio: "Siguiente pista de audio"
+        case .plexStop: "Detener reproducción"
+        case .plexHome: "Ir al inicio de Plex"
+        case .plexContextMenu: "Menú contextual del elemento"
+        case .plexPreviousChapter: "Capítulo anterior"
+        case .plexNextChapter: "Siguiente capítulo"
+        case .plexAspectRatio: "Cambiar relación de aspecto"
+        case .plexMarkWatched: "Marcar como visto / no visto"
         case .volumeUp: "Subir volumen"
         case .volumeDown: "Bajar volumen"
         case .volumeMute: "Mutear sonido"
@@ -347,6 +496,35 @@ nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiabl
         case .youtubeSpeedUp: "Velocidad +"
         case .vacuumTubeOpenSettings: "Ajustes VT"
         case .youtubeCopyVideoURL: "Copiar URL"
+        case .infusePlayPause, .plexPlayPause: "Play / Pausa"
+        case .infuseBack: "Atrás / Esc"
+        case .infuseMouseClick: "Clic"
+        case .infuseToggleSubtitles, .plexToggleSubtitles: "Subtítulos"
+        case .infuseCycleSubtitles, .plexCycleSubtitles: "Pista subt."
+        case .infuseCycleAudio, .plexCycleAudio: "Pista audio"
+        case .infuseAdvancedOptions: "Opc. avanzadas"
+        case .infuseNextVideo: "Siguiente vídeo"
+        case .infusePreviousVideo: "Vídeo anterior"
+        case .infuseNextChapter, .plexNextChapter: "Cap. siguiente"
+        case .infusePreviousChapter, .plexPreviousChapter: "Cap. anterior"
+        case .infusePictureInPicture: "PiP"
+        case .infuseSeekForward: "Avanzar 15 s"
+        case .infuseSeekBackward: "Retroceder 15 s"
+        case .infuseSpeedUp: "Velocidad +"
+        case .infuseSpeedDown: "Velocidad −"
+        case .infuseNormalSpeed: "Velocidad 1×"
+        case .infuseVolumeUp: "Volumen +"
+        case .infuseVolumeDown: "Volumen −"
+        case .infuseMute: "Silenciar"
+        case .infuseToggleFullScreen: "Pant. completa"
+        case .infuseToggleGyroMouse: "Ratón giroscópico"
+        case .plexSearch: "Buscar"
+        case .plexInfo: "Info"
+        case .plexStop: "Detener"
+        case .plexHome: "Inicio Plex"
+        case .plexContextMenu: "Menú contextual"
+        case .plexAspectRatio: "Aspecto"
+        case .plexMarkWatched: "Visto / no visto"
         case .volumeUp: "Volumen +"
         case .volumeDown: "Volumen −"
         case .volumeMute: "Mutear"
@@ -381,6 +559,35 @@ nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiabl
         case .youtubeSpeedUp: "hare.fill"
         case .vacuumTubeOpenSettings: "slider.horizontal.3"
         case .youtubeCopyVideoURL: "link"
+        case .infusePlayPause, .plexPlayPause: "playpause.circle.fill"
+        case .infuseBack: "arrow.uturn.backward"
+        case .infuseMouseClick: "cursorarrow.click"
+        case .infuseToggleSubtitles, .plexToggleSubtitles: "captions.bubble.fill"
+        case .infuseCycleSubtitles, .plexCycleSubtitles: "text.bubble.fill"
+        case .infuseCycleAudio, .plexCycleAudio: "waveform.circle.fill"
+        case .infuseAdvancedOptions: "slider.horizontal.3"
+        case .infuseNextVideo: "forward.end.fill"
+        case .infusePreviousVideo: "backward.end.fill"
+        case .infuseNextChapter, .plexNextChapter: "forward.frame.fill"
+        case .infusePreviousChapter, .plexPreviousChapter: "backward.frame.fill"
+        case .infusePictureInPicture: "pip.fill"
+        case .infuseSeekForward: "goforward.15"
+        case .infuseSeekBackward: "gobackward.15"
+        case .infuseSpeedUp: "hare.fill"
+        case .infuseSpeedDown: "tortoise.fill"
+        case .infuseNormalSpeed: "1.circle.fill"
+        case .infuseVolumeUp: "speaker.wave.3.fill"
+        case .infuseVolumeDown: "speaker.wave.1.fill"
+        case .infuseMute: "speaker.slash.fill"
+        case .infuseToggleFullScreen: "arrow.up.left.and.arrow.down.right"
+        case .infuseToggleGyroMouse: "gyroscope"
+        case .plexSearch: "magnifyingglass"
+        case .plexInfo: "info.circle.fill"
+        case .plexStop: "stop.circle.fill"
+        case .plexHome: "house.fill"
+        case .plexContextMenu: "ellipsis.circle.fill"
+        case .plexAspectRatio: "aspectratio.fill"
+        case .plexMarkWatched: "checkmark.circle.fill"
         case .volumeUp: "speaker.wave.3.fill"
         case .volumeDown: "speaker.wave.1.fill"
         case .volumeMute: "speaker.slash.fill"
@@ -408,7 +615,7 @@ nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiabl
     /// Permite mantener pulsado el botón para subir/bajar de forma continua.
     var supportsHoldRepeat: Bool {
         switch self {
-        case .volumeUp, .volumeDown, .brightnessUp, .brightnessDown: true
+        case .volumeUp, .volumeDown, .brightnessUp, .brightnessDown, .infuseVolumeUp, .infuseVolumeDown: true
         default: false
         }
     }
@@ -429,9 +636,21 @@ nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiabl
         }
     }
 
-    /// Acciones que solo deben ejecutarse dentro de YouTube TV / VacuumTube / Brave TV.
-    var isYouTubeOnly: Bool {
-        category == .youtube
+    /// Ámbito de app en el que esta acción tiene sentido (`nil` = disponible en cualquier ámbito).
+    /// Evita que, por ejemplo, un atajo de Infuse se dispare dentro de YouTube o de Plex HTPC.
+    var requiredScopeKey: String? {
+        switch category {
+        case .youtube: ControllerBindingScope.youtubeKey
+        case .infuse: ControllerBindingScope.infuseKey
+        case .plex: ControllerBindingScope.plexHTPCKey
+        default: nil
+        }
+    }
+
+    /// `true` si la acción puede ejecutarse en el ámbito indicado.
+    func isAvailable(inScopeKey scopeKey: String) -> Bool {
+        guard let required = requiredScopeKey else { return true }
+        return required == scopeKey
     }
 
     static func actions(in category: SystemControlCategory) -> [SystemControlAction] {
@@ -489,7 +708,7 @@ struct ControllerBindingScope: Identifiable, Equatable, Hashable, Sendable {
 }
 
 struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
-    static let currentBindingsVersion = 4
+    static let currentBindingsVersion = 6
 
     let id: String
     var modelName: String
@@ -542,8 +761,7 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
         var loaded = try container.decodeIfPresent([String: SystemControlAction].self, forKey: .buttonBindings)
             ?? Self.defaultBindings(for: decodedModel)
 
-        // Migración hasta v3: hace visibles los atajos predefinidos (incluido Home -> Enfocar Slumber)
-        // sin sobrescribir personalizaciones previas, y elimina los antiguos combos rígidos View + cruceta.
+        // Completa asignaciones globales recientes sin sobrescribir personalizaciones y elimina los antiguos combos rígidos.
         if decodedVersion < Self.currentBindingsVersion {
             let defaults = Self.defaultBindings(for: decodedModel)
             for (key, value) in defaults where loaded[key] == nil {
@@ -558,9 +776,8 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
         self.buttonBindings = loaded
         var loadedPerApp = try container.decodeIfPresent([String: [String: SystemControlAction]].self, forKey: .perAppBindings)
             ?? [:]
-        // Migración v4: hace visibles en el perfil YouTube TV los controles por defecto (X/Y/Square)
-        // sin sobrescribir personalizaciones previas del usuario.
-        if decodedVersion < 4 {
+        // Migración v5/v6: completa controles por defecto por app sin sobrescribir personalizaciones previas.
+        if decodedVersion < Self.currentBindingsVersion {
             for (scopeKey, defaults) in Self.defaultPerAppBindings() {
                 var existing = loadedPerApp[scopeKey] ?? [:]
                 for (buttonKey, action) in defaults where existing[buttonKey] == nil {
@@ -570,8 +787,13 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
             }
         }
         self.perAppBindings = loadedPerApp
-        self.customMacros = try container.decodeIfPresent([ControllerMacro].self, forKey: .customMacros)
-            ?? []
+        var loadedMacros = try container.decodeIfPresent([ControllerMacro].self, forKey: .customMacros) ?? []
+        // Migración v6: añade los combos de pistas de Infuse solo si aún no existen en el perfil.
+        if decodedVersion < 6 {
+            let existingMacroIDs = Set(loadedMacros.map(\.id))
+            loadedMacros.append(contentsOf: InfuseTrackComboSlot.defaultMacros.filter { !existingMacroIDs.contains($0.id) })
+        }
+        self.customMacros = loadedMacros
     }
 
     func action(for button: MappableControllerButton, scopeKey: String = ControllerBindingScope.globalKey) -> SystemControlAction {
@@ -635,6 +857,20 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
                 MappableControllerButton.y.rawValue: .youtubeOpenSearch,
                 MappableControllerButton.square.rawValue: .youtubeToggleCaptions,
             ],
+            // Infuse: atajos de teclado oficiales de Infuse para macOS (Firecore).
+            ControllerBindingScope.infuseKey: [
+                MappableControllerButton.x.rawValue: .infusePlayPause,
+                MappableControllerButton.y.rawValue: .infuseAdvancedOptions,
+                MappableControllerButton.square.rawValue: .infuseToggleSubtitles,
+                MappableControllerButton.b.rawValue: .infuseBack,
+                MappableControllerButton.r3.rawValue: .infuseMouseClick,
+            ],
+            // Plex HTPC: misma disposición que su mapa nativo de Xbox (X = reproducir, Y = buscar).
+            ControllerBindingScope.plexHTPCKey: [
+                MappableControllerButton.x.rawValue: .plexPlayPause,
+                MappableControllerButton.y.rawValue: .plexSearch,
+                MappableControllerButton.square.rawValue: .plexToggleSubtitles,
+            ],
         ]
     }
 
@@ -651,7 +887,8 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
                 ? "Plantilla 8BitDo Ultimate 2 · L4/R4 Volumen · PL/PR Brillo · View sin delay"
                 : "Perfil automático creado para \(modelName)",
             buttonBindings: Self.defaultBindings(for: modelName),
-            perAppBindings: Self.defaultPerAppBindings()
+            perAppBindings: Self.defaultPerAppBindings(),
+            customMacros: InfuseTrackComboSlot.defaultMacros
         )
     }
 
@@ -662,7 +899,8 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
         rescueCursorSpeed: .normal,
         repeatIntervalMs: 145,
         notes: "Perfil base aplicado cuando no hay un mando específico conectado",
-        perAppBindings: ControllerProfile.defaultPerAppBindings()
+        perAppBindings: ControllerProfile.defaultPerAppBindings(),
+        customMacros: InfuseTrackComboSlot.defaultMacros
     )
 
     static func normalizeID(_ name: String) -> String {
@@ -685,6 +923,7 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
     var displayModePreference: String
     var forceExternalAppsFullScreen: Bool
     var captureHomeButton: Bool
+    var infuseGyroMouseEnabled: Bool? = nil
     var youtubeEnginePreference: String
     var youtubeAdBlockerEnabled: Bool
     var customApps: [CustomHubApp]
@@ -844,6 +1083,9 @@ final class ControllerProfileStore {
                     profile.perAppBindings.removeValue(forKey: scopeKey)
                 }
                 profile.customMacros.removeAll { $0.scopeKey == scopeKey }
+                if scopeKey == ControllerBindingScope.infuseKey {
+                    profile.customMacros.append(contentsOf: InfuseTrackComboSlot.defaultMacros)
+                }
             }
         }
     }
@@ -954,6 +1196,7 @@ final class ControllerProfileStore {
             displayModePreference: settings.displayModePreference.rawValue,
             forceExternalAppsFullScreen: settings.forceExternalAppsFullScreen,
             captureHomeButton: settings.captureHomeButton,
+            infuseGyroMouseEnabled: settings.infuseGyroMouseEnabled,
             youtubeEnginePreference: settings.youtubeEnginePreference.rawValue,
             youtubeAdBlockerEnabled: settings.youtubeAdBlockerEnabled,
             customApps: customApps,
@@ -985,6 +1228,9 @@ final class ControllerProfileStore {
             }
             settings.forceExternalAppsFullScreen = doc.forceExternalAppsFullScreen
             settings.captureHomeButton = doc.captureHomeButton
+            if let enabled = doc.infuseGyroMouseEnabled {
+                settings.infuseGyroMouseEnabled = enabled
+            }
             if let engine = YouTubeEnginePreference(rawValue: doc.youtubeEnginePreference) {
                 settings.youtubeEnginePreference = engine
             }
