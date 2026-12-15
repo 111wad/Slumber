@@ -177,7 +177,7 @@ final class AppLauncherService {
             if let url = applicationURL(for: target) {
                 found.insert(target)
                 let icon = NSWorkspace.shared.icon(forFile: url.path)
-                icon.size = NSSize(width: 128, height: 128)
+                icon.size = NSSize(width: 256, height: 256)
                 loadedIcons[target] = icon
             }
         }
@@ -228,9 +228,27 @@ final class AppLauncherService {
         }
         guard FileManager.default.fileExists(atPath: path) else { return nil }
         let icon = NSWorkspace.shared.icon(forFile: path)
-        icon.size = NSSize(width: 128, height: 128)
+        icon.size = NSSize(width: 256, height: 256)
         customAppIcons[path] = icon
         return icon
+    }
+
+    func icon(forBundleIDs bundleIDs: [String], appBundleName: String) -> NSImage? {
+        guard let url = Self.resolvedAppURL(
+            bundleIDs: bundleIDs,
+            appBundleName: appBundleName,
+            customInstallDirectory: customInstallDirectoryPath
+        ) else {
+            return nil
+        }
+        return icon(forAppPath: url.path)
+    }
+
+    func vacuumTubeIcon() -> NSImage? {
+        guard let url = Self.resolvedVacuumTubeAppURL(customInstallDirectory: customInstallDirectoryPath) else {
+            return nil
+        }
+        return icon(forAppPath: url.path)
     }
 
     func launchCustomApp(_ customApp: CustomHubApp, forceFullScreen: Bool = true) -> LaunchOutcome {
@@ -250,13 +268,18 @@ final class AppLauncherService {
         return .launched(message: "Abriendo \(customApp.name) · Mantén View (-) + Menú (+) para volver")
     }
 
-    /// Arranca Spotifast o Spotify oculto en segundo plano (`open -g -j`) para actuar como receptor
-    /// Spotify Connect sin robar el foco a Slumber ni modificar ninguna app externa.
+    /// Arranca Spotifast o Spotify en segundo plano para actuar como receptor Spotify Connect
+    /// sin robar el foco a Slumber ni modificar ninguna app externa.
+    /// Nota: Spotifast (eframe/egui) se lanza con `-g` sin `-j` para que inicialice su bucle/librespot
+    /// en segundo plano en vez de quedar congelado oculto.
     @discardableResult
-    func launchSpotifyAudioReceiverInBackground(preference: SpotifyAudioReceiverPreference?) -> String? {
+    func launchSpotifyAudioReceiverInBackground(
+        preference: SpotifyAudioReceiverPreference?,
+        skipSpotifast: Bool = false
+    ) -> String? {
         let chosen: SpotifyAudioReceiverPreference? = if let preference {
             preference == .connectOnly ? nil : preference
-        } else if isSpotifastInstalled {
+        } else if !skipSpotifast && isSpotifastInstalled {
             .spotifast
         } else if isSpotifyOfficialInstalled {
             .spotify
@@ -282,7 +305,8 @@ final class AppLauncherService {
         ) else {
             return nil
         }
-        return runCleanOpen(arguments: ["-g", "-j", "-a", appURL.path]) ? label : nil
+        let args = chosen == .spotifast ? ["-g", "-a", appURL.path] : ["-g", "-j", "-a", appURL.path]
+        return runCleanOpen(arguments: args) ? label : nil
     }
 
     func launchSpotifyExternalApp(preference: SpotifyAudioReceiverPreference, forceFullScreen: Bool = true) -> LaunchOutcome {

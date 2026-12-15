@@ -1,5 +1,85 @@
 import AppKit
+import Foundation
+import Observation
 import SwiftUI
+import UniformTypeIdentifiers
+
+@MainActor
+@Observable
+final class HubCoverStore {
+    static let shared = HubCoverStore()
+
+    private(set) var revision: Int = 0
+    @ObservationIgnored private var cache: [String: NSImage?] = [:]
+
+    private init() {}
+
+    private var coversDirectoryURL: URL? {
+        guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        return base.appendingPathComponent("Slumber/Covers", isDirectory: true)
+    }
+
+    private func coverFileURL(for itemID: String) -> URL? {
+        let safe = itemID.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? Character($0) : "_" }
+        return coversDirectoryURL?.appendingPathComponent("\(String(safe)).img")
+    }
+
+    func image(for itemID: String) -> NSImage? {
+        _ = revision
+        if let entry = cache[itemID] {
+            return entry
+        }
+        guard let url = coverFileURL(for: itemID),
+              FileManager.default.fileExists(atPath: url.path),
+              let loaded = NSImage(contentsOf: url) else {
+            cache[itemID] = nil as NSImage?
+            return nil
+        }
+        cache[itemID] = loaded
+        return loaded
+    }
+
+    func hasCustomCover(for itemID: String) -> Bool {
+        image(for: itemID) != nil
+    }
+
+    func pickCover(for itemID: String, title: String) {
+        let panel = NSOpenPanel()
+        panel.title = "Elegir carátula para \(title)"
+        panel.message = "Selecciona una imagen PNG, JPG o WebP (formato horizontal 16:10 / 16:9 recomendado)."
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK,
+              let sourceURL = panel.url,
+              let dir = coversDirectoryURL,
+              let destURL = coverFileURL(for: itemID),
+              let loaded = NSImage(contentsOf: sourceURL) else {
+            return
+        }
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            if FileManager.default.fileExists(atPath: destURL.path) {
+                try FileManager.default.removeItem(at: destURL)
+            }
+            try FileManager.default.copyItem(at: sourceURL, to: destURL)
+            cache[itemID] = loaded
+            revision += 1
+        } catch {
+            return
+        }
+    }
+
+    func removeCover(for itemID: String) {
+        if let destURL = coverFileURL(for: itemID), FileManager.default.fileExists(atPath: destURL.path) {
+            try? FileManager.default.removeItem(at: destURL)
+        }
+        cache[itemID] = nil as NSImage?
+        revision += 1
+    }
+}
 
 struct HubView: View {
     let items: [HubAppItem]
@@ -19,6 +99,8 @@ struct HubView: View {
     let onOpenSettings: () -> Void
     let onOpenRadar: () -> Void
     let onRequestQuit: () -> Void
+
+    private let coverStore = HubCoverStore.shared
 
     private var columnCount: Int {
         displayMode.hubColumnCount
@@ -63,6 +145,7 @@ struct HubView: View {
                                     AppleTVAppTile(
                                         item: item,
                                         appIcon: resolvedAppIcon(for: item),
+                                        customCover: coverStore.image(for: item.id),
                                         theme: theme,
                                         accent: theme.accent(for: item.accentIndex),
                                         isFocused: !isQuitButtonFocused && focusedIndex == index,
@@ -93,6 +176,15 @@ struct HubView: View {
                                             isQuitButtonFocused = false
                                             focusedIndex = index
                                             onOpenAppOptions(item)
+                                        }
+                                        Divider()
+                                        Button("Cambiar carátula…") {
+                                            coverStore.pickCover(for: item.id, title: item.title)
+                                        }
+                                        if coverStore.hasCustomCover(for: item.id) {
+                                            Button("Restaurar carátula") {
+                                                coverStore.removeCover(for: item.id)
+                                            }
                                         }
                                     }
                                 }
@@ -163,7 +255,8 @@ struct HubView: View {
                 }
 
                 Text("Slumber")
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .font(.system(size: 24, weight: .bold, design: .default))
+                    .tracking(-0.5)
                     .foregroundStyle(theme.textPrimary)
             }
 
@@ -485,6 +578,7 @@ struct HubView: View {
 private struct AppleTVAppTile: View {
     let item: HubAppItem
     let appIcon: NSImage?
+    let customCover: NSImage?
     let theme: SlumberTheme
     let accent: CardAccentStyle
     let isFocused: Bool
@@ -492,9 +586,10 @@ private struct AppleTVAppTile: View {
     let isTVMode: Bool
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: isTVMode ? 26 : 22, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: isTVMode ? 24 : 20, style: .continuous)
+        let showBottomCaption = isFocused && (customCover != nil || item.title != shortBannerTitle)
 
-        VStack(spacing: isTVMode ? 14 : 11) {
+        VStack(spacing: isTVMode ? 12 : 9) {
             ZStack {
                 // Halo atmosférico difuso detrás de la carátula enfocada (estilo Apple TV)
                 if isFocused {
@@ -502,17 +597,20 @@ private struct AppleTVAppTile: View {
                         .fill(tileGlowColor)
                         .blur(radius: isTVMode ? 36 : 28)
                         .scaleEffect(1.06)
-                        .opacity(0.62)
+                        .opacity(0.60)
                 }
 
-                // Carátula limpia: solo fondo + icono centrado, sin textos internos
+                // Carátula unificada a sangre (imagen personalizada o banner de marca coherente)
                 tileSurface(shape: shape)
                     .aspectRatio(tileAspect, contentMode: .fit)
+                    .clipShape(shape)
                     .overlay(
                         shape
                             .strokeBorder(
                                 LinearGradient(
-                                    colors: isFocused ? theme.focusRingColors : [theme.borderSubtle, theme.borderSubtle],
+                                    colors: isFocused
+                                        ? theme.focusRingColors
+                                        : [Color.white.opacity(0.14), Color.white.opacity(0.05)],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 ),
@@ -520,158 +618,198 @@ private struct AppleTVAppTile: View {
                             )
                     )
                     .shadow(
-                        color: isFocused ? Color.black.opacity(0.45) : Color.black.opacity(0.28),
-                        radius: isFocused ? 22 : 10,
+                        color: isFocused ? Color.black.opacity(0.50) : Color.black.opacity(0.32),
+                        radius: isFocused ? 24 : 12,
                         y: isFocused ? 14 : 6
                     )
             }
-            .scaleEffect(isFocused ? 1.085 : 1.0)
+            .scaleEffect(isFocused ? 1.075 : 1.0)
             .zIndex(isFocused ? 2 : 0)
 
-            // Nombre minimalista solo visible al enfocar (exactamente como Apple TV)
+            // Subtítulo minimalista al enfocar (solo si tiene carátula propia o nombre completo distinto)
             Text(item.title)
-                .font(.system(size: isTVMode ? 17 : 14.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(theme.textPrimary)
+                .font(.system(size: isTVMode ? 16 : 13.5, weight: .semibold, design: .default))
+                .tracking(-0.2)
+                .foregroundStyle(theme.textSecondary)
                 .lineLimit(1)
-                .opacity(isFocused ? 1.0 : 0.0)
-                .offset(y: isFocused ? 2 : -4)
+                .opacity(showBottomCaption ? 1.0 : 0.0)
+                .offset(y: showBottomCaption ? 2 : -4)
         }
         .animation(.spring(response: 0.26, dampingFraction: 0.78), value: isFocused)
         .contentShape(Rectangle())
     }
 
+    private var shortBannerTitle: String {
+        switch item.action {
+        case .openYouTubeTV: "YouTube"
+        case .openSpotify: "Spotify"
+        case .launchExternal(.infuse): "Infuse"
+        case .launchExternal(.plex): "Plex HTPC"
+        case .launchExternal(.steamBigPicture): "Steam"
+        default: item.title
+        }
+    }
+
     private var tileGlowColor: Color {
         switch item.action {
         case .openYouTubeTV:
-            Color(hex: 0xE62117)
+            Color(hex: 0xFF0033)
         case .openSpotify:
             Color(hex: 0x1DB954)
         case .launchExternal(.plex):
             Color(hex: 0xE5A00D)
         case .launchExternal(.infuse):
-            Color(hex: 0xFF7A00)
+            Color(hex: 0xFF6B1A)
         case .launchExternal(.steamBigPicture):
             Color(hex: 0x2A75BB)
+        case .launchCustomApp(let app) where app.name.localizedCaseInsensitiveContains("plex"):
+            Color(hex: 0xE5A00D)
         default:
             accent.primary
         }
     }
 
-    @ViewBuilder
-    private func tileSurface(shape: RoundedRectangle) -> some View {
+    private var bannerGradientColors: [Color] {
         switch item.action {
         case .openYouTubeTV:
-            ZStack {
-                shape.fill(
-                    LinearGradient(
-                        colors: [Color(hex: 0x1A1A1D), Color(hex: 0x0E0E10)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                HStack(spacing: 10) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(Color(hex: 0xFF0000))
-                            .frame(width: isTVMode ? 62 : 52, height: isTVMode ? 44 : 36)
-                        Image(systemName: "play.fill")
-                            .font(.system(size: isTVMode ? 22 : 18, weight: .bold))
-                            .foregroundStyle(.white)
-                            .offset(x: 1.5)
-                    }
-                    Text("YouTube")
-                        .font(.system(size: isTVMode ? 28 : 22, weight: .heavy, design: .rounded))
-                        .tracking(-0.6)
-                        .foregroundStyle(.white)
-                }
-            }
-
+            [Color(hex: 0x260E10), Color(hex: 0x100B0C)]
         case .openSpotify:
-            ZStack {
-                shape.fill(
-                    LinearGradient(
-                        colors: [Color(hex: 0x102117), Color(hex: 0x0A120D)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                HStack(spacing: 11) {
-                    ZStack {
-                        Circle()
-                            .fill(Color(hex: 0x1DB954))
-                            .frame(width: isTVMode ? 52 : 44, height: isTVMode ? 52 : 44)
-                        Image(systemName: "waveform")
-                            .font(.system(size: isTVMode ? 24 : 20, weight: .heavy))
-                            .foregroundStyle(.black)
-                    }
-                    Text("Spotify")
-                        .font(.system(size: isTVMode ? 28 : 22, weight: .heavy, design: .rounded))
-                        .tracking(-0.5)
-                        .foregroundStyle(.white)
-                }
-            }
-
-        case .launchExternal, .launchCustomApp:
-            ZStack {
-                shape.fill(
-                    LinearGradient(
-                        colors: isFocused
-                            ? [theme.surfaceCardFocusedTop, theme.surfaceCardFocusedBottom]
-                            : [theme.surfaceCardTop, theme.surfaceCardBottom],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-
-                shape.fill(
-                    RadialGradient(
-                        colors: [tileGlowColor.opacity(isFocused ? 0.34 : 0.14), .clear],
-                        center: .center,
-                        startRadius: 8,
-                        endRadius: 150
-                    )
-                )
-
-                if let appIcon {
-                    Image(nsImage: appIcon)
-                        .resizable()
-                        .interpolation(.high)
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: isTVMode ? 96 : 80, height: isTVMode ? 96 : 80)
-                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .shadow(color: Color.black.opacity(0.4), radius: 10, y: 5)
-                } else {
-                    Image(systemName: item.systemImage)
-                        .font(.system(size: isTVMode ? 46 : 38, weight: .semibold))
-                        .foregroundStyle(isFocused ? theme.textPrimary : accent.primary)
-                }
-            }
-
+            [Color(hex: 0x0C2617), Color(hex: 0x09120D)]
+        case .launchExternal(.infuse):
+            [Color(hex: 0x2A160B), Color(hex: 0x120C08)]
+        case .launchExternal(.plex):
+            [Color(hex: 0x261E0B), Color(hex: 0x11100C)]
+        case .launchExternal(.steamBigPicture):
+            [Color(hex: 0x102742), Color(hex: 0x091320)]
+        case .launchCustomApp(let app) where app.name.localizedCaseInsensitiveContains("plex"):
+            [Color(hex: 0x231D0F), Color(hex: 0x12110E)]
+        case .launchCustomApp:
+            isFocused
+                ? [theme.surfaceCardFocusedTop, theme.surfaceCardFocusedBottom]
+                : [theme.surfaceCardTop, theme.surfaceCardBottom]
         case .openPackages, .openRadar, .openSettings:
+            isFocused
+                ? [theme.surfaceCardFocusedTop, theme.surfaceCardFocusedBottom]
+                : [theme.surfaceCardTop, theme.surfaceCardBottom]
+        }
+    }
+
+    @ViewBuilder
+    private func tileSurface(shape: RoundedRectangle) -> some View {
+        if let customCover {
+            GeometryReader { geo in
+                Image(nsImage: customCover)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFill()
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+                    .overlay(
+                        LinearGradient(
+                            colors: [Color.white.opacity(isFocused ? 0.10 : 0.04), .clear],
+                            startPoint: .top,
+                            endPoint: .center
+                        )
+                    )
+            }
+        } else {
             ZStack {
-                shape.fill(
-                    LinearGradient(
-                        colors: isFocused
-                            ? [theme.surfaceCardFocusedTop, theme.surfaceCardFocusedBottom]
-                            : [theme.surfaceCardTop, theme.surfaceCardBottom],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
+                LinearGradient(
+                    colors: bannerGradientColors,
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
                 )
 
-                shape.fill(
-                    RadialGradient(
-                        colors: [accent.glow.opacity(isFocused ? 1.0 : 0.45), .clear],
-                        center: .center,
-                        startRadius: 6,
-                        endRadius: 140
-                    )
+                RadialGradient(
+                    colors: [tileGlowColor.opacity(isFocused ? 0.36 : 0.20), .clear],
+                    center: .topLeading,
+                    startRadius: 10,
+                    endRadius: 210
                 )
 
-                Image(systemName: item.systemImage)
-                    .font(.system(size: isTVMode ? 46 : 38, weight: .semibold))
-                    .foregroundStyle(isFocused ? theme.accentPrimary : accent.primary.opacity(0.9))
+                RadialGradient(
+                    colors: [Color.white.opacity(isFocused ? 0.10 : 0.04), .clear],
+                    center: .top,
+                    startRadius: 0,
+                    endRadius: 140
+                )
+
+                switch item.action {
+                case .openYouTubeTV:
+                    bannerLockup(title: shortBannerTitle) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: isTVMode ? 14 : 11, style: .continuous)
+                                .fill(Color(hex: 0xFF0000))
+                                .frame(width: isTVMode ? 62 : 50, height: isTVMode ? 44 : 36)
+                                .shadow(color: Color(hex: 0xFF0000).opacity(0.45), radius: 10, y: 4)
+                            Image(systemName: "play.fill")
+                                .font(.system(size: isTVMode ? 21 : 17, weight: .bold))
+                                .foregroundStyle(.white)
+                                .offset(x: 1.5)
+                        }
+                    }
+
+                case .openSpotify:
+                    bannerLockup(title: shortBannerTitle) {
+                        ZStack {
+                            Circle()
+                                .fill(Color(hex: 0x1DB954))
+                                .frame(width: isTVMode ? 54 : 44, height: isTVMode ? 54 : 44)
+                                .shadow(color: Color(hex: 0x1DB954).opacity(0.45), radius: 10, y: 4)
+                            Image(systemName: "waveform")
+                                .font(.system(size: isTVMode ? 24 : 19, weight: .heavy))
+                                .foregroundStyle(.black)
+                        }
+                    }
+
+                case .launchExternal, .launchCustomApp:
+                    bannerLockup(title: shortBannerTitle) {
+                        if let appIcon {
+                            Image(nsImage: appIcon)
+                                .resizable()
+                                .interpolation(.high)
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: isTVMode ? 64 : 52, height: isTVMode ? 64 : 52)
+                                .clipShape(RoundedRectangle(cornerRadius: isTVMode ? 15 : 12, style: .continuous))
+                                .shadow(color: Color.black.opacity(0.45), radius: 10, y: 4)
+                        } else {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: isTVMode ? 15 : 12, style: .continuous)
+                                    .fill(tileGlowColor.opacity(0.22))
+                                    .frame(width: isTVMode ? 58 : 48, height: isTVMode ? 58 : 48)
+                                Image(systemName: item.systemImage)
+                                    .font(.system(size: isTVMode ? 26 : 22, weight: .semibold))
+                                    .foregroundStyle(.white)
+                            }
+                        }
+                    }
+
+                case .openPackages, .openRadar, .openSettings:
+                    bannerLockup(title: shortBannerTitle, muted: !isFocused) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: isTVMode ? 15 : 12, style: .continuous)
+                                .fill(Color.white.opacity(isFocused ? 0.14 : 0.08))
+                                .frame(width: isTVMode ? 52 : 44, height: isTVMode ? 52 : 44)
+                            Image(systemName: item.systemImage)
+                                .font(.system(size: isTVMode ? 23 : 19, weight: .semibold))
+                                .foregroundStyle(isFocused ? theme.accentPrimary : accent.primary.opacity(0.95))
+                        }
+                    }
+                }
             }
         }
+    }
+
+    private func bannerLockup<Mark: View>(title: String, muted: Bool = false, @ViewBuilder mark: () -> Mark) -> some View {
+        HStack(spacing: isTVMode ? 14 : 11) {
+            mark()
+            Text(title)
+                .font(.system(size: isTVMode ? 27 : 21, weight: .bold, design: .default))
+                .tracking(-0.5)
+                .foregroundStyle(muted ? theme.textPrimary.opacity(0.82) : Color.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
+        }
+        .padding(.horizontal, isTVMode ? 22 : 16)
     }
 }

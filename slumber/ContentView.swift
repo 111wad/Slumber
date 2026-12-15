@@ -499,6 +499,10 @@ struct ContentView: View {
             launcher.refreshInstalledApps()
             return launcher.launchSpotifyAudioReceiverInBackground(preference: settings.spotifyAudioReceiver)
         }
+        spotifyService.onRequestWakeFallbackReceiver = { [weak launcher, weak settings] in
+            guard let launcher, let settings, settings.spotifyAudioReceiver == nil else { return nil }
+            return launcher.launchSpotifyAudioReceiverInBackground(preference: nil, skipSpotifast: true)
+        }
         packageManager.customInstallDirectoryPath = settings.customPackageInstallDirectoryPath
         launcher.customInstallDirectoryPath = settings.customPackageInstallDirectoryPath
         launcher.refreshInstalledApps()
@@ -909,7 +913,7 @@ struct ContentView: View {
             default:
                 break
             }
-        case .leftShoulder, .rightShoulder, .rightStickClick, .share, .profile, .l4, .r4, .pl, .pr:
+        case .leftShoulder, .rightShoulder, .leftTrigger, .rightTrigger, .rightStickClick, .share, .profile, .l4, .r4, .pl, .pr:
             break
         }
     }
@@ -1053,6 +1057,7 @@ struct ContentView: View {
         quickMenuExternalApp = externalApp
 
         let externalName = externalApp?.localizedName
+        let showSpotifyWidget = spotifyService.isAuthenticated && spotifyService.playback?.track != nil
         let showReload = (route == .youtubeTV && externalApp == nil)
         let showQuit = (externalApp != nil || route == .youtubeTV)
         let showReturnToHub = (route != .hub || externalApp != nil)
@@ -1075,6 +1080,7 @@ struct ContentView: View {
         }
         quickMenuState.quitAppLabel = externalName.map { "Cerrar \($0)" } ?? "Cerrar YouTube TV"
         quickMenuState.options = QuickMenuOption.visibleOptions(
+            showSpotifyWidget: showSpotifyWidget,
             showReload: showReload,
             showQuitApp: showQuit,
             showReturnToHub: showReturnToHub,
@@ -1105,8 +1111,12 @@ struct ContentView: View {
                 mediaControl: mediaControl,
                 gamepadManager: gamepadManager,
                 networkMonitor: networkMonitor,
+                spotifyService: spotifyService,
                 settings: settings,
                 onSelectOption: executeQuickMenuOption,
+                onSpotifyPrevious: { Task { await spotifyService.previousTrack() } },
+                onSpotifyPlayPause: { Task { await spotifyService.togglePlayPause() } },
+                onSpotifyNext: { Task { await spotifyService.nextTrack() } },
                 onSetVolume: { value in
                     audioOutput.setVolume(value)
                 },
@@ -1139,6 +1149,26 @@ struct ContentView: View {
         quickMenuDisplayID = displayID
         mediaControl.refreshBrightness(for: displayID)
         startQuickMenuLevelRefreshLoop()
+        if spotifyService.isAuthenticated {
+            Task { @MainActor in
+                await spotifyService.refreshPlaybackState()
+                guard quickMenuState.isVisible else { return }
+                let hasTrack = spotifyService.playback?.track != nil
+                let updated = QuickMenuOption.visibleOptions(
+                    showSpotifyWidget: hasTrack,
+                    showReload: showReload,
+                    showQuitApp: showQuit,
+                    showReturnToHub: showReturnToHub,
+                    showQuitSlumber: showQuitSlumber
+                )
+                if updated != quickMenuState.options {
+                    quickMenuState.options = updated
+                    if !updated.contains(quickMenuState.selectedOption) {
+                        quickMenuState.selectedOption = .resume
+                    }
+                }
+            }
+        }
     }
 
     private func startQuickMenuLevelRefreshLoop() {
@@ -1232,6 +1262,8 @@ struct ContentView: View {
             if idx + 1 < options.count { quickMenuState.selectedOption = options[idx + 1] }
         case .left:
             switch quickMenuState.selectedOption {
+            case .spotifyWidget:
+                Task { await spotifyService.previousTrack() }
             case .volume:
                 if !audioOutput.adjustVolume(by: -step) {
                     mediaControl.performMediaAction(.volumeDown)
@@ -1243,6 +1275,8 @@ struct ContentView: View {
             }
         case .right:
             switch quickMenuState.selectedOption {
+            case .spotifyWidget:
+                Task { await spotifyService.nextTrack() }
             case .volume:
                 if !audioOutput.adjustVolume(by: step) {
                     mediaControl.performMediaAction(.volumeUp)
@@ -1253,6 +1287,14 @@ struct ContentView: View {
                 openQuickMenuAudioList()
             default:
                 break
+            }
+        case .leftTrigger:
+            if options.contains(.spotifyWidget) {
+                Task { await spotifyService.seekRelative(deltaMs: -10_000) }
+            }
+        case .rightTrigger:
+            if options.contains(.spotifyWidget) {
+                Task { await spotifyService.seekRelative(deltaMs: 10_000) }
             }
         case .confirm:
             executeQuickMenuOption(quickMenuState.selectedOption)
@@ -1267,6 +1309,8 @@ struct ContentView: View {
         switch option {
         case .resume:
             dismissQuickMenu()
+        case .spotifyWidget:
+            Task { await spotifyService.togglePlayPause() }
         case .volume:
             if !audioOutput.toggleMute() {
                 mediaControl.performMediaAction(.volumeMute)

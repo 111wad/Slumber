@@ -347,7 +347,7 @@ final class YouTubeTVController: NSObject, WKNavigationDelegate, WKUIDelegate {
             seekVideo(by: 10)
         case .tertiary:
             dispatchKey(key: "s", code: "KeyS", keyCode: 83)
-        case .menu, .options, .share, .home, .profile, .pl, .pr, .rightStickClick:
+        case .leftTrigger, .rightTrigger, .menu, .options, .share, .home, .profile, .pl, .pr, .rightStickClick:
             break
         }
     }

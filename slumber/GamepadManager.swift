@@ -103,6 +103,8 @@ enum GamepadAction: Equatable, Sendable {
     case tertiary
     case leftShoulder
     case rightShoulder
+    case leftTrigger
+    case rightTrigger
     case rightStickClick
     case menu
     case options
@@ -748,8 +750,8 @@ final class GamepadManager {
             if inSlumberMenus && (button == .a || button == .b) {
                 continue
             }
-            // En la consola nativa de Spotify, reserva navegación y transporte (X, Y, LB, RB, R3) sin chocar con atajos globales.
-            if isSpotifyConsoleActive && !isQuickMenuActive && [.a, .b, .x, .y, .lb, .rb, .r3].contains(button) {
+            // En la consola nativa de Spotify, reserva navegación y transporte (X, Y, LB, RB, LT, RT, R3) sin chocar con atajos globales.
+            if isSpotifyConsoleActive && !isQuickMenuActive && [.a, .b, .x, .y, .lb, .rb, .lt, .rt, .r3].contains(button) {
                 continue
             }
 
@@ -926,6 +928,8 @@ final class GamepadManager {
         if !consumed.contains(.y) && !previous.buttonY && current.buttonY { emit(.tertiary, target: target) }
         if !consumed.contains(.lb) && !previous.leftShoulder && current.leftShoulder { emit(.leftShoulder, target: target) }
         if !consumed.contains(.rb) && !previous.rightShoulder && current.rightShoulder { emit(.rightShoulder, target: target) }
+        if !consumed.contains(.lt) && previous.leftTrigger <= 0.55 && current.leftTrigger > 0.55 { emit(.leftTrigger, target: target) }
+        if !consumed.contains(.rt) && previous.rightTrigger <= 0.55 && current.rightTrigger > 0.55 { emit(.rightTrigger, target: target) }
         if !consumed.contains(.r3) && !previous.rightStickClick && current.rightStickClick { emit(.rightStickClick, target: target) }
         if !consumed.contains(.menu) && !previous.buttonMenu && current.buttonMenu { emit(.menu, target: target) }
         if !consumed.contains(.view) && !previous.buttonOptions && current.buttonOptions { emit(.options, target: target) }

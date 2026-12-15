@@ -13,7 +13,9 @@ nonisolated struct SpotifyTrack: Identifiable, Equatable, Hashable, Sendable {
     let albumName: String
     let albumURI: String?
     let artworkURL: URL?
+    let thumbnailURL: URL?
     let durationMs: Int
+    var isPlayable: Bool = true
 
     var durationFormatted: String {
         Self.formatMilliseconds(durationMs)
@@ -33,6 +35,7 @@ nonisolated struct SpotifyCollection: Identifiable, Equatable, Hashable, Sendabl
     let name: String
     let subtitle: String
     let artworkURL: URL?
+    let thumbnailURL: URL?
     let isAlbum: Bool
 }
 
@@ -103,6 +106,38 @@ nonisolated struct SpotifyPlaybackState: Equatable, Sendable {
         guard isPlaying else { return min(durationMs, max(0, progressMs)) }
         let elapsed = Int(date.timeIntervalSince(fetchedAt) * 1000)
         return min(durationMs, max(0, progressMs + elapsed))
+    }
+}
+
+nonisolated struct SpotifyLyricLine: Identifiable, Equatable, Sendable {
+    let id: Int
+    let timeMs: Int
+    let text: String
+}
+
+nonisolated struct SpotifyLyrics: Equatable, Sendable {
+    let syncedLines: [SpotifyLyricLine]
+    let plainLines: [String]
+    let isInstrumental: Bool
+
+    var hasSynced: Bool { !syncedLines.isEmpty }
+    var hasAnyText: Bool { !syncedLines.isEmpty || !plainLines.isEmpty || isInstrumental }
+
+    func activeLineIndex(atMs timeMs: Int) -> Int? {
+        guard !syncedLines.isEmpty else { return nil }
+        var low = 0
+        var high = syncedLines.count - 1
+        var answer: Int?
+        while low <= high {
+            let mid = (low + high) / 2
+            if syncedLines[mid].timeMs <= timeMs + 180 {
+                answer = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return answer
     }
 }
 
@@ -368,8 +403,14 @@ final class SpotifyService {
     var devices: [SpotifyDevice] = []
     var isCurrentTrackLiked: Bool = false
 
-    /// Arranca `Spotifast` o `Spotify` oculto en segundo plano cuando no hay ningún dispositivo Connect activo.
+    var currentLyrics: SpotifyLyrics?
+    var isLoadingLyrics: Bool = false
+    var lyricsTrackID: String?
+
+    /// Arranca `Spotifast` o `Spotify` en segundo plano cuando no hay ningún dispositivo Connect activo.
     @ObservationIgnored var onRequestWakeAudioReceiver: (() -> String?)?
+    /// Respaldo opcional en modo Auto (p. ej. Spotify oficial si Spotifast no se registra en la nube de Connect).
+    @ObservationIgnored var onRequestWakeFallbackReceiver: (() -> String?)?
 
     @ObservationIgnored private var tokens: StoredSpotifyTokens?
     @ObservationIgnored private var oauthServer: LoopbackOAuthServer?
@@ -379,6 +420,8 @@ final class SpotifyService {
     @ObservationIgnored private var pollingTask: Task<Void, Never>?
     @ObservationIgnored private var activeRefreshTask: Task<String, Error>?
     @ObservationIgnored private var lastCheckedLikedURI: String?
+    @ObservationIgnored private var lyricsCache: [String: SpotifyLyrics?] = [:]
+    @ObservationIgnored private var lyricsFetchTask: Task<Void, Never>?
 
     init() {
         if let saved = SpotifyKeychainStore.load() {
@@ -513,6 +556,11 @@ final class SpotifyService {
         devices = []
         isCurrentTrackLiked = false
         lastCheckedLikedURI = nil
+        currentLyrics = nil
+        lyricsTrackID = nil
+        isLoadingLyrics = false
+        lyricsFetchTask?.cancel()
+        lyricsCache = [:]
         errorMessage = nil
         statusMessage = "Sesión de Spotify cerrada."
     }
@@ -699,7 +747,7 @@ final class SpotifyService {
     }
 
     private func fetchLikedTracks() async -> [SpotifyTrack] {
-        guard let (data, status) = try? await apiRequest(path: "/me/tracks?limit=40"),
+        guard let (data, status) = try? await apiRequest(path: "/me/tracks?limit=50&market=from_token"),
               (200...299).contains(status),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let items = root["items"] as? [[String: Any]] else {
@@ -738,7 +786,13 @@ final class SpotifyService {
                 return
             }
             selectedCollectionTracks = items.compactMap { dict in
-                Self.parseTrack(dict, fallbackAlbumName: collection.name, fallbackAlbumURI: collection.uri, fallbackArtworkURL: collection.artworkURL)
+                Self.parseTrack(
+                    dict,
+                    fallbackAlbumName: collection.name,
+                    fallbackAlbumURI: collection.uri,
+                    fallbackArtworkURL: collection.artworkURL,
+                    fallbackThumbnailURL: collection.thumbnailURL
+                )
             }
             return
         }
@@ -854,7 +908,7 @@ final class SpotifyService {
     }
 
     private func fetchPlayback() async -> SpotifyPlaybackState? {
-        guard let (data, status) = try? await apiRequest(path: "/me/player") else {
+        guard let (data, status) = try? await apiRequest(path: "/me/player?additional_types=track,episode") else {
             return playback
         }
         if status == 204 || data.isEmpty {
@@ -869,7 +923,7 @@ final class SpotifyService {
         let shuffle = (root["shuffle_state"] as? Bool) ?? false
         let repeatRaw = (root["repeat_state"] as? String) ?? "off"
         let repeatMode = SpotifyRepeatMode(rawValue: repeatRaw) ?? .off
-        let track = (root["item"] as? [String: Any]).flatMap { Self.parseTrack($0) }
+        var track = (root["item"] as? [String: Any]).flatMap { Self.parseTrack($0) }
         let device: SpotifyDevice? = (root["device"] as? [String: Any]).flatMap { d in
             guard let id = d["id"] as? String, let name = d["name"] as? String else { return nil }
             return SpotifyDevice(
@@ -880,6 +934,11 @@ final class SpotifyService {
                 isRestricted: (d["is_restricted"] as? Bool) ?? false,
                 volumePercent: (d["volume_percent"] as? NSNumber)?.intValue
             )
+        }
+        // Durante cambios de pista o al pausar en algunos clientes, Spotify devuelve `item: null` con el mismo dispositivo.
+        if track == nil, let previous = playback, previous.device?.id == device?.id,
+           let prevTrack = previous.track, (root["currently_playing_type"] as? String) != "ad" {
+            track = prevTrack
         }
         return SpotifyPlaybackState(
             isPlaying: isPlaying,
@@ -908,18 +967,18 @@ final class SpotifyService {
         return await wakeLocalReceiverAndWaitForDevice()
     }
 
-    @discardableResult
-    func wakeLocalReceiverAndWaitForDevice() async -> String? {
-        guard let receiverName = onRequestWakeAudioReceiver?() else {
-            return nil
+    private func activeOrKnownDeviceID() -> String? {
+        if let active = playback?.device, !active.isRestricted {
+            return active.id
         }
-        isWakingReceiver = true
-        statusMessage = "Iniciando \(receiverName) en segundo plano…"
-        defer {
-            isWakingReceiver = false
-            statusMessage = nil
+        if let active = devices.first(where: { $0.isActive && !$0.isRestricted }) {
+            return active.id
         }
-        for _ in 0..<12 {
+        return devices.first(where: { !$0.isRestricted })?.id
+    }
+
+    private func waitForAnyConnectDevice(attempts: Int) async -> String? {
+        for _ in 0..<attempts {
             try? await Task.sleep(for: .milliseconds(500))
             devices = await fetchDevices()
             if let computer = devices.first(where: { !$0.isRestricted && ($0.isActive || $0.type.lowercased() == "computer") }) {
@@ -932,7 +991,44 @@ final class SpotifyService {
         return nil
     }
 
+    @discardableResult
+    func wakeLocalReceiverAndWaitForDevice() async -> String? {
+        guard let receiverName = onRequestWakeAudioReceiver?() else {
+            return nil
+        }
+        isWakingReceiver = true
+        errorMessage = nil
+        statusMessage = "Iniciando \(receiverName) en segundo plano…"
+        defer { isWakingReceiver = false }
+
+        if let found = await waitForAnyConnectDevice(attempts: receiverName == "Spotifast" ? 16 : 12) {
+            statusMessage = nil
+            return found
+        }
+
+        // Si en modo Auto Spotifast no apareció (p. ej. solo emite por Zeroconf local sin sesión en la nube),
+        // intentamos despertar Spotify oficial automáticamente.
+        if receiverName == "Spotifast", let fallbackName = onRequestWakeFallbackReceiver?() {
+            statusMessage = "Spotifast no se registró en Connect; probando \(fallbackName)…"
+            if let found = await waitForAnyConnectDevice(attempts: 12) {
+                statusMessage = nil
+                return found
+            }
+        }
+
+        if receiverName == "Spotifast" {
+            statusMessage = "Spotifast arrancó, pero Spotify no lo ve en la nube. Ábrelo una vez para iniciar sesión en Spotifast o cambia el receptor a Spotify oficial (View (-) en el Hub)."
+        } else {
+            statusMessage = "\(receiverName) no apareció aún en Spotify Connect. Revisa que tenga tu sesión iniciada y pulsa Actualizar."
+        }
+        return nil
+    }
+
     func playTrack(_ track: SpotifyTrack, inContextURI contextURI: String? = nil) async {
+        guard track.isPlayable else {
+            errorMessage = "Esta canción es un archivo local o no está disponible en tu región."
+            return
+        }
         guard let deviceID = await resolveTargetDeviceID() else {
             errorMessage = "No se encontró ningún dispositivo Spotify Connect activo. Abre Spotifast, Spotify o la app en tu móvil."
             return
@@ -944,7 +1040,84 @@ final class SpotifyService {
         } else {
             payload["uris"] = [track.uri]
         }
-        await sendPlaybackCommand(method: "PUT", path: "/me/player/play?device_id=\(deviceID)", jsonBody: payload)
+        _ = await sendPlayWithTransferFallback(deviceID: deviceID, payload: payload)
+    }
+
+    /// Reproduce desde «Canciones que te gustan». Prueba primero el contexto nativo de colección
+    /// (evita rechazos `403 · Restriction violated` de listas largas de `uris` y mantiene toda tu biblioteca),
+    /// luego un lote filtrado de URIs reproducibles, luego pista suelta y por último su álbum.
+    func playLikedTrack(at index: Int) async {
+        guard likedTracks.indices.contains(index) else { return }
+        let track = likedTracks[index]
+        guard track.isPlayable else {
+            errorMessage = "«\(track.name)» es un archivo local o no está disponible para reproducirse desde la API."
+            return
+        }
+        guard let deviceID = await resolveTargetDeviceID() else {
+            errorMessage = "No se encontró ningún dispositivo Spotify Connect activo. Abre Spotifast, Spotify o la app en tu móvil."
+            return
+        }
+
+        if let userID = userProfile?.id, !userID.isEmpty {
+            let collectionPayload: [String: Any] = [
+                "context_uri": "spotify:user:\(userID):collection",
+                "offset": ["uri": track.uri],
+            ]
+            if await sendPlayWithTransferFallback(deviceID: deviceID, payload: collectionPayload, silentOnError: true) {
+                return
+            }
+        }
+
+        await playFilteredBatchWithFallbacks(tracks: likedTracks, startingAt: index, deviceID: deviceID)
+    }
+
+    /// Reproduce desde una pista dentro de una lista plana (p. ej. Recientes o Buscar),
+    /// encolando hasta 30 canciones reproducibles seguidas y cayendo a pista suelta si el receptor rechaza el lote.
+    func playTracks(_ tracks: [SpotifyTrack], startingAt index: Int) async {
+        guard tracks.indices.contains(index) else { return }
+        let track = tracks[index]
+        guard track.isPlayable else {
+            errorMessage = "«\(track.name)» es un archivo local o no está disponible para reproducirse desde la API."
+            return
+        }
+        guard let deviceID = await resolveTargetDeviceID() else {
+            errorMessage = "No se encontró ningún dispositivo Spotify Connect activo. Abre Spotifast, Spotify o la app en tu móvil."
+            return
+        }
+        await playFilteredBatchWithFallbacks(tracks: tracks, startingAt: index, deviceID: deviceID)
+    }
+
+    private func playFilteredBatchWithFallbacks(tracks: [SpotifyTrack], startingAt index: Int, deviceID: String) async {
+        let primary = tracks[index]
+        var seen: Set<String> = []
+        var uris: [String] = []
+        for candidate in tracks[index...] {
+            guard candidate.isPlayable, candidate.uri.hasPrefix("spotify:track:"),
+                  seen.insert(candidate.uri).inserted else { continue }
+            uris.append(candidate.uri)
+            if uris.count >= 30 { break }
+        }
+        if uris.isEmpty {
+            uris = [primary.uri]
+        }
+
+        if uris.count > 1,
+           await sendPlayWithTransferFallback(deviceID: deviceID, payload: ["uris": uris], silentOnError: true) {
+            return
+        }
+
+        let hasAlbumFallback = primary.albumURI?.isEmpty == false
+        if await sendPlayWithTransferFallback(deviceID: deviceID, payload: ["uris": [primary.uri]], silentOnError: hasAlbumFallback) {
+            return
+        }
+
+        if let albumURI = primary.albumURI, !albumURI.isEmpty {
+            let albumPayload: [String: Any] = [
+                "context_uri": albumURI,
+                "offset": ["uri": primary.uri],
+            ]
+            _ = await sendPlayWithTransferFallback(deviceID: deviceID, payload: albumPayload, silentOnError: false)
+        }
     }
 
     func playCollection(_ collection: SpotifyCollection, shuffle: Bool = false) async {
@@ -956,12 +1129,49 @@ final class SpotifyService {
             _ = try? await apiRequest(method: "PUT", path: "/me/player/shuffle?state=true&device_id=\(deviceID)")
         }
         let payload: [String: Any] = ["context_uri": collection.uri]
-        await sendPlaybackCommand(method: "PUT", path: "/me/player/play?device_id=\(deviceID)", jsonBody: payload)
+        _ = await sendPlayWithTransferFallback(deviceID: deviceID, payload: payload)
+    }
+
+    @discardableResult
+    private func sendPlayWithTransferFallback(
+        deviceID: String,
+        payload: [String: Any],
+        silentOnError: Bool = false
+    ) async -> Bool {
+        let isAlreadyActive = devices.first(where: { $0.id == deviceID })?.isActive == true
+        let ok = await sendPlaybackCommand(
+            method: "PUT",
+            path: "/me/player/play?device_id=\(deviceID)",
+            jsonBody: payload,
+            silentOnError: silentOnError || !isAlreadyActive
+        )
+        if ok { return true }
+        // En algunos receptores (p. ej. Spotifast/librespot), Spotify devuelve 403/404 si el dispositivo
+        // aún no estaba marcado como activo; transferimos primero y reintentamos una sola vez.
+        if !isAlreadyActive {
+            let transferBody: [String: Any] = ["device_ids": [deviceID], "play": false]
+            if let bodyData = try? JSONSerialization.data(withJSONObject: transferBody),
+               let (_, transferStatus) = try? await apiRequest(method: "PUT", path: "/me/player", body: bodyData),
+               (200...299).contains(transferStatus) {
+                try? await Task.sleep(for: .milliseconds(350))
+                return await sendPlaybackCommand(
+                    method: "PUT",
+                    path: "/me/player/play",
+                    jsonBody: payload,
+                    silentOnError: silentOnError
+                )
+            }
+            if !silentOnError {
+                errorMessage = "No se pudo activar el dispositivo Spotify Connect seleccionado."
+            }
+        }
+        return false
     }
 
     func togglePlayPause() async {
         if playback?.isPlaying == true {
-            await sendPlaybackCommand(method: "PUT", path: "/me/player/pause")
+            let suffix = activeOrKnownDeviceID().map { "?device_id=\($0)" } ?? ""
+            await sendPlaybackCommand(method: "PUT", path: "/me/player/pause\(suffix)")
         } else {
             guard let deviceID = await resolveTargetDeviceID() else {
                 errorMessage = "No hay dispositivo Spotify Connect activo. Revisa la pestaña Dispositivos."
@@ -972,17 +1182,40 @@ final class SpotifyService {
     }
 
     func nextTrack() async {
-        await sendPlaybackCommand(method: "POST", path: "/me/player/next")
+        let deviceID = activeOrKnownDeviceID()
+        let suffix = deviceID.map { "?device_id=\($0)" } ?? ""
+        let ok = await sendPlaybackCommand(method: "POST", path: "/me/player/next\(suffix)", silentOnError: deviceID == nil)
+        if !ok && deviceID == nil, let resolved = await resolveTargetDeviceID() {
+            await sendPlaybackCommand(method: "POST", path: "/me/player/next?device_id=\(resolved)")
+        }
     }
 
     func previousTrack() async {
-        await sendPlaybackCommand(method: "POST", path: "/me/player/previous")
+        let deviceID = activeOrKnownDeviceID()
+        let suffix = deviceID.map { "?device_id=\($0)" } ?? ""
+        let ok = await sendPlaybackCommand(method: "POST", path: "/me/player/previous\(suffix)", silentOnError: deviceID == nil)
+        if !ok && deviceID == nil, let resolved = await resolveTargetDeviceID() {
+            await sendPlaybackCommand(method: "POST", path: "/me/player/previous?device_id=\(resolved)")
+        }
     }
 
     func seekRelative(deltaMs: Int) async {
         guard let current = playback, current.durationMs > 0 else { return }
-        let target = max(0, min(current.durationMs - 500, current.interpolatedProgressMs(at: Date()) + deltaMs))
-        await sendPlaybackCommand(method: "PUT", path: "/me/player/seek?position_ms=\(target)")
+        let now = Date()
+        let target = max(0, min(current.durationMs - 500, current.interpolatedProgressMs(at: now) + deltaMs))
+        // Actualización optimista para que dos pulsaciones rápidas de L2/R2 sumen ±20 s al instante.
+        playback = SpotifyPlaybackState(
+            isPlaying: current.isPlaying,
+            track: current.track,
+            progressMs: target,
+            durationMs: current.durationMs,
+            shuffleState: current.shuffleState,
+            repeatState: current.repeatState,
+            device: current.device,
+            fetchedAt: now
+        )
+        let suffix = activeOrKnownDeviceID().map { "&device_id=\($0)" } ?? ""
+        await sendPlaybackCommand(method: "PUT", path: "/me/player/seek?position_ms=\(target)\(suffix)")
     }
 
     func seek(toMs targetMs: Int) async {
@@ -1060,28 +1293,191 @@ final class SpotifyService {
     }
 
     @discardableResult
-    private func sendPlaybackCommand(method: String, path: String, jsonBody: [String: Any]? = nil) async -> Bool {
-        errorMessage = nil
+    private func sendPlaybackCommand(
+        method: String,
+        path: String,
+        jsonBody: [String: Any]? = nil,
+        silentOnError: Bool = false
+    ) async -> Bool {
+        if !silentOnError {
+            errorMessage = nil
+        }
         do {
             let bodyData = try jsonBody.map { try JSONSerialization.data(withJSONObject: $0) }
             let (data, status) = try await apiRequest(method: method, path: path, body: bodyData)
             if (200...299).contains(status) {
-                try? await Task.sleep(for: .milliseconds(320))
+                errorMessage = nil
+                try? await Task.sleep(for: .milliseconds(260))
                 await refreshPlaybackState()
                 return true
             }
+            guard !silentOnError else { return false }
+            let details = Self.parseSpotifyErrorDetails(from: data)
+            let reason = (details.reason ?? "").uppercased()
+            let message = details.message ?? ""
+            let loweredMsg = message.lowercased()
+
             if status == 403 {
-                errorMessage = "El control de reproducción de Spotify requiere Spotify Premium."
+                if reason == "PREMIUM_REQUIRED" || loweredMsg.contains("premium required") {
+                    errorMessage = "Spotify indica que esta acción requiere Spotify Premium (\(message))."
+                } else if loweredMsg.contains("not registered") || loweredMsg.contains("developer dashboard") {
+                    errorMessage = "Añade tu cuenta en User Management dentro del Spotify Developer Dashboard."
+                } else if loweredMsg.contains("scope") {
+                    errorMessage = "Faltan permisos OAuth: cierra sesión en Dispositivos y vuelve a conectar Spotify."
+                } else if loweredMsg.contains("restriction violated") {
+                    errorMessage = "El dispositivo actual rechazó ese comando (403 · Restriction violated). Prueba a elegir otro dispositivo o reiniciar reproducción."
+                } else {
+                    let suffix = [reason.isEmpty ? nil : reason, message.isEmpty ? nil : message]
+                        .compactMap { $0 }
+                        .joined(separator: " · ")
+                    errorMessage = suffix.isEmpty
+                        ? "Spotify rechazó el comando (HTTP 403)."
+                        : "Spotify rechazó el comando (403): \(suffix)"
+                }
             } else if status == 404 {
                 errorMessage = "No hay ningún dispositivo Spotify Connect activo. Abre Dispositivos o inicia Spotifast."
             } else {
-                errorMessage = Self.parseSpotifyError(from: data) ?? "Error de Spotify (HTTP \(status))."
+                errorMessage = message.isEmpty ? "Error de Spotify (HTTP \(status))." : message
             }
             return false
         } catch {
-            errorMessage = error.localizedDescription
+            if !silentOnError {
+                errorMessage = error.localizedDescription
+            }
             return false
         }
+    }
+
+    // MARK: - Letras sincronizadas (LRCLIB · API pública open-source, con caché en memoria)
+
+    func loadLyricsIfNeeded(for track: SpotifyTrack?) {
+        guard let track else {
+            lyricsFetchTask?.cancel()
+            currentLyrics = nil
+            lyricsTrackID = nil
+            isLoadingLyrics = false
+            return
+        }
+        guard lyricsTrackID != track.id else { return }
+        lyricsTrackID = track.id
+        lyricsFetchTask?.cancel()
+
+        if let cached = lyricsCache[track.id] {
+            currentLyrics = cached
+            isLoadingLyrics = false
+            return
+        }
+
+        currentLyrics = nil
+        isLoadingLyrics = true
+        let primaryArtist = track.artistsText.split(separator: ",").first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? track.artistsText
+        let durationSec = max(1, Int((Double(track.durationMs) / 1000.0).rounded()))
+        let trackID = track.id
+
+        lyricsFetchTask = Task { @MainActor [weak self] in
+            let fetched = await Self.fetchLRCLIBLyrics(
+                trackName: track.name,
+                artistName: primaryArtist,
+                albumName: track.albumName,
+                durationSeconds: durationSec
+            )
+            guard !Task.isCancelled, let self, self.lyricsTrackID == trackID else { return }
+            self.lyricsCache[trackID] = fetched
+            self.currentLyrics = fetched
+            self.isLoadingLyrics = false
+        }
+    }
+
+    private nonisolated static func fetchLRCLIBLyrics(
+        trackName: String,
+        artistName: String,
+        albumName: String,
+        durationSeconds: Int
+    ) async -> SpotifyLyrics? {
+        func requestJSON(_ url: URL) async -> Any? {
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 8
+            req.setValue("Slumber/1.0 (https://github.com/111wad/slumber)", forHTTPHeaderField: "User-Agent")
+            guard let (data, response) = try? await URLSession.shared.data(for: req),
+                  let http = response as? HTTPURLResponse,
+                  (200...299).contains(http.statusCode) else {
+                return nil
+            }
+            return try? JSONSerialization.jsonObject(with: data)
+        }
+
+        var getComps = URLComponents(string: "https://lrclib.net/api/get")
+        getComps?.queryItems = [
+            URLQueryItem(name: "track_name", value: trackName),
+            URLQueryItem(name: "artist_name", value: artistName),
+            URLQueryItem(name: "album_name", value: albumName),
+            URLQueryItem(name: "duration", value: String(durationSeconds)),
+        ]
+        if let url = getComps?.url, let dict = await requestJSON(url) as? [String: Any],
+           let parsed = parseLRCLIBDict(dict) {
+            return parsed
+        }
+
+        // Respaldo de búsqueda flexible (título limpio sin "(feat. ...)" / "- Remastered")
+        let cleanTitle = trackName
+            .replacingOccurrences(of: #"\s*[\(\[].*?[\)\]]"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\s*-\s*(remaster|radio edit|live|version).*$"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var searchComps = URLComponents(string: "https://lrclib.net/api/search")
+        searchComps?.queryItems = [
+            URLQueryItem(name: "track_name", value: cleanTitle.isEmpty ? trackName : cleanTitle),
+            URLQueryItem(name: "artist_name", value: artistName),
+        ]
+        if let url = searchComps?.url, let list = await requestJSON(url) as? [[String: Any]] {
+            let candidates = list.compactMap(parseLRCLIBDict)
+            return candidates.first(where: \.hasSynced) ?? candidates.first
+        }
+        return nil
+    }
+
+    private nonisolated static func parseLRCLIBDict(_ dict: [String: Any]) -> SpotifyLyrics? {
+        if (dict["instrumental"] as? Bool) == true {
+            return SpotifyLyrics(syncedLines: [], plainLines: [], isInstrumental: true)
+        }
+        let syncedRaw = dict["syncedLyrics"] as? String ?? ""
+        let plainRaw = dict["plainLyrics"] as? String ?? ""
+        let synced = parseLRC(syncedRaw)
+        let plain = plainRaw
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        let result = SpotifyLyrics(syncedLines: synced, plainLines: plain, isInstrumental: false)
+        return result.hasAnyText ? result : nil
+    }
+
+    private nonisolated static func parseLRC(_ raw: String) -> [SpotifyLyricLine] {
+        guard !raw.isEmpty else { return [] }
+        let pattern = #"\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        var pairs: [(Int, String)] = []
+        for line in raw.components(separatedBy: .newlines) {
+            let ns = line as NSString
+            let matches = regex.matches(in: line, range: NSRange(location: 0, length: ns.length))
+            guard !matches.isEmpty else { continue }
+            guard let lastEnd = matches.last.map({ $0.range.location + $0.range.length }) else { continue }
+            let text = ns.substring(from: lastEnd).trimmingCharacters(in: .whitespaces)
+            guard !text.isEmpty else { continue }
+            for match in matches {
+                let min = Int(ns.substring(with: match.range(at: 1))) ?? 0
+                let sec = Int(ns.substring(with: match.range(at: 2))) ?? 0
+                var ms = 0
+                if match.range(at: 3).location != NSNotFound {
+                    let frac = ns.substring(with: match.range(at: 3))
+                    if frac.count == 1 { ms = (Int(frac) ?? 0) * 100 }
+                    else if frac.count == 2 { ms = (Int(frac) ?? 0) * 10 }
+                    else { ms = Int(frac.prefix(3)) ?? 0 }
+                }
+                pairs.append(((min * 60 + sec) * 1000 + ms, text))
+            }
+        }
+        pairs.sort { $0.0 < $1.0 }
+        return pairs.enumerated().map { SpotifyLyricLine(id: $0.offset, timeMs: $0.element.0, text: $0.element.1) }
     }
 
     // MARK: - HTTP & JSON Helpers
@@ -1143,14 +1539,18 @@ final class SpotifyService {
     }
 
     private static func parseSpotifyError(from data: Data) -> String? {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        if let err = root["error"] as? [String: Any], let msg = err["message"] as? String {
-            return msg
+        parseSpotifyErrorDetails(from: data).message
+    }
+
+    private static func parseSpotifyErrorDetails(from data: Data) -> (message: String?, reason: String?) {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return (nil, nil) }
+        if let err = root["error"] as? [String: Any] {
+            return (err["message"] as? String, err["reason"] as? String)
         }
         if let desc = root["error_description"] as? String {
-            return desc
+            return (desc, root["error"] as? String)
         }
-        return nil
+        return (nil, nil)
     }
 
     private static func bestImageURL(from images: [[String: Any]]?) -> URL? {
@@ -1164,24 +1564,50 @@ final class SpotifyService {
         return URL(string: urlStr)
     }
 
+    /// Elige una miniatura ligera (~160–320 px) para listas y fondos difuminados (mucho más rápido en GPU/RAM).
+    private static func thumbnailImageURL(from images: [[String: Any]]?) -> URL? {
+        guard let images, !images.isEmpty else { return nil }
+        let sortedAsc = images.sorted {
+            let w0 = ($0["width"] as? NSNumber)?.intValue ?? 0
+            let w1 = ($1["width"] as? NSNumber)?.intValue ?? 0
+            return w0 < w1
+        }
+        let chosen = sortedAsc.first(where: { (($0["width"] as? NSNumber)?.intValue ?? 0) >= 160 }) ?? sortedAsc.last
+        guard let urlStr = chosen?["url"] as? String else { return nil }
+        return URL(string: urlStr)
+    }
+
     private static func parseTrack(
         _ dict: [String: Any],
         fallbackAlbumName: String? = nil,
         fallbackAlbumURI: String? = nil,
-        fallbackArtworkURL: URL? = nil
+        fallbackArtworkURL: URL? = nil,
+        fallbackThumbnailURL: URL? = nil
     ) -> SpotifyTrack? {
         guard let id = dict["id"] as? String, !id.isEmpty,
               let uri = dict["uri"] as? String,
               let name = dict["name"] as? String else {
             return nil
         }
-        let artists = (dict["artists"] as? [[String: Any]] ?? [])
-            .compactMap { $0["name"] as? String }
-            .joined(separator: ", ")
+        let isLocal = (dict["is_local"] as? Bool) ?? false
+        let isPlayableFlag = (dict["is_playable"] as? Bool) ?? true
+        let isEpisode = uri.hasPrefix("spotify:episode:")
+        let show = dict["show"] as? [String: Any]
+        let artists = isEpisode
+            ? ((show?["publisher"] as? String) ?? (show?["name"] as? String) ?? "")
+            : (dict["artists"] as? [[String: Any]] ?? [])
+                .compactMap { $0["name"] as? String }
+                .joined(separator: ", ")
         let album = dict["album"] as? [String: Any]
-        let albumName = (album?["name"] as? String) ?? fallbackAlbumName ?? ""
+        let albumName = isEpisode
+            ? ((show?["name"] as? String) ?? fallbackAlbumName ?? "")
+            : ((album?["name"] as? String) ?? fallbackAlbumName ?? "")
         let albumURI = (album?["uri"] as? String) ?? fallbackAlbumURI
-        let artwork = bestImageURL(from: album?["images"] as? [[String: Any]]) ?? fallbackArtworkURL
+        let images = (dict["images"] as? [[String: Any]])
+            ?? (album?["images"] as? [[String: Any]])
+            ?? (show?["images"] as? [[String: Any]])
+        let artwork = bestImageURL(from: images) ?? fallbackArtworkURL
+        let thumb = thumbnailImageURL(from: images) ?? fallbackThumbnailURL ?? artwork
         let durationMs = (dict["duration_ms"] as? NSNumber)?.intValue ?? 0
         return SpotifyTrack(
             id: id,
@@ -1191,7 +1617,9 @@ final class SpotifyService {
             albumName: albumName,
             albumURI: albumURI,
             artworkURL: artwork,
-            durationMs: durationMs
+            thumbnailURL: thumb,
+            durationMs: durationMs,
+            isPlayable: !isLocal && isPlayableFlag && (uri.hasPrefix("spotify:track:") || isEpisode)
         )
     }
 
@@ -1205,8 +1633,10 @@ final class SpotifyService {
         let total = ((dict["items"] as? [String: Any])?["total"] as? NSNumber)?.intValue
             ?? ((dict["tracks"] as? [String: Any])?["total"] as? NSNumber)?.intValue
         let subtitle = total.map { "\(owner) · \($0) pistas" } ?? owner
-        let artwork = bestImageURL(from: dict["images"] as? [[String: Any]])
-        return SpotifyCollection(id: id, uri: uri, name: name, subtitle: subtitle, artworkURL: artwork, isAlbum: false)
+        let images = dict["images"] as? [[String: Any]]
+        let artwork = bestImageURL(from: images)
+        let thumb = thumbnailImageURL(from: images) ?? artwork
+        return SpotifyCollection(id: id, uri: uri, name: name, subtitle: subtitle, artworkURL: artwork, thumbnailURL: thumb, isAlbum: false)
     }
 
     private static func parseAlbum(_ dict: [String: Any]) -> SpotifyCollection? {
@@ -1218,13 +1648,16 @@ final class SpotifyService {
         let artists = (dict["artists"] as? [[String: Any]] ?? [])
             .compactMap { $0["name"] as? String }
             .joined(separator: ", ")
-        let artwork = bestImageURL(from: dict["images"] as? [[String: Any]])
+        let images = dict["images"] as? [[String: Any]]
+        let artwork = bestImageURL(from: images)
+        let thumb = thumbnailImageURL(from: images) ?? artwork
         return SpotifyCollection(
             id: id,
             uri: uri,
             name: name,
             subtitle: artists.isEmpty ? "Álbum" : artists,
             artworkURL: artwork,
+            thumbnailURL: thumb,
             isAlbum: true
         )
     }

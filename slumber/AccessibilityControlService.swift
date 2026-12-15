@@ -228,7 +228,7 @@ final class AccessibilityControlService {
             Self.postKeyPress(keyCode: CGKeyCode(kVK_RightArrow))
         case .tertiary:
             Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_I))
-        case .menu, .options, .home, .share, .profile, .pl, .pr, .rightStickClick:
+        case .leftTrigger, .rightTrigger, .menu, .options, .home, .share, .profile, .pl, .pr, .rightStickClick:
             break
         }
     }
@@ -263,7 +263,7 @@ final class AccessibilityControlService {
         case .share:
             // Atajo nativo de VacuumTube para alternar subtítulos (CC).
             Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_C))
-        case .menu, .options, .home, .profile, .l4, .r4, .pl, .pr:
+        case .leftTrigger, .rightTrigger, .menu, .options, .home, .profile, .l4, .r4, .pl, .pr:
             break
         }
     }

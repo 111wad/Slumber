@@ -274,7 +274,9 @@ struct PackagesView: View {
             packageRow(
                 title: "Plex HTPC",
                 subtitle: plexHTPCSubtitle,
-                systemImage: "tv.and.mediabox",
+                systemImage: "play.tv.fill",
+                iconImage: launcher.icon(forBundleIDs: [AppLauncherService.plexHTPCBundleID], appBundleName: "Plex HTPC.app"),
+                brandColor: Color(hex: 0xE5A00D),
                 badge: plexHTPCBadge,
                 focusTarget: .plexHTPCPackage
             ) {
@@ -288,6 +290,8 @@ struct PackagesView: View {
                     ? "Detectado en tu Mac · Opción recomendada para YouTube (cambia de motor con View (-) sobre YouTube)"
                     : "No viene preinstalado · Opción recomendada de YouTube TV para macOS ARM64 con AdBlock, SponsorBlock y mando gestionado",
                 systemImage: "play.tv.fill",
+                iconImage: launcher.vacuumTubeIcon(),
+                brandColor: Color(hex: 0xFF0033),
                 badge: vacuumBadge,
                 focusTarget: .vacuumTubePackage
             ) {
@@ -301,6 +305,7 @@ struct PackagesView: View {
                     ? "Módulo WKWebView activado (0 MB extra) · Pulsa para desactivar o cambia de motor con View (-) en YouTube"
                     : "No instalado de fábrica · Módulo web opcional (0 MB extra) con bloqueo de anuncios WebKit",
                 systemImage: "play.rectangle.fill",
+                brandColor: Color(hex: 0xE62117),
                 badge: packageManager.isIntegratedYouTubeInstalled ? "Instalado" : "Instalar (0 MB)",
                 focusTarget: .youtubePackage
             ) {
@@ -313,7 +318,9 @@ struct PackagesView: View {
                 subtitle: packageManager.installedBraveVersion != nil
                     ? "Detectado en tu Mac · Se lanza en modo YouTube TV con Shields y perfil aislado"
                     : "No viene preinstalado · Instala Brave Browser ARM64 oficial para usar YouTube TV con Shields",
-                systemImage: "globe",
+                systemImage: "shield.lefthalf.filled",
+                iconImage: launcher.icon(forBundleIDs: [AppLauncherService.braveBundleID], appBundleName: "Brave Browser.app"),
+                brandColor: Color(hex: 0xFB542B),
                 badge: braveBadge,
                 focusTarget: .braveTVPackage
             ) {
@@ -327,6 +334,7 @@ struct PackagesView: View {
                     ? "Módulo nativo 10-foot activado (0 MB extra) · Usa Spotifast, Spotify o cualquier dispositivo Connect sin modificarlos"
                     : "No instalado de fábrica · Interfaz nativa de Spotify navegable con mando dentro de Slumber (0 MB extra)",
                 systemImage: "waveform",
+                brandColor: Color(hex: 0x1DB954),
                 badge: packageManager.isSpotifyModuleInstalled ? "Instalado" : "Instalar (0 MB)",
                 focusTarget: .spotifyModulePackage
             ) {
@@ -337,9 +345,11 @@ struct PackagesView: View {
             packageRow(
                 title: "Spotifast (Motor de audio Spotify · Rust)",
                 subtitle: packageManager.installedSpotifastVersion != nil
-                    ? "Detectado en tu Mac · Slumber puede iniciarlo oculto en segundo plano para Spotify Consola"
+                    ? "Detectado en tu Mac · Slumber puede iniciarlo en segundo plano para Spotify Consola"
                     : "No viene preinstalado · Cliente ligero basado en librespot (requiere Spotify Premium)",
                 systemImage: "hifispeaker.fill",
+                iconImage: launcher.icon(forBundleIDs: [AppLauncherService.spotifastBundleID], appBundleName: "Spotifast.app"),
+                brandColor: Color(hex: 0x16A34A),
                 badge: spotifastBadge,
                 focusTarget: .spotifastPackage
             ) {
@@ -353,6 +363,8 @@ struct PackagesView: View {
                     ? "Detectado en tu Mac · Slumber puede usarlo oculto como receptor Spotify Connect sin parchearlo"
                     : "No viene preinstalado · Descargar desde spotify.com",
                 systemImage: "music.note",
+                iconImage: launcher.icon(forBundleIDs: [AppLauncherService.spotifyBundleID], appBundleName: "Spotify.app"),
+                brandColor: Color(hex: 0x1DB954),
                 badge: spotifyOfficialBadge,
                 focusTarget: .spotifyOfficialPackage
             ) {
@@ -366,6 +378,8 @@ struct PackagesView: View {
                     ? "Detectado en /Applications sin escanear disco · Pantalla completa forzada + mando y puntero de rescate"
                     : "No instalado · Abrir ficha oficial en el Mac App Store",
                 systemImage: "film.stack.fill",
+                iconImage: launcher.icon(for: .infuse),
+                brandColor: Color(hex: 0xFF6B1A),
                 badge: infuseBadge,
                 focusTarget: .infusePackage
             ) {
@@ -379,6 +393,8 @@ struct PackagesView: View {
                     ? "Detectado en /Applications · Lanzamiento directo en Big Picture con passthrough estricto"
                     : "No instalado · Descargar instalador oficial de Valve",
                 systemImage: "gamecontroller.fill",
+                iconImage: launcher.icon(for: .steamBigPicture),
+                brandColor: Color(hex: 0x1B64B0),
                 badge: steamBadge,
                 focusTarget: .steamPackage
             ) {
@@ -455,6 +471,8 @@ struct PackagesView: View {
         title: String,
         subtitle: String,
         systemImage: String,
+        iconImage: NSImage? = nil,
+        brandColor: Color? = nil,
         badge: String,
         focusTarget: PackagesFocusItem,
         action: @escaping () -> Void
@@ -463,13 +481,39 @@ struct PackagesView: View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
 
         return HStack(spacing: 16) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isFocused ? theme.activeBadgeBackground : theme.surfacePill)
-                    .frame(width: 42, height: 42)
-                Image(systemName: systemImage)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+            if let iconImage {
+                Image(nsImage: iconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 44, height: 44)
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .shadow(color: .black.opacity(0.35), radius: 5, y: 2)
+            } else if let brandColor {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [brandColor, brandColor.opacity(0.72)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: 44, height: 44)
+                        .shadow(color: brandColor.opacity(0.35), radius: 6, y: 2)
+                    Image(systemName: systemImage)
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(isFocused ? theme.activeBadgeBackground : theme.surfacePill)
+                        .frame(width: 44, height: 44)
+                    Image(systemName: systemImage)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+                }
             }
 
             VStack(alignment: .leading, spacing: 3) {

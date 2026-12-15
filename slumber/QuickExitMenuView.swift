@@ -4,6 +4,7 @@ import SwiftUI
 
 enum QuickMenuOption: Equatable, Hashable, Sendable {
     case resume
+    case spotifyWidget
     case volume
     case brightness
     case audioOutput
@@ -13,12 +14,15 @@ enum QuickMenuOption: Equatable, Hashable, Sendable {
     case quitSlumber
 
     static func visibleOptions(
+        showSpotifyWidget: Bool = false,
         showReload: Bool,
         showQuitApp: Bool,
         showReturnToHub: Bool,
         showQuitSlumber: Bool = false
     ) -> [QuickMenuOption] {
-        var list: [QuickMenuOption] = [.resume, .volume, .brightness, .audioOutput]
+        var list: [QuickMenuOption] = [.resume]
+        if showSpotifyWidget { list.append(.spotifyWidget) }
+        list.append(contentsOf: [.volume, .brightness, .audioOutput])
         if showReload { list.append(.reload) }
         if showReturnToHub { list.append(.returnToHub) }
         if showQuitApp { list.append(.quitApp) }
@@ -48,8 +52,12 @@ struct QuickExitMenuView: View {
     let mediaControl: SystemMediaControlService
     let gamepadManager: GamepadManager
     let networkMonitor: NetworkStatusMonitor
+    let spotifyService: SpotifyService
     let settings: AppSettingsStore
     let onSelectOption: (QuickMenuOption) -> Void
+    let onSpotifyPrevious: () -> Void
+    let onSpotifyPlayPause: () -> Void
+    let onSpotifyNext: () -> Void
     let onSetVolume: (Float) -> Void
     let onToggleMute: () -> Void
     let onSetBrightness: (Float) -> Void
@@ -119,6 +127,8 @@ struct QuickExitMenuView: View {
             VStack(spacing: 9) {
                 ForEach(state.options, id: \.self) { option in
                     switch option {
+                    case .spotifyWidget:
+                        spotifyWidgetRow
                     case .volume:
                         volumeSliderRow
                     case .brightness:
@@ -131,8 +141,13 @@ struct QuickExitMenuView: View {
                 }
             }
 
-            HStack(spacing: 18) {
-                if state.selectedOption == .volume {
+            HStack(spacing: 14) {
+                if state.selectedOption == .spotifyWidget {
+                    ConsoleKeycapHint(key: "←→", label: "Pista", theme: theme, emphasized: true)
+                    ConsoleKeycapHint(key: "L2/R2", label: "±10 s", theme: theme)
+                    ConsoleKeycapHint(key: "A", label: spotifyService.playback?.isPlaying == true ? "Pausar" : "Play", theme: theme)
+                    ConsoleKeycapHint(key: "B", label: "Cerrar", theme: theme)
+                } else if state.selectedOption == .volume {
                     ConsoleKeycapHint(key: "←→", label: "Ajustar", theme: theme, emphasized: true)
                     ConsoleKeycapHint(key: "A", label: audioOutput.isMuted ? "Activar sonido" : "Silenciar", theme: theme)
                     ConsoleKeycapHint(key: "B", label: "Cerrar", theme: theme)
@@ -198,6 +213,97 @@ struct QuickExitMenuView: View {
                 networkMonitor.refreshMetrics(forceSpeedTest: true)
             }
         }
+    }
+
+    private var spotifyWidgetRow: some View {
+        let isFocused = state.selectedOption == .spotifyWidget
+        let playback = spotifyService.playback
+        let track = playback?.track
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let green = Color(hex: 0x1DB954)
+
+        return VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                CachedSpotifyArtwork(url: track?.thumbnailURL ?? track?.artworkURL, fallbackSymbol: "waveform")
+                    .frame(width: 42, height: 42)
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(track?.name ?? "Spotify")
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .foregroundStyle(theme.textPrimary)
+                        .lineLimit(1)
+                    let subtitleParts: [String] = [
+                        track.flatMap { $0.artistsText.isEmpty ? nil : $0.artistsText },
+                        playback?.device?.name,
+                    ].compactMap { $0 }
+                    Text(subtitleParts.isEmpty ? "Pulsa A para reproducir" : subtitleParts.joined(separator: " · "))
+                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                        .foregroundStyle(theme.textSecondary)
+                        .lineLimit(1)
+                    if isFocused, let error = spotifyService.errorMessage, !error.isEmpty {
+                        Text(error)
+                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Color(hex: 0xFCA5A5))
+                            .lineLimit(1)
+                    }
+                }
+
+                Spacer(minLength: 6)
+
+                HStack(spacing: 6) {
+                    Button(action: onSpotifyPrevious) {
+                        Image(systemName: "backward.end.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(theme.textPrimary)
+                            .frame(width: 30, height: 30)
+                            .background(theme.surfacePill, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button(action: onSpotifyPlayPause) {
+                        Image(systemName: playback?.isPlaying == true ? "pause.fill" : "play.fill")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.black)
+                            .frame(width: 34, height: 34)
+                            .background(green, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button(action: onSpotifyNext) {
+                        Image(systemName: "forward.end.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(theme.textPrimary)
+                            .frame(width: 30, height: 30)
+                            .background(theme.surfacePill, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if let playback, playback.durationMs > 0 {
+                TimelineView(.animation(minimumInterval: 0.5, paused: !playback.isPlaying)) { ctx in
+                    let ms = playback.interpolatedProgressMs(at: ctx.date)
+                    ProgressView(value: Double(ms), total: Double(playback.durationMs))
+                        .tint(green)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(isFocused ? theme.surfaceCardFocusedBottom : Color(hex: 0x102117).opacity(0.65), in: shape)
+        .overlay(
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: isFocused ? [green, theme.accentPrimary] : [green.opacity(0.35), theme.borderSubtle],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: isFocused ? 2 : 1
+            )
+        )
+        .contentShape(shape)
+        .onHover { if $0 { state.selectedOption = .spotifyWidget } }
     }
 
     private var volumeSliderRow: some View {
@@ -560,6 +666,7 @@ struct QuickExitMenuView: View {
 
         let (label, icon): (String, String) = switch option {
         case .resume: ("Continuar", "play.fill")
+        case .spotifyWidget: ("Spotify", "waveform")
         case .reload: ("Recargar página", "arrow.clockwise")
         case .returnToHub: ("Volver al Hub", "square.grid.2x2.fill")
         case .quitApp: (state.quitAppLabel, "xmark.circle.fill")

@@ -6,8 +6,8 @@
 > Las dos apps clave que deben ir **10/10** son **YouTube** (con mando y sin anuncios) e **Infuse** (desde Infuse se puede ver Plex en máxima calidad 4K/HDR).
 
 ## Prioridad inmediata (pruebas antes del rediseño visual)
-- [ ] **Spotify Consola — validación con cuenta Premium:** conectar el `Client ID` del Spotify Developer Dashboard (`http://127.0.0.1:43821/callback`) y probar reproducción oculta con **Spotifast** (y opcionalmente **Spotify** oficial), playlists, búsqueda (`limit=10`), teclado en pantalla y *Reproduciendo ahora*.
-- [ ] **Spotify Free (futuro):** añadir alternativa para cuentas Free más adelante (la API de control/Connect de Spotify 2026 exige Premium).
+- [x] **Spotify Consola — base Premium verificada** *(pendiente validar reproducción de *Me gusta* tras fix de contexto nativo + fallback, mini-lista inline de dispositivos, `L2/R2` ±10 s y respaldo Auto a Spotify oficial si Spotifast no se registra en la nube)*.
+- [ ] **Spotify — mejoras futuras:** modo **Spotify Free**; **calidad de audio directa** / modo **app independiente** (requeriría integrar `librespot` en Rust para no depender de Spotifast/Spotify ni de `Client ID` en tier Personal); y atajo opcional compatible con **Steam Big Picture** (paso directo) para abrir el widget de Spotify en mitad de un juego sin chocar con `Start`.
 - [ ] **YouTube (pulido y pruebas):** ninguna de las 3 opciones viene preinstalada (VacuumTube recomendada). Confirmar si aún aparece una pantalla gris en el primer arranque de VacuumTube tras una instalación limpia, y probar **Brave TV** más adelante.
 - [ ] **Infuse — atajos de velocidad en teclado Español ISO:** `⇧]`, `⇧[` y `⇧⌘[` (velocidad +/−/1×) usan códigos ANSI (`[`/`]`) que en teclado español envían `^`/`*`; verificar si Infuse los acepta o adaptar su resolución por distribución (también personalizables en Infuse > Ajustes > Atajos).
 - **Infuse `R2 + ↓`:** queda sin asignar; se puede configurar en el apartado Audio del perfil Infuse (Infuse solo tiene atajo oficial para avanzar pista, no retroceder).
@@ -43,6 +43,7 @@
 - [ ] **Apple Maps** *(investigar viabilidad de uso y control con mando)*.
 - [ ] **Open Spatial** (soporte e integración de audio espacial).
 - [ ] **melonDS** (emulador de Nintendo DS).
+- [ ] **PCSX2** (emulador de PlayStation 2).
 - [ ] **Discord** *(investigar viabilidad de uso en modo salón / mando)*.
 - [ ] **Gemini y ChatGPT por voz** (asistente de voz desde Slumber).
 - [ ] **Software de 8BitDo** (soporte/acceso a 8BitDo Ultimate Software).
