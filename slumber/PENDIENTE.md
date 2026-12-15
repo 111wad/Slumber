@@ -36,6 +36,8 @@
 - [ ] Detección automática de actualizaciones para más apps del catálogo sin escanear el disco completo, y nuevos paquetes de salón (Jellyfin Media Player, Moonlight, RetroArch / EmulationStation) con aviso previo de origen y peso.
 
 ### Futuras apps e integraciones (baja prioridad · después de Spotify)
+- [ ] **Sistema de widgets y galería de Fotos:** añadir soporte/sección de **Fotos** y widgets extensibles en el Hub (o barra/panel lateral): **widget de fotos**, **widget del tiempo**, **widget de calendario** y más widgets a futuro.
+- [ ] **Notificaciones de WhatsApp y Mensajes en el Menú rápido** *(investigar integración segura/permisos en macOS para mostrar alertas o mensajes recientes en el panel flotante)*.
 - [ ] **Prime Video** (app oficial de macOS).
 - [ ] **IINA** (reproductor multimedia nativo de macOS).
 - [ ] **Personalización tipo CSS Loader + SteamGridDB para Steam en macOS** *(el usuario investigará por su cuenta cómo hacerlo con sus juegos de Steam)*.

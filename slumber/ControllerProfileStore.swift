@@ -924,7 +924,7 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
 }
 
 struct SlumberCloudConfigDocument: Codable, Sendable {
-    var schemaVersion: Int = 2
+    var schemaVersion: Int = 3
     var exportedByAppVersion: String? = nil
     var updatedAt: Date
     var selectedPalette: String
@@ -944,9 +944,10 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
     var activeProfileID: String? = nil
     var customApps: [CustomHubApp]
     var controllerProfiles: [ControllerProfile]
+    var customCovers: [String: HubCoverBackupRecord]? = nil
 
     init(
-        schemaVersion: Int = 2,
+        schemaVersion: Int = 3,
         exportedByAppVersion: String? = nil,
         updatedAt: Date,
         selectedPalette: String,
@@ -965,7 +966,8 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         autoSyncICloud: Bool? = nil,
         activeProfileID: String? = nil,
         customApps: [CustomHubApp],
-        controllerProfiles: [ControllerProfile]
+        controllerProfiles: [ControllerProfile],
+        customCovers: [String: HubCoverBackupRecord]? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.exportedByAppVersion = exportedByAppVersion
@@ -987,6 +989,7 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.activeProfileID = activeProfileID
         self.customApps = customApps
         self.controllerProfiles = controllerProfiles
+        self.customCovers = customCovers
     }
 
     init(from decoder: Decoder) throws {
@@ -1011,6 +1014,7 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.activeProfileID = try c.decodeIfPresent(String.self, forKey: .activeProfileID)
         self.customApps = try c.decodeIfPresent([CustomHubApp].self, forKey: .customApps) ?? []
         self.controllerProfiles = try c.decodeIfPresent([ControllerProfile].self, forKey: .controllerProfiles) ?? []
+        self.customCovers = try c.decodeIfPresent([String: HubCoverBackupRecord].self, forKey: .customCovers)
     }
 }
 
@@ -1273,8 +1277,9 @@ final class ControllerProfileStore {
         settings: AppSettingsStore,
         customApps: [CustomHubApp]
     ) throws -> Data {
+        let exportedCovers = HubCoverStore.shared.exportBackup()
         let doc = SlumberCloudConfigDocument(
-            schemaVersion: 2,
+            schemaVersion: 3,
             exportedByAppVersion: PackageManagerService.currentAppVersionIdentifier,
             updatedAt: Date(),
             selectedPalette: settings.selectedPalette.rawValue,
@@ -1293,7 +1298,8 @@ final class ControllerProfileStore {
             autoSyncICloud: autoSyncICloud,
             activeProfileID: activeProfileID,
             customApps: customApps,
-            controllerProfiles: profiles
+            controllerProfiles: profiles,
+            customCovers: exportedCovers.isEmpty ? nil : exportedCovers
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -1368,11 +1374,13 @@ final class ControllerProfileStore {
             }
 
             let customResult = packageManager.replaceCustomApps(doc.customApps)
+            let importedCoversCount = doc.customCovers.map { HubCoverStore.shared.importBackup($0) } ?? 0
             refreshICloudStatus()
             let skippedNote = customResult.skippedMissing > 0
                 ? " (\(customResult.skippedMissing) app(s) propia(s) no instalada(s) en este Mac)"
                 : ""
-            return "Importados \(doc.controllerProfiles.count) perfil(es), todos los ajustes y \(customResult.imported) app(s)\(skippedNote)"
+            let coversNote = importedCoversCount > 0 ? ", \(importedCoversCount) carátula(s)" : ""
+            return "Importados \(doc.controllerProfiles.count) perfil(es), todos los ajustes, \(customResult.imported) app(s)\(coversNote)\(skippedNote)"
         } catch {
             return "No se pudo importar el JSON: \(error.localizedDescription)"
         }

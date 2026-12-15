@@ -21,9 +21,13 @@ struct AppOptionsView: View {
     let onOpenApp: () -> Void
     let onClose: () -> Void
 
+    @State private var cachedPlexResolution: String?
+    private let coverStore = HubCoverStore.shared
+
     private var theme: SlumberTheme { settings.theme }
 
     private var actions: [AppOptionActionItem] {
+        var result: [AppOptionActionItem]
         switch item.action {
         case .launchExternal(.plex):
             let serverStatus = packageManager.isPlexServerRunning ? "En ejecución" : "Detenido"
@@ -67,7 +71,7 @@ struct AppOptionsView: View {
             ]
 
             if launcher.isPlexHTPCInstalled {
-                let interfaceResolution = plexHTPCInterfaceResolution
+                let interfaceResolution = cachedPlexResolution
                 let resolutionLabel: String
                 let resolutionSubtitle: String
                 switch interfaceResolution {
@@ -102,13 +106,13 @@ struct AppOptionsView: View {
                     )
                 )
             }
-            return items
+            result = items
 
         case .openYouTubeTV:
             let vacuumStatus = packageManager.installedVacuumTubeVersion.map { "v\($0)" } ?? "Instalar"
             let selectedEngineLabel = settings.youtubeEnginePreference?.shortLabel ?? "Sin elegir"
             let openTitle = settings.youtubeEnginePreference.map { "Abrir YouTube (\($0.shortLabel))" } ?? "Abrir / Configurar YouTube"
-            return [
+            result = [
                 AppOptionActionItem(
                     id: 0,
                     title: "Motor de YouTube",
@@ -169,7 +173,7 @@ struct AppOptionsView: View {
                 "Auto (Connect)"
             }
             let spotifastLabel = packageManager.installedSpotifastVersion.map { "Abrir (v\($0))" } ?? "Instalar"
-            return [
+            result = [
                 AppOptionActionItem(
                     id: 0,
                     title: "Motor de audio en este Mac",
@@ -221,7 +225,7 @@ struct AppOptionsView: View {
             ]
 
         case .launchExternal(.infuse):
-            return [
+            result = [
                 AppOptionActionItem(
                     id: 0,
                     title: "Forzar pantalla completa al abrir",
@@ -278,7 +282,7 @@ struct AppOptionsView: View {
             ]
 
         case .launchCustomApp(let customApp):
-            return [
+            result = [
                 AppOptionActionItem(
                     id: 0,
                     title: "Abrir \(customApp.name)",
@@ -316,7 +320,7 @@ struct AppOptionsView: View {
             ]
 
         default:
-            return [
+            result = [
                 AppOptionActionItem(
                     id: 0,
                     title: "Abrir \(item.title)",
@@ -332,11 +336,56 @@ struct AppOptionsView: View {
                 ),
             ]
         }
+
+        let savedCovers = coverStore.savedCovers(for: item.id)
+        let activeCoverID = coverStore.activeCoverID(for: item.id)
+        result.append(
+            AppOptionActionItem(
+                id: result.count,
+                title: "Añadir carátula personalizada",
+                subtitle: "Resolución ideal: \(HubCoverStore.recommendedResolutionSummary) · PNG, JPG o WebP. Se guarda una copia interna (no se pierde si borras la original) y se incluye al exportar.",
+                systemImage: "photo.badge.plus",
+                trailingLabel: "+ Añadir",
+                perform: {
+                    coverStore.pickCover(for: item.id, title: item.title)
+                }
+            )
+        )
+        if !savedCovers.isEmpty {
+            result.append(
+                AppOptionActionItem(
+                    id: result.count,
+                    title: "Carátula activa",
+                    subtitle: "Alterna con A o ←→ entre la básica y tus \(savedCovers.count) carátula(s) guardada(s)",
+                    systemImage: "photo.on.rectangle.angled",
+                    trailingLabel: coverStore.activeCoverSummary(for: item.id),
+                    perform: {
+                        coverStore.cycleCover(for: item.id, step: 1)
+                    }
+                )
+            )
+        }
+        if activeCoverID != nil {
+            result.append(
+                AppOptionActionItem(
+                    id: result.count,
+                    title: "Eliminar carátula seleccionada",
+                    subtitle: "Borra solo esta imagen guardada (el resto de tu historial y la básica se mantienen)",
+                    systemImage: "trash",
+                    trailingLabel: "Eliminar",
+                    perform: {
+                        coverStore.deleteActiveCover(for: item.id)
+                        focusedIndex = max(0, focusedIndex - 1)
+                    }
+                )
+            )
+        }
+        return result
     }
 
     var actionCount: Int { actions.count }
 
-    private var plexHTPCInterfaceResolution: String? {
+    private nonisolated static func readPlexHTPCInterfaceResolution() -> String? {
         let configURL = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Plex HTPC/plex.ini")
         guard let config = try? String(contentsOf: configURL, encoding: .utf8),
@@ -426,12 +475,16 @@ struct AppOptionsView: View {
                                 optionRow(action)
                                     .id(action.id)
                             }
+                            if !coverStore.savedCovers(for: item.id).isEmpty {
+                                coverGalleryStrip
+                                    .padding(.top, 4)
+                            }
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                     }
                     .padding(.horizontal, -8)
-                    .frame(maxHeight: 330)
+                    .frame(maxHeight: 380)
                     .onChange(of: focusedIndex) { _, newValue in
                         withAnimation(.easeOut(duration: 0.2)) {
                             proxy.scrollTo(newValue, anchor: .center)
@@ -478,15 +531,103 @@ struct AppOptionsView: View {
                 )
             }
         }
-        .onAppear {
+        .task(id: item.id) {
             focusedIndex = 0
+            // Deja dibujar el modal en el primer fotograma antes de consultar LaunchServices / disco.
+            await Task.yield()
             accessibilityControl.refreshPermissionStatus()
-            packageManager.refreshLocalStatus()
-            launcher.refreshVacuumTubeStatus(accessibilityGranted: accessibilityControl.isAccessibilityGranted)
-            if item.action == .launchExternal(.plex) {
-                Task { await packageManager.loadPlexLibraries() }
+            await packageManager.refreshLocalStatusAsync()
+            if item.action == .openYouTubeTV {
+                launcher.refreshVacuumTubeStatus(accessibilityGranted: accessibilityControl.isAccessibilityGranted)
+            } else if item.action == .launchExternal(.plex) {
+                cachedPlexResolution = await Task.detached(priority: .userInitiated) {
+                    Self.readPlexHTPCInterfaceResolution()
+                }.value
+                await packageManager.loadPlexLibraries()
             }
         }
+    }
+
+    private var coverGalleryStrip: some View {
+        let saved = coverStore.savedCovers(for: item.id)
+        let activeID = coverStore.activeCoverID(for: item.id)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("HISTORIAL DE CARÁTULAS (\(saved.count + 1)) · \(HubCoverStore.recommendedResolutionSummary)")
+                .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                .tracking(0.6)
+                .foregroundStyle(theme.textMuted)
+                .lineLimit(1)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    coverThumbButton(label: "Básica", isSelected: activeID == nil) {
+                        ZStack {
+                            LinearGradient(
+                                colors: [theme.surfaceCardFocusedTop, theme.surfaceCardBottom],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                            Image(systemName: item.systemImage)
+                                .font(.system(size: 20, weight: .semibold))
+                                .foregroundStyle(theme.accentPrimary)
+                        }
+                    } action: {
+                        coverStore.selectCover(id: nil, for: item.id)
+                    }
+
+                    ForEach(saved) { cover in
+                        coverThumbButton(label: cover.label, isSelected: activeID == cover.id) {
+                            if let img = coverStore.image(for: item.id, cover: cover) {
+                                Image(nsImage: img)
+                                    .resizable()
+                                    .scaledToFill()
+                            } else {
+                                theme.surfacePill
+                            }
+                        } action: {
+                            coverStore.selectCover(id: cover.id, for: item.id)
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+                .padding(.horizontal, 2)
+            }
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private func coverThumbButton<Preview: View>(
+        label: String,
+        isSelected: Bool,
+        @ViewBuilder preview: () -> Preview,
+        action: @escaping () -> Void
+    ) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return Button(action: action) {
+            VStack(spacing: 4) {
+                preview()
+                    .frame(width: 108, height: 67)
+                    .clipShape(shape)
+                    .overlay(
+                        shape.strokeBorder(isSelected ? theme.accentPrimary : theme.borderSubtle, lineWidth: isSelected ? 2.4 : 1)
+                    )
+                    .overlay(alignment: .topTrailing) {
+                        if isSelected {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(theme.accentPrimary)
+                                .background(Circle().fill(.black.opacity(0.65)))
+                                .padding(4)
+                        }
+                    }
+                Text(label)
+                    .font(.system(size: 10.5, weight: isSelected ? .bold : .medium, design: .rounded))
+                    .foregroundStyle(isSelected ? theme.textPrimary : theme.textSecondary)
+                    .lineLimit(1)
+                    .frame(width: 108)
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     private var plexLibrariesPanel: some View {

@@ -4,13 +4,51 @@ import Observation
 import SwiftUI
 import UniformTypeIdentifiers
 
+nonisolated struct HubSavedCover: Identifiable, Codable, Equatable, Sendable {
+    let id: String
+    let fileName: String
+    let label: String
+    let addedAt: Date
+}
+
+nonisolated struct HubCoverItemRecord: Codable, Equatable, Sendable {
+    var activeCoverID: String?
+    var savedCovers: [HubSavedCover] = []
+}
+
+nonisolated struct HubCoverBackupImage: Codable, Equatable, Sendable {
+    let id: String
+    let fileExtension: String
+    let label: String
+    let addedAt: Date
+    let dataBase64: String
+}
+
+nonisolated struct HubCoverBackupRecord: Codable, Equatable, Sendable {
+    let activeCoverID: String?
+    let savedCovers: [HubCoverBackupImage]
+}
+
+private nonisolated struct HubCoverManifest: Codable, Sendable {
+    var entries: [String: HubCoverItemRecord] = [:]
+}
+
 @MainActor
 @Observable
 final class HubCoverStore {
     static let shared = HubCoverStore()
 
+    /// Relación de aspecto de cada tarjeta del Hub (`tileAspect = 1.62`).
+    static let recommendedResolutionSummary = "1296 × 800 px (1620 × 1000 px en 4K · proporción exacta 1.62:1 / ~16:10)"
+
     private(set) var revision: Int = 0
-    @ObservationIgnored private var cache: [String: NSImage?] = [:]
+    @ObservationIgnored private var manifestLoaded: Bool = false
+    @ObservationIgnored private var manifest = HubCoverManifest()
+    @ObservationIgnored private let imageCache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 80
+        return cache
+    }()
 
     private init() {}
 
@@ -21,63 +59,388 @@ final class HubCoverStore {
         return base.appendingPathComponent("Slumber/Covers", isDirectory: true)
     }
 
-    private func coverFileURL(for itemID: String) -> URL? {
-        let safe = itemID.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? Character($0) : "_" }
-        return coversDirectoryURL?.appendingPathComponent("\(String(safe)).img")
+    private var manifestURL: URL? {
+        coversDirectoryURL?.appendingPathComponent("index.json")
+    }
+
+    private static func safeKey(for itemID: String) -> String {
+        String(itemID.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? Character($0) : "_" })
+    }
+
+    private func itemDirectoryURL(for itemID: String) -> URL? {
+        coversDirectoryURL?.appendingPathComponent(Self.safeKey(for: itemID), isDirectory: true)
+    }
+
+    private func coverFileURL(itemID: String, fileName: String) -> URL? {
+        itemDirectoryURL(for: itemID)?.appendingPathComponent(fileName)
+    }
+
+    private func ensureLoaded() {
+        guard !manifestLoaded else { return }
+        manifestLoaded = true
+        guard let dir = coversDirectoryURL else { return }
+        let fm = FileManager.default
+
+        if let manifestURL, let data = try? Data(contentsOf: manifestURL) {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            if let decoded = try? decoder.decode(HubCoverManifest.self, from: data) {
+                manifest = decoded
+            }
+        }
+
+        // Prune entradas cuyo archivo físico ya no exista
+        var dirty = false
+        for (itemID, var record) in manifest.entries {
+            let before = record.savedCovers.count
+            record.savedCovers.removeAll { cover in
+                guard let url = coverFileURL(itemID: itemID, fileName: cover.fileName) else { return true }
+                return !fm.fileExists(atPath: url.path)
+            }
+            if let activeID = record.activeCoverID, !record.savedCovers.contains(where: { $0.id == activeID }) {
+                record.activeCoverID = nil
+                dirty = true
+            }
+            if record.savedCovers.count != before {
+                manifest.entries[itemID] = record
+                dirty = true
+            }
+            if record.savedCovers.isEmpty && record.activeCoverID == nil {
+                manifest.entries.removeValue(forKey: itemID)
+                dirty = true
+            }
+        }
+
+        // Migración automática desde el formato simple `<safeID>.img` de la compilación anterior
+        if let legacyFiles = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+            for fileURL in legacyFiles where fileURL.pathExtension == "img" {
+                let itemKey = fileURL.deletingPathExtension().lastPathComponent
+                guard !itemKey.isEmpty, manifest.entries[itemKey] == nil else { continue }
+                let newID = UUID().uuidString
+                let newName = "\(newID).img"
+                let targetDir = dir.appendingPathComponent(itemKey, isDirectory: true)
+                let targetURL = targetDir.appendingPathComponent(newName)
+                do {
+                    try fm.createDirectory(at: targetDir, withIntermediateDirectories: true)
+                    try fm.moveItem(at: fileURL, to: targetURL)
+                    let saved = HubSavedCover(id: newID, fileName: newName, label: "Carátula 1", addedAt: Date())
+                    manifest.entries[itemKey] = HubCoverItemRecord(activeCoverID: newID, savedCovers: [saved])
+                    dirty = true
+                } catch {
+                    continue
+                }
+            }
+        }
+
+        if dirty {
+            saveManifest()
+        }
+    }
+
+    private func saveManifest() {
+        guard let dir = coversDirectoryURL, let manifestURL else { return }
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            encoder.dateEncodingStrategy = .iso8601
+            let data = try encoder.encode(manifest)
+            try data.write(to: manifestURL, options: .atomic)
+        } catch {
+            return
+        }
+    }
+
+    private func loadImage(itemID: String, cover: HubSavedCover) -> NSImage? {
+        let cacheKey = "\(itemID)::\(cover.id)" as NSString
+        if let cached = imageCache.object(forKey: cacheKey) {
+            return cached
+        }
+        guard let url = coverFileURL(itemID: itemID, fileName: cover.fileName),
+              let loaded = NSImage(contentsOf: url) else {
+            return nil
+        }
+        imageCache.setObject(loaded, forKey: cacheKey)
+        return loaded
+    }
+
+    func savedCovers(for itemID: String) -> [HubSavedCover] {
+        _ = revision
+        ensureLoaded()
+        return manifest.entries[itemID]?.savedCovers ?? []
+    }
+
+    func activeCoverID(for itemID: String) -> String? {
+        _ = revision
+        ensureLoaded()
+        return manifest.entries[itemID]?.activeCoverID
+    }
+
+    func hasCustomCover(for itemID: String) -> Bool {
+        activeCoverID(for: itemID) != nil
+    }
+
+    func optionRowCount(for itemID: String) -> Int {
+        let covers = savedCovers(for: itemID)
+        let active = activeCoverID(for: itemID)
+        return 1 + (covers.isEmpty ? 0 : 1) + (active != nil ? 1 : 0)
+    }
+
+    func activeCoverSummary(for itemID: String) -> String {
+        let covers = savedCovers(for: itemID)
+        let total = covers.count + 1
+        guard let activeID = activeCoverID(for: itemID),
+              let idx = covers.firstIndex(where: { $0.id == activeID }) else {
+            return "Básica (1/\(total))"
+        }
+        let label = covers[idx].label
+        let short = label.count > 16 ? "\(label.prefix(15))…" : label
+        return "\(short) (\(idx + 2)/\(total))"
     }
 
     func image(for itemID: String) -> NSImage? {
         _ = revision
-        if let entry = cache[itemID] {
-            return entry
-        }
-        guard let url = coverFileURL(for: itemID),
-              FileManager.default.fileExists(atPath: url.path),
-              let loaded = NSImage(contentsOf: url) else {
-            cache[itemID] = nil as NSImage?
+        ensureLoaded()
+        guard let record = manifest.entries[itemID],
+              let activeID = record.activeCoverID,
+              let cover = record.savedCovers.first(where: { $0.id == activeID }) else {
             return nil
         }
-        cache[itemID] = loaded
-        return loaded
+        return loadImage(itemID: itemID, cover: cover)
     }
 
-    func hasCustomCover(for itemID: String) -> Bool {
-        image(for: itemID) != nil
+    func image(for itemID: String, cover: HubSavedCover) -> NSImage? {
+        _ = revision
+        ensureLoaded()
+        return loadImage(itemID: itemID, cover: cover)
+    }
+
+    func selectCover(id: String?, for itemID: String) {
+        ensureLoaded()
+        guard var record = manifest.entries[itemID] else { return }
+        if let id, !record.savedCovers.contains(where: { $0.id == id }) { return }
+        guard record.activeCoverID != id else { return }
+        record.activeCoverID = id
+        manifest.entries[itemID] = record
+        saveManifest()
+        revision += 1
+    }
+
+    func cycleCover(for itemID: String, step: Int = 1) {
+        ensureLoaded()
+        let covers = manifest.entries[itemID]?.savedCovers ?? []
+        guard !covers.isEmpty else { return }
+        let order: [String?] = [nil] + covers.map { Optional($0.id) }
+        let current = manifest.entries[itemID]?.activeCoverID
+        let currentIdx = order.firstIndex(of: current) ?? 0
+        let nextIdx = (currentIdx + step % order.count + order.count) % order.count
+        selectCover(id: order[nextIdx], for: itemID)
     }
 
     func pickCover(for itemID: String, title: String) {
+        ensureLoaded()
         let panel = NSOpenPanel()
-        panel.title = "Elegir carátula para \(title)"
-        panel.message = "Selecciona una imagen PNG, JPG o WebP (formato horizontal 16:10 / 16:9 recomendado)."
+        panel.title = "Añadir carátula para \(title)"
+        panel.message = "Resolución ideal: \(Self.recommendedResolutionSummary). PNG, JPG o WebP. Se guarda una copia interna y no se pierde aunque borres el archivo original."
         panel.allowedContentTypes = [.image]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         guard panel.runModal() == .OK,
               let sourceURL = panel.url,
-              let dir = coversDirectoryURL,
-              let destURL = coverFileURL(for: itemID),
+              let dir = itemDirectoryURL(for: itemID),
               let loaded = NSImage(contentsOf: sourceURL) else {
             return
         }
+        let ext = sourceURL.pathExtension.lowercased()
+        let safeExt = ["png", "jpg", "jpeg", "webp", "heic", "tiff", "bmp"].contains(ext) ? ext : "img"
+        let newID = UUID().uuidString
+        let fileName = "\(newID).\(safeExt)"
+        let destURL = dir.appendingPathComponent(fileName)
+
+        var record = manifest.entries[itemID] ?? HubCoverItemRecord()
+        let rawBase = sourceURL.deletingPathExtension().lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        let baseLabel = rawBase.isEmpty ? "Carátula \(record.savedCovers.count + 1)" : rawBase
+        var finalLabel = baseLabel
+        var suffix = 2
+        while record.savedCovers.contains(where: { $0.label.caseInsensitiveCompare(finalLabel) == .orderedSame }) {
+            finalLabel = "\(baseLabel) \(suffix)"
+            suffix += 1
+        }
+
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            if FileManager.default.fileExists(atPath: destURL.path) {
-                try FileManager.default.removeItem(at: destURL)
-            }
             try FileManager.default.copyItem(at: sourceURL, to: destURL)
-            cache[itemID] = loaded
+            let saved = HubSavedCover(id: newID, fileName: fileName, label: finalLabel, addedAt: Date())
+            record.savedCovers.append(saved)
+            record.activeCoverID = newID
+            manifest.entries[itemID] = record
+            imageCache.setObject(loaded, forKey: "\(itemID)::\(newID)" as NSString)
+            saveManifest()
             revision += 1
         } catch {
             return
         }
     }
 
-    func removeCover(for itemID: String) {
-        if let destURL = coverFileURL(for: itemID), FileManager.default.fileExists(atPath: destURL.path) {
-            try? FileManager.default.removeItem(at: destURL)
+    func deleteActiveCover(for itemID: String) {
+        ensureLoaded()
+        guard let activeID = manifest.entries[itemID]?.activeCoverID else { return }
+        deleteCover(id: activeID, for: itemID)
+    }
+
+    func deleteCover(id: String, for itemID: String) {
+        ensureLoaded()
+        guard var record = manifest.entries[itemID],
+              let idx = record.savedCovers.firstIndex(where: { $0.id == id }) else {
+            return
         }
-        cache[itemID] = nil as NSImage?
+        let removed = record.savedCovers.remove(at: idx)
+        if let url = coverFileURL(itemID: itemID, fileName: removed.fileName) {
+            try? FileManager.default.removeItem(at: url)
+        }
+        imageCache.removeObject(forKey: "\(itemID)::\(removed.id)" as NSString)
+        if record.activeCoverID == id {
+            record.activeCoverID = record.savedCovers.indices.contains(idx - 1) ? record.savedCovers[idx - 1].id : nil
+        }
+        if record.savedCovers.isEmpty {
+            manifest.entries.removeValue(forKey: itemID)
+        } else {
+            manifest.entries[itemID] = record
+        }
+        saveManifest()
         revision += 1
+    }
+
+    // MARK: - Exportación / Importación en copia JSON
+
+    func exportBackup() -> [String: HubCoverBackupRecord] {
+        ensureLoaded()
+        var result: [String: HubCoverBackupRecord] = [:]
+        for (itemID, record) in manifest.entries {
+            var exportedImages: [HubCoverBackupImage] = []
+            for cover in record.savedCovers {
+                guard let url = coverFileURL(itemID: itemID, fileName: cover.fileName),
+                      let rawData = try? Data(contentsOf: url),
+                      !rawData.isEmpty else { continue }
+                let origExt = (cover.fileName as NSString).pathExtension.lowercased()
+                let (encodedData, finalExt) = Self.preparedExportData(from: rawData, fileExtension: origExt.isEmpty ? "img" : origExt)
+                exportedImages.append(
+                    HubCoverBackupImage(
+                        id: cover.id,
+                        fileExtension: finalExt,
+                        label: cover.label,
+                        addedAt: cover.addedAt,
+                        dataBase64: encodedData.base64EncodedString()
+                    )
+                )
+            }
+            if !exportedImages.isEmpty {
+                let validActive = record.activeCoverID.flatMap { id in
+                    exportedImages.contains(where: { $0.id == id }) ? id : nil
+                }
+                result[itemID] = HubCoverBackupRecord(activeCoverID: validActive, savedCovers: exportedImages)
+            }
+        }
+        return result
+    }
+
+    @discardableResult
+    func importBackup(_ backup: [String: HubCoverBackupRecord]) -> Int {
+        ensureLoaded()
+        guard let rootDir = coversDirectoryURL else { return 0 }
+        let fm = FileManager.default
+        var importedCount = 0
+
+        // Limpiar carátulas previas de la copia y reconstruirlas con seguridad dentro de `Covers/`
+        try? fm.createDirectory(at: rootDir, withIntermediateDirectories: true)
+        for (oldItemID, oldRecord) in manifest.entries {
+            for cover in oldRecord.savedCovers {
+                if let url = coverFileURL(itemID: oldItemID, fileName: cover.fileName) {
+                    try? fm.removeItem(at: url)
+                }
+            }
+        }
+        manifest = HubCoverManifest()
+        imageCache.removeAllObjects()
+
+        for (itemID, backupRecord) in backup {
+            guard let itemDir = itemDirectoryURL(for: itemID) else { continue }
+            var savedList: [HubSavedCover] = []
+            for img in backupRecord.savedCovers {
+                guard let data = Data(base64Encoded: img.dataBase64), !data.isEmpty else { continue }
+                let safeID = Self.safeKey(for: img.id)
+                guard !safeID.isEmpty else { continue }
+                let cleanExt = img.fileExtension.lowercased().filter(\.isLetter)
+                let safeExt = ["png", "jpg", "jpeg", "webp", "heic", "tiff", "bmp"].contains(cleanExt) ? cleanExt : "img"
+                let fileName = "\(safeID).\(safeExt)"
+                let destURL = itemDir.appendingPathComponent(fileName)
+                do {
+                    try fm.createDirectory(at: itemDir, withIntermediateDirectories: true)
+                    try data.write(to: destURL, options: .atomic)
+                    savedList.append(HubSavedCover(id: img.id, fileName: fileName, label: img.label, addedAt: img.addedAt))
+                    importedCount += 1
+                } catch {
+                    continue
+                }
+            }
+            if !savedList.isEmpty {
+                let validActive = backupRecord.activeCoverID.flatMap { id in
+                    savedList.contains(where: { $0.id == id }) ? id : nil
+                }
+                manifest.entries[itemID] = HubCoverItemRecord(activeCoverID: validActive, savedCovers: savedList)
+            }
+        }
+
+        saveManifest()
+        revision += 1
+        return importedCount
+    }
+
+    /// Mantiene el archivo intacto si pesa ≤ 900 KB; si es enorme, lo reduce a máx. 1620 px para no inflar el JSON.
+    private static func preparedExportData(from rawData: Data, fileExtension: String) -> (Data, String) {
+        guard rawData.count > 900_000,
+              let image = NSImage(data: rawData),
+              let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return (rawData, fileExtension)
+        }
+        let maxSide: CGFloat = 1620
+        let width = CGFloat(cgImage.width)
+        let height = CGFloat(cgImage.height)
+        let scale = min(1.0, maxSide / max(width, height))
+        let targetW = max(1, Int((width * scale).rounded()))
+        let targetH = max(1, Int((height * scale).rounded()))
+
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: targetW,
+            pixelsHigh: targetH,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else {
+            return (rawData, fileExtension)
+        }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSGraphicsContext.current?.imageInterpolation = .high
+        image.draw(in: NSRect(x: 0, y: 0, width: targetW, height: targetH))
+        NSGraphicsContext.restoreGraphicsState()
+
+        let hasAlpha: Bool = switch cgImage.alphaInfo {
+        case .first, .last, .premultipliedFirst, .premultipliedLast, .alphaOnly: true
+        default: false
+        }
+        if hasAlpha, let png = rep.representation(using: .png, properties: [:]) {
+            return png.count < rawData.count ? (png, "png") : (rawData, fileExtension)
+        }
+        if let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.86]) {
+            return jpeg.count < rawData.count ? (jpeg, "jpg") : (rawData, fileExtension)
+        }
+        return (rawData, fileExtension)
     }
 }
 
@@ -178,12 +541,22 @@ struct HubView: View {
                                             onOpenAppOptions(item)
                                         }
                                         Divider()
-                                        Button("Cambiar carátula…") {
+                                        Button("Añadir carátula…") {
                                             coverStore.pickCover(for: item.id, title: item.title)
                                         }
-                                        if coverStore.hasCustomCover(for: item.id) {
-                                            Button("Restaurar carátula") {
-                                                coverStore.removeCover(for: item.id)
+                                        let saved = coverStore.savedCovers(for: item.id)
+                                        if !saved.isEmpty {
+                                            let activeID = coverStore.activeCoverID(for: item.id)
+                                            Menu("Carátula activa") {
+                                                Button(activeID == nil ? "✓ Básica (predeterminada)" : "Básica (predeterminada)") {
+                                                    coverStore.selectCover(id: nil, for: item.id)
+                                                }
+                                                Divider()
+                                                ForEach(saved) { cover in
+                                                    Button(activeID == cover.id ? "✓ \(cover.label)" : cover.label) {
+                                                        coverStore.selectCover(id: cover.id, for: item.id)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -738,14 +1111,14 @@ private struct AppleTVAppTile: View {
                 case .openYouTubeTV:
                     bannerLockup(title: shortBannerTitle) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: isTVMode ? 14 : 11, style: .continuous)
+                            RoundedRectangle(cornerRadius: isTVMode ? 17 : 14, style: .continuous)
                                 .fill(Color(hex: 0xFF0000))
-                                .frame(width: isTVMode ? 62 : 50, height: isTVMode ? 44 : 36)
-                                .shadow(color: Color(hex: 0xFF0000).opacity(0.45), radius: 10, y: 4)
+                                .frame(width: isTVMode ? 78 : 64, height: isTVMode ? 55 : 45)
+                                .shadow(color: Color(hex: 0xFF0000).opacity(0.45), radius: 12, y: 5)
                             Image(systemName: "play.fill")
-                                .font(.system(size: isTVMode ? 21 : 17, weight: .bold))
+                                .font(.system(size: isTVMode ? 26 : 21, weight: .bold))
                                 .foregroundStyle(.white)
-                                .offset(x: 1.5)
+                                .offset(x: 2)
                         }
                     }
 
@@ -754,10 +1127,10 @@ private struct AppleTVAppTile: View {
                         ZStack {
                             Circle()
                                 .fill(Color(hex: 0x1DB954))
-                                .frame(width: isTVMode ? 54 : 44, height: isTVMode ? 54 : 44)
-                                .shadow(color: Color(hex: 0x1DB954).opacity(0.45), radius: 10, y: 4)
+                                .frame(width: isTVMode ? 70 : 58, height: isTVMode ? 70 : 58)
+                                .shadow(color: Color(hex: 0x1DB954).opacity(0.45), radius: 12, y: 5)
                             Image(systemName: "waveform")
-                                .font(.system(size: isTVMode ? 24 : 19, weight: .heavy))
+                                .font(.system(size: isTVMode ? 31 : 25, weight: .heavy))
                                 .foregroundStyle(.black)
                         }
                     }
@@ -769,16 +1142,16 @@ private struct AppleTVAppTile: View {
                                 .resizable()
                                 .interpolation(.high)
                                 .aspectRatio(contentMode: .fit)
-                                .frame(width: isTVMode ? 64 : 52, height: isTVMode ? 64 : 52)
-                                .clipShape(RoundedRectangle(cornerRadius: isTVMode ? 15 : 12, style: .continuous))
-                                .shadow(color: Color.black.opacity(0.45), radius: 10, y: 4)
+                                .frame(width: isTVMode ? 86 : 70, height: isTVMode ? 86 : 70)
+                                .clipShape(RoundedRectangle(cornerRadius: isTVMode ? 19 : 16, style: .continuous))
+                                .shadow(color: Color.black.opacity(0.48), radius: 12, y: 5)
                         } else {
                             ZStack {
-                                RoundedRectangle(cornerRadius: isTVMode ? 15 : 12, style: .continuous)
+                                RoundedRectangle(cornerRadius: isTVMode ? 19 : 16, style: .continuous)
                                     .fill(tileGlowColor.opacity(0.22))
-                                    .frame(width: isTVMode ? 58 : 48, height: isTVMode ? 58 : 48)
+                                    .frame(width: isTVMode ? 74 : 62, height: isTVMode ? 74 : 62)
                                 Image(systemName: item.systemImage)
-                                    .font(.system(size: isTVMode ? 26 : 22, weight: .semibold))
+                                    .font(.system(size: isTVMode ? 32 : 27, weight: .semibold))
                                     .foregroundStyle(.white)
                             }
                         }
@@ -787,11 +1160,11 @@ private struct AppleTVAppTile: View {
                 case .openPackages, .openRadar, .openSettings:
                     bannerLockup(title: shortBannerTitle, muted: !isFocused) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: isTVMode ? 15 : 12, style: .continuous)
+                            RoundedRectangle(cornerRadius: isTVMode ? 18 : 15, style: .continuous)
                                 .fill(Color.white.opacity(isFocused ? 0.14 : 0.08))
-                                .frame(width: isTVMode ? 52 : 44, height: isTVMode ? 52 : 44)
+                                .frame(width: isTVMode ? 64 : 54, height: isTVMode ? 64 : 54)
                             Image(systemName: item.systemImage)
-                                .font(.system(size: isTVMode ? 23 : 19, weight: .semibold))
+                                .font(.system(size: isTVMode ? 28 : 23, weight: .semibold))
                                 .foregroundStyle(isFocused ? theme.accentPrimary : accent.primary.opacity(0.95))
                         }
                     }
@@ -801,15 +1174,15 @@ private struct AppleTVAppTile: View {
     }
 
     private func bannerLockup<Mark: View>(title: String, muted: Bool = false, @ViewBuilder mark: () -> Mark) -> some View {
-        HStack(spacing: isTVMode ? 14 : 11) {
+        HStack(spacing: isTVMode ? 16 : 13) {
             mark()
             Text(title)
-                .font(.system(size: isTVMode ? 27 : 21, weight: .bold, design: .default))
+                .font(.system(size: isTVMode ? 28 : 22, weight: .bold, design: .default))
                 .tracking(-0.5)
                 .foregroundStyle(muted ? theme.textPrimary.opacity(0.82) : Color.white)
                 .lineLimit(1)
-                .minimumScaleFactor(0.72)
+                .minimumScaleFactor(0.68)
         }
-        .padding(.horizontal, isTVMode ? 22 : 16)
+        .padding(.horizontal, isTVMode ? 20 : 14)
     }
 }

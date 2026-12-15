@@ -86,7 +86,13 @@ struct HubAppItem: Identifiable, Sendable, Equatable {
     static func combinedItems(customApps: [CustomHubApp]) -> [HubAppItem] {
         var result = builtInItems
         let insertIndex = 5 // Insertamos las apps del usuario justo después de las apps principales
-        let mappedCustom = customApps.enumerated().map { offset, app in
+        let mappedCustom = customApps
+            .filter { app in
+                app.bundleIdentifier != AppLauncherService.plexServerBundleID
+                    && !app.appPath.hasSuffix("/Plex Media Server.app")
+            }
+            .enumerated()
+            .map { offset, app in
             HubAppItem(
                 id: "custom-\(app.id)",
                 title: app.name,

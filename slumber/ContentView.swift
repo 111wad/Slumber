@@ -104,6 +104,7 @@ struct ContentView: View {
                             onOpenApp: { activateHubItem(optionsItem) },
                             onClose: closeAppOptions
                         )
+                        .zIndex(25)
                         .transition(.opacity.combined(with: .scale(scale: 0.97)))
                     }
                 }
@@ -929,6 +930,14 @@ struct ContentView: View {
             if appOptionsFocusedIndex + 1 < count {
                 appOptionsFocusedIndex += 1
             }
+        case .left:
+            if appOptionsFocusedIndex == baseAppOptionCount(for: item) + 1 {
+                HubCoverStore.shared.cycleCover(for: item.id, step: -1)
+            }
+        case .right:
+            if appOptionsFocusedIndex == baseAppOptionCount(for: item) + 1 {
+                HubCoverStore.shared.cycleCover(for: item.id, step: 1)
+            }
         case .confirm:
             performAppOption(for: item, index: appOptionsFocusedIndex)
         case .back, .options, .menu:
@@ -938,7 +947,7 @@ struct ContentView: View {
         }
     }
 
-    private func appOptionCount(for item: HubAppItem) -> Int {
+    private func baseAppOptionCount(for item: HubAppItem) -> Int {
         switch item.action {
         case .launchExternal(.plex): launcher.isPlexHTPCInstalled ? 5 : 4
         case .openYouTubeTV, .openSpotify, .launchExternal(.infuse): 4
@@ -947,7 +956,25 @@ struct ContentView: View {
         }
     }
 
+    private func appOptionCount(for item: HubAppItem) -> Int {
+        baseAppOptionCount(for: item) + HubCoverStore.shared.optionRowCount(for: item.id)
+    }
+
     private func performAppOption(for item: HubAppItem, index: Int) {
+        let baseCount = baseAppOptionCount(for: item)
+        if index == baseCount {
+            HubCoverStore.shared.pickCover(for: item.id, title: item.title)
+            return
+        }
+        if index == baseCount + 1 && !HubCoverStore.shared.savedCovers(for: item.id).isEmpty {
+            HubCoverStore.shared.cycleCover(for: item.id, step: 1)
+            return
+        }
+        if index == baseCount + 2 && HubCoverStore.shared.activeCoverID(for: item.id) != nil {
+            HubCoverStore.shared.deleteActiveCover(for: item.id)
+            appOptionsFocusedIndex = max(0, appOptionsFocusedIndex - 1)
+            return
+        }
         switch item.action {
         case .launchExternal(.plex):
             switch index {
@@ -1430,11 +1457,7 @@ struct ContentView: View {
         }
 
         if let optionsItem = appOptionsItem {
-            if direction == .up {
-                handleAppOptionsAction(.up, item: optionsItem)
-            } else if direction == .down {
-                handleAppOptionsAction(.down, item: optionsItem)
-            }
+            handleAppOptionsAction(direction.action, item: optionsItem)
             return
         }
 
@@ -1822,7 +1845,9 @@ struct ContentView: View {
             }
         case .openAppOptions:
             guard !isShowingQuitConfirmation && !packageManager.isShowingDetectionModal else { return }
-            if route == .hub, !isQuitButtonFocused, hubItems.indices.contains(hubFocusedIndex) {
+            if appOptionsItem != nil {
+                closeAppOptions()
+            } else if route == .hub, !isQuitButtonFocused, hubItems.indices.contains(hubFocusedIndex) {
                 openAppOptions(hubItems[hubFocusedIndex])
             }
         case .reloadPage:

@@ -53,14 +53,14 @@ enum LaunchOutcome: Sendable, Equatable {
 @MainActor
 @Observable
 final class AppLauncherService {
-    static let plexHTPCBundleID = "tv.plex.htpc"
-    static let plexDesktopBundleID = "tv.plex.desktop"
-    static let plexServerBundleID = "com.plexapp.plexmediaserver"
-    static let braveBundleID = "com.brave.Browser"
-    static let vacuumTubeBundleID = "rocks.shy.VacuumTube"
-    static let vacuumTubeAppPath = "/Applications/VacuumTube.app"
-    static let spotifastBundleID = "rocks.spotifast.Spotifast"
-    static let spotifyBundleID = "com.spotify.client"
+    nonisolated static let plexHTPCBundleID = "tv.plex.htpc"
+    nonisolated static let plexDesktopBundleID = "tv.plex.desktop"
+    nonisolated static let plexServerBundleID = "com.plexapp.plexmediaserver"
+    nonisolated static let braveBundleID = "com.brave.Browser"
+    nonisolated static let vacuumTubeBundleID = "rocks.shy.VacuumTube"
+    nonisolated static let vacuumTubeAppPath = "/Applications/VacuumTube.app"
+    nonisolated static let spotifastBundleID = "rocks.spotifast.Spotifast"
+    nonisolated static let spotifyBundleID = "com.spotify.client"
     /// Sobrescrituras de Qt que pueden alterar el DPI que recibe Plex HTPC.
     /// Al abrir Plex dejamos que Qt/macOS utilicen la escala nativa de la pantalla.
     private static let qtDisplayScalingEnvironmentVariables: Set<String> = [
@@ -74,8 +74,19 @@ final class AppLauncherService {
         "QT_SCALE_FACTOR_ROUNDING_POLICY",
     ]
 
-    static func resolvedVacuumTubeAppURL(customInstallDirectory: String? = nil) -> URL? {
-        if let customDir = customInstallDirectory, !customDir.isEmpty {
+    /// Comprueba rápidamente si una ruta bajo `/Volumes/<Disco>` pertenece a un volumen realmente montado.
+    nonisolated static func isExternalDirectoryAccessible(_ path: String?) -> Bool {
+        guard let path, !path.isEmpty else { return false }
+        let normalized = (path as NSString).standardizingPath
+        guard normalized.hasPrefix("/Volumes/") else { return true }
+        let parts = normalized.split(separator: "/")
+        guard parts.count >= 2 else { return false }
+        let mountURL = URL(fileURLWithPath: "/Volumes/\(parts[1])", isDirectory: true)
+        return (try? mountURL.resourceValues(forKeys: [.isVolumeKey]).isVolume) == true
+    }
+
+    nonisolated static func resolvedVacuumTubeAppURL(customInstallDirectory: String? = nil) -> URL? {
+        if let customDir = customInstallDirectory, isExternalDirectoryAccessible(customDir) {
             let customURL = URL(fileURLWithPath: customDir).appendingPathComponent("VacuumTube.app")
             if FileManager.default.fileExists(atPath: customURL.path) {
                 return customURL
@@ -91,13 +102,13 @@ final class AppLauncherService {
         return nil
     }
 
-    static func resolvedAppURL(
+    nonisolated static func resolvedAppURL(
         bundleIDs: [String],
         appBundleName: String?,
         customInstallDirectory: String?
     ) -> URL? {
         if let appBundleName {
-            if let customDir = customInstallDirectory, !customDir.isEmpty {
+            if let customDir = customInstallDirectory, isExternalDirectoryAccessible(customDir) {
                 let customURL = URL(fileURLWithPath: customDir).appendingPathComponent(appBundleName)
                 if FileManager.default.fileExists(atPath: customURL.path) {
                     return customURL

@@ -294,50 +294,106 @@ final class PackageManagerService {
         return .appUpdated(previousVersion: previous, currentVersion: current)
     }
 
-    /// Detecta en < 1 ms qué apps del catálogo están instaladas y su versión (sin escanear el disco).
-    func refreshLocalStatus() {
-        installedPlexHTPCVersion = installedVersion(
-            forBundleID: AppLauncherService.plexHTPCBundleID,
-            fallbackAppName: "Plex HTPC.app"
-        )
-        installedPlexServerVersion = installedVersion(
-            forBundleID: AppLauncherService.plexServerBundleID,
-            fallbackAppName: "Plex Media Server.app"
-        )
-        isPlexDesktopInstalled = NSWorkspace.shared.urlForApplication(
+    private nonisolated struct LocalStatusSnapshot: Sendable {
+        let plexHTPC: String?
+        let plexServer: String?
+        let plexDesktop: Bool
+        let vacuumTube: String?
+        let brave: String?
+        let spotifast: String?
+        let spotifyOfficial: String?
+        let infuse: String?
+        let steam: String?
+        let isPlexServerRunning: Bool
+    }
+
+    private nonisolated static func collectLocalStatus(customDir: String?) -> LocalStatusSnapshot {
+        let plexHTPC = AppLauncherService.resolvedAppURL(
+            bundleIDs: [AppLauncherService.plexHTPCBundleID],
+            appBundleName: "Plex HTPC.app",
+            customInstallDirectory: customDir
+        ).flatMap { installedVersion(atAppPath: $0.path) }
+        let plexServer = AppLauncherService.resolvedAppURL(
+            bundleIDs: [AppLauncherService.plexServerBundleID],
+            appBundleName: "Plex Media Server.app",
+            customInstallDirectory: customDir
+        ).flatMap { installedVersion(atAppPath: $0.path) }
+        let plexDesktop = NSWorkspace.shared.urlForApplication(
             withBundleIdentifier: AppLauncherService.plexDesktopBundleID
         ).map { !$0.path.contains("/.Trash/") } ?? false
-        if let vacuumURL = AppLauncherService.resolvedVacuumTubeAppURL(customInstallDirectory: customInstallDirectoryPath) {
-            installedVacuumTubeVersion = Self.installedVersion(atAppPath: vacuumURL.path)
-        } else {
-            installedVacuumTubeVersion = nil
-        }
-        installedBraveVersion = installedVersion(
-            forBundleID: AppLauncherService.braveBundleID,
-            fallbackAppName: "Brave Browser.app"
-        )
-        installedSpotifastVersion = installedVersion(
-            forBundleID: AppLauncherService.spotifastBundleID,
-            fallbackAppName: "Spotifast.app"
-        )
-        installedSpotifyOfficialVersion = installedVersion(
-            forBundleID: AppLauncherService.spotifyBundleID,
-            fallbackAppName: "Spotify.app"
-        )
-        installedInfuseVersion = installedVersion(
-            forBundleID: "com.firecore.infuse",
-            fallbackAppName: "Infuse.app"
-        )
-        installedSteamVersion = installedVersion(
-            forBundleID: "com.valvesoftware.steam",
-            fallbackAppName: "Steam.app"
-        )
-        isPlexServerRunning = !NSRunningApplication.runningApplications(
+        let vacuumTube = AppLauncherService.resolvedVacuumTubeAppURL(customInstallDirectory: customDir)
+            .flatMap { installedVersion(atAppPath: $0.path) }
+        let brave = AppLauncherService.resolvedAppURL(
+            bundleIDs: [AppLauncherService.braveBundleID],
+            appBundleName: "Brave Browser.app",
+            customInstallDirectory: customDir
+        ).flatMap { installedVersion(atAppPath: $0.path) }
+        let spotifast = AppLauncherService.resolvedAppURL(
+            bundleIDs: [AppLauncherService.spotifastBundleID],
+            appBundleName: "Spotifast.app",
+            customInstallDirectory: customDir
+        ).flatMap { installedVersion(atAppPath: $0.path) }
+        let spotifyOfficial = AppLauncherService.resolvedAppURL(
+            bundleIDs: [AppLauncherService.spotifyBundleID],
+            appBundleName: "Spotify.app",
+            customInstallDirectory: customDir
+        ).flatMap { installedVersion(atAppPath: $0.path) }
+        let infuse = AppLauncherService.resolvedAppURL(
+            bundleIDs: ["com.firecore.infuse"],
+            appBundleName: "Infuse.app",
+            customInstallDirectory: customDir
+        ).flatMap { installedVersion(atAppPath: $0.path) }
+        let steam = AppLauncherService.resolvedAppURL(
+            bundleIDs: ["com.valvesoftware.steam"],
+            appBundleName: "Steam.app",
+            customInstallDirectory: customDir
+        ).flatMap { installedVersion(atAppPath: $0.path) }
+        let serverRunning = !NSRunningApplication.runningApplications(
             withBundleIdentifier: AppLauncherService.plexServerBundleID
         ).isEmpty
-        if !initialScanEntries.isEmpty || isShowingDetectionModal {
+        return LocalStatusSnapshot(
+            plexHTPC: plexHTPC,
+            plexServer: plexServer,
+            plexDesktop: plexDesktop,
+            vacuumTube: vacuumTube,
+            brave: brave,
+            spotifast: spotifast,
+            spotifyOfficial: spotifyOfficial,
+            infuse: infuse,
+            steam: steam,
+            isPlexServerRunning: serverRunning
+        )
+    }
+
+    private func applyLocalStatus(_ snapshot: LocalStatusSnapshot) {
+        var changed = false
+        if installedPlexHTPCVersion != snapshot.plexHTPC { installedPlexHTPCVersion = snapshot.plexHTPC; changed = true }
+        if installedPlexServerVersion != snapshot.plexServer { installedPlexServerVersion = snapshot.plexServer; changed = true }
+        if isPlexDesktopInstalled != snapshot.plexDesktop { isPlexDesktopInstalled = snapshot.plexDesktop; changed = true }
+        if installedVacuumTubeVersion != snapshot.vacuumTube { installedVacuumTubeVersion = snapshot.vacuumTube; changed = true }
+        if installedBraveVersion != snapshot.brave { installedBraveVersion = snapshot.brave; changed = true }
+        if installedSpotifastVersion != snapshot.spotifast { installedSpotifastVersion = snapshot.spotifast; changed = true }
+        if installedSpotifyOfficialVersion != snapshot.spotifyOfficial { installedSpotifyOfficialVersion = snapshot.spotifyOfficial; changed = true }
+        if installedInfuseVersion != snapshot.infuse { installedInfuseVersion = snapshot.infuse; changed = true }
+        if installedSteamVersion != snapshot.steam { installedSteamVersion = snapshot.steam; changed = true }
+        if isPlexServerRunning != snapshot.isPlexServerRunning { isPlexServerRunning = snapshot.isPlexServerRunning; changed = true }
+        if changed && (!initialScanEntries.isEmpty || isShowingDetectionModal) {
             rebuildSupportedAppsScanEntries()
         }
+    }
+
+    /// Detecta qué apps del catálogo están instaladas y su versión sin escanear el disco.
+    func refreshLocalStatus() {
+        applyLocalStatus(Self.collectLocalStatus(customDir: customInstallDirectoryPath))
+    }
+
+    /// Variante asíncrona fuera del hilo principal para abrir modales (p. ej. `View (-)`) sin micro-congelaciones.
+    func refreshLocalStatusAsync() async {
+        let customDir = customInstallDirectoryPath
+        let snapshot = await Task.detached(priority: .userInitiated) {
+            Self.collectLocalStatus(customDir: customDir)
+        }.value
+        applyLocalStatus(snapshot)
     }
 
     static func inspectInstallDirectory(_ path: String) -> InstallDirectoryStatus {
@@ -929,16 +985,23 @@ final class PackageManagerService {
     }
 
     func loadPlexLibraries() async {
-        refreshLocalStatus()
+        let running = !NSRunningApplication.runningApplications(
+            withBundleIdentifier: AppLauncherService.plexServerBundleID
+        ).isEmpty
+        if isPlexServerRunning != running {
+            isPlexServerRunning = running
+        }
         guard isPlexServerRunning else {
-            plexLibraries = []
+            if !plexLibraries.isEmpty { plexLibraries = [] }
             return
         }
 
         isLoadingPlexLibraries = true
         defer { isLoadingPlexLibraries = false }
 
-        let token = readLocalPlexToken()
+        let token = await Task.detached(priority: .userInitiated) {
+            Self.readLocalPlexToken()
+        }.value
         guard let sectionsURL = URL(string: "http://127.0.0.1:32400/library/sections") else { return }
         var request = URLRequest(url: sectionsURL)
         request.timeoutInterval = 5
@@ -1010,7 +1073,10 @@ final class PackageManagerService {
         var request = URLRequest(url: url)
         request.timeoutInterval = 8
 
-        if let token = readLocalPlexToken() {
+        let token = await Task.detached(priority: .userInitiated) {
+            Self.readLocalPlexToken()
+        }.value
+        if let token {
             request.setValue(token, forHTTPHeaderField: "X-Plex-Token")
         }
 
@@ -1050,6 +1116,11 @@ final class PackageManagerService {
             ?? (bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String)
             ?? selectedURL.deletingPathExtension().lastPathComponent
 
+        if Self.isPlexMediaServerApp(bundleID: bundleID, path: selectedURL.path) {
+            statusBanner = "Plex Media Server no se añade al Hub: inícialo y apágalo desde Opciones (View -) de Plex HTPC."
+            return
+        }
+
         if customApps.contains(where: { $0.appPath == selectedURL.path }) {
             statusBanner = "\(rawName) ya está añadida en Slumber."
             return
@@ -1078,7 +1149,10 @@ final class PackageManagerService {
 
     @discardableResult
     func replaceCustomApps(_ importedApps: [CustomHubApp]) -> (imported: Int, skippedMissing: Int) {
-        let valid = importedApps.filter { FileManager.default.fileExists(atPath: $0.appPath) }
+        let valid = importedApps.filter {
+            FileManager.default.fileExists(atPath: $0.appPath)
+                && !Self.isPlexMediaServerApp(bundleID: $0.bundleIdentifier, path: $0.appPath)
+        }
         let skipped = importedApps.count - valid.count
         customApps = valid
         saveCustomApps()
@@ -1618,7 +1692,7 @@ final class PackageManagerService {
         return ByteCountFormatter.string(fromByteCount: length, countStyle: .file)
     }
 
-    private func readLocalPlexToken() -> String? {
+    private nonisolated static func readLocalPlexToken() -> String? {
         if let token = UserDefaults(suiteName: AppLauncherService.plexServerBundleID)?
             .string(forKey: "PlexOnlineToken"), !token.isEmpty {
             return token
@@ -1705,7 +1779,7 @@ final class PackageManagerService {
         return Self.installedVersion(atAppPath: appURL.path)
     }
 
-    private static func installedVersion(atAppPath path: String) -> String? {
+    private nonisolated static func installedVersion(atAppPath path: String) -> String? {
         guard FileManager.default.fileExists(atPath: path) else {
             return nil
         }
@@ -1726,13 +1800,25 @@ final class PackageManagerService {
         return "Instalada"
     }
 
+    private static func isPlexMediaServerApp(bundleID: String?, path: String) -> Bool {
+        bundleID == AppLauncherService.plexServerBundleID
+            || path.hasSuffix("/Plex Media Server.app")
+    }
+
     private func loadCustomApps() {
         guard let data = UserDefaults.standard.data(forKey: Self.customAppsKey),
               let decoded = try? JSONDecoder().decode([CustomHubApp].self, from: data) else {
             customApps = []
             return
         }
-        customApps = decoded.filter { FileManager.default.fileExists(atPath: $0.appPath) }
+        let filtered = decoded.filter {
+            FileManager.default.fileExists(atPath: $0.appPath)
+                && !Self.isPlexMediaServerApp(bundleID: $0.bundleIdentifier, path: $0.appPath)
+        }
+        customApps = filtered
+        if filtered.count != decoded.count {
+            saveCustomApps()
+        }
     }
 
     private func saveCustomApps() {
