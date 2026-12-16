@@ -67,13 +67,40 @@ nonisolated struct ControllerBatteryStatus: Equatable, Sendable {
     }
 }
 
-struct ConnectedGamepadInfo: Identifiable, Sendable {
+struct ConnectedGamepadInfo: Identifiable, Equatable, Sendable {
     let id: String
     let name: String
     let category: String
     let profileType: String
     let detectedExtras: [String]
     let totalButtonCount: Int
+    var battery: ControllerBatteryStatus? = nil
+    var isWired: Bool = false
+
+    /// Nombre compacto pensado para mostrar 2 o 3 mandos en paralelo sin saturar la barra superior.
+    var shortName: String {
+        var cleaned = name
+            .replacingOccurrences(of: " Wireless Controller", with: "", options: .caseInsensitive)
+            .replacingOccurrences(of: " Controller", with: "", options: .caseInsensitive)
+            .replacingOccurrences(of: " Wireless", with: "", options: .caseInsensitive)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleaned.isEmpty { cleaned = name }
+        if cleaned.count > 18 {
+            return "\(cleaned.prefix(16))…"
+        }
+        return cleaned
+    }
+
+    /// Nombre ultracompacto cuando hay 3 o más mandos (o falta ancho en la barra superior).
+    var ultraShortName: String {
+        let base = shortName
+        if base.count <= 10 { return base }
+        if let firstWord = base.split(separator: " ").first, firstWord.count >= 3 {
+            let word = String(firstWord)
+            return word.count > 10 ? "\(word.prefix(9))…" : word
+        }
+        return "\(base.prefix(9))…"
+    }
 }
 
 enum GamepadDirection: Equatable, Sendable {
@@ -130,6 +157,19 @@ final class GamepadManager {
 
     /// Callback para acciones discretas de navegación (solo se dispara con la app en primer plano).
     @ObservationIgnored var onAction: ((GamepadAction) -> Void)?
+
+    /// Cuando es `true` (en el Hub libre), mantener pulsado `A` ~0,45 s entra en modo organizar apps (estilo móvil)
+    /// y una pulsación corta abre la app al soltar.
+    var isHubConfirmLongPressEnabled: Bool = false {
+        didSet {
+            if !isHubConfirmLongPressEnabled {
+                cancelConfirmHold()
+            }
+        }
+    }
+
+    /// Callback al mantener pulsado `A` en el Hub para entrar en modo organizar (como en móviles/Apple TV).
+    @ObservationIgnored var onConfirmLongPress: (() -> Void)?
 
     /// Callback para traducir botones/cruceta en segundo plano cuando una app controlada (Infuse) está al frente.
     @ObservationIgnored var onBackgroundAction: ((GamepadAction) -> Void)?
@@ -220,8 +260,11 @@ final class GamepadManager {
 
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var previousState = GamepadSnapshot()
-    @ObservationIgnored private var lastGCSnapshot = GamepadSnapshot()
+    @ObservationIgnored private var lastGCSnapshotByID: [String: GamepadSnapshot] = [:]
     @ObservationIgnored private var lastHIDExtras = HIDExtraButtonsState()
+    private(set) var activeControllerID: String?
+    @ObservationIgnored private var confirmHoldTask: Task<Void, Never>?
+    @ObservationIgnored private var confirmLongPressFired: Bool = false
     @ObservationIgnored private var currentProfile: ControllerProfile = .fallbackProfile
     @ObservationIgnored private var activeDirection: GamepadDirection?
     @ObservationIgnored private var directionRepeatTask: Task<Void, Never>?
@@ -235,6 +278,7 @@ final class GamepadManager {
     @ObservationIgnored private var batteryPollingTask: Task<Void, Never>?
     @ObservationIgnored private var hidBatteryMonitor: HIDBatteryMonitor?
     @ObservationIgnored private var hidBatteriesByProduct: [String: ControllerBatteryStatus] = [:]
+    @ObservationIgnored private var hidWiredByProduct: [String: Bool] = [:]
 
     var stickEngageThreshold: Float = 0.52
     var stickReleaseThreshold: Float = 0.30
@@ -261,11 +305,25 @@ final class GamepadManager {
             onBatteryUpdate: { [weak self] productName, status in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
-                    let key = productName.lowercased()
+                    let key = Self.normalizeProductKey(productName)
+                    guard !key.isEmpty else { return }
                     if let status {
                         self.hidBatteriesByProduct[key] = status
                     } else {
                         self.hidBatteriesByProduct.removeValue(forKey: key)
+                    }
+                    self.refreshActiveBattery()
+                }
+            },
+            onTransportUpdate: { [weak self] productName, isWired in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let key = Self.normalizeProductKey(productName)
+                    guard !key.isEmpty else { return }
+                    if let isWired {
+                        self.hidWiredByProduct[key] = isWired
+                    } else {
+                        self.hidWiredByProduct.removeValue(forKey: key)
                     }
                     self.refreshActiveBattery()
                 }
@@ -276,9 +334,12 @@ final class GamepadManager {
                     let prevExtras = self.lastHIDExtras
                     self.lastHIDExtras = extras
                     let label = Self.describeExtraButtonChange(from: prevExtras, to: extras)
-                    let merged = self.mergedSnapshot(gc: self.lastGCSnapshot, hid: extras)
-                    let name = self.activeControllerName == "Ninguno" ? productName : self.activeControllerName
-                    self.handleSnapshot(merged, controllerName: name, description: label)
+                    let targetID = self.matchingControllerID(forProductName: productName) ?? self.activeControllerID ?? productName
+                    let baseGC = self.lastGCSnapshotByID[targetID] ?? GamepadSnapshot()
+                    let prevMerged = self.mergedSnapshot(gc: baseGC, hid: prevExtras)
+                    let merged = self.mergedSnapshot(gc: baseGC, hid: extras)
+                    let name = self.connectedControllers.first(where: { $0.id == targetID })?.name ?? productName
+                    self.handleSnapshot(merged, previousOverride: prevMerged, controllerID: targetID, controllerName: name, description: label)
                 }
             },
             onGyroUpdate: { [weak self] _, sample in
@@ -332,35 +393,109 @@ final class GamepadManager {
         }
     }
 
+    private nonisolated static func normalizeProductKey(_ raw: String?) -> String {
+        (raw ?? "")
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            .unicodeScalars
+            .filter { CharacterSet.alphanumerics.contains($0) }
+            .map(String.init)
+            .joined()
+    }
+
+    private static func controllerIdentifier(for controller: GCController) -> String {
+        let ptr = Unmanaged.passUnretained(controller).toOpaque()
+        return "\(ptr)-\(controller.vendorName ?? "unknown")"
+    }
+
+    private func matchingControllerID(forProductName productName: String) -> String? {
+        let key = Self.normalizeProductKey(productName)
+        guard key.count >= 3 else { return nil }
+        return connectedControllers.first(where: {
+            let ck = Self.normalizeProductKey($0.name)
+            return ck == key || ck.contains(key) || key.contains(ck)
+        })?.id
+    }
+
+    private func isControllerWired(_ controller: GCController) -> Bool {
+        if controller.isAttachedToDevice { return true }
+        let vendorKey = Self.normalizeProductKey(controller.vendorName)
+        guard vendorKey.count >= 3 else { return false }
+        if let exact = hidWiredByProduct[vendorKey] { return exact }
+        if let partial = hidWiredByProduct.first(where: { $0.key.contains(vendorKey) || vendorKey.contains($0.key) }) {
+            return partial.value
+        }
+        return false
+    }
+
+    private func batteryStatus(for controller: GCController, isWired: Bool) -> ControllerBatteryStatus? {
+        // 1. Fuente nativa de macOS (DualSense, DualShock 4, Xbox Series S/X, Switch Pro)
+        if let battery = controller.battery {
+            let level = battery.batteryLevel
+            let hasValidReading = battery.batteryState != .unknown && level > 0
+            if hasValidReading {
+                let isCharging = battery.batteryState == .charging
+                // Si está por cable y no reporta carga activa ni batería real, omitir lectura fantasma
+                if !isWired || isCharging || battery.batteryState == .full {
+                    return ControllerBatteryStatus(
+                        level: max(0, min(1, level)),
+                        isCharging: isCharging,
+                        isFull: battery.batteryState == .full
+                    )
+                }
+                return ControllerBatteryStatus(
+                    level: max(0, min(1, level)),
+                    isCharging: false,
+                    isFull: false
+                )
+            }
+        }
+
+        // 2. Respaldo HID pasivo estrictamente emparejado por nombre (nunca asignar la batería de otro mando)
+        let vendorKey = Self.normalizeProductKey(controller.vendorName)
+        guard vendorKey.count >= 3 else { return nil }
+        if let exact = hidBatteriesByProduct[vendorKey] {
+            return exact
+        }
+        if let partial = hidBatteriesByProduct.first(where: { $0.key.contains(vendorKey) || vendorKey.contains($0.key) }) {
+            return partial.value
+        }
+        return nil
+    }
+
     func refreshActiveBattery() {
-        guard let controller = GCController.controllers().first else {
+        let controllers = GCController.controllers()
+        guard !controllers.isEmpty else {
             activeControllerBattery = nil
             return
         }
 
-        // 1. Fuente nativa de macOS (DualSense, DualShock 4, Xbox Series S/X, Switch Pro)
-        if let battery = controller.battery,
-           battery.batteryState != .unknown || battery.batteryLevel > 0 {
-            let clamped = max(0, min(1, battery.batteryLevel))
-            activeControllerBattery = ControllerBatteryStatus(
-                level: clamped,
-                isCharging: battery.batteryState == .charging,
-                isFull: battery.batteryState == .full
-            )
-            return
+        var batteryByID: [String: ControllerBatteryStatus?] = [:]
+        var wiredByID: [String: Bool] = [:]
+        for controller in controllers {
+            let id = Self.controllerIdentifier(for: controller)
+            let wired = isControllerWired(controller)
+            wiredByID[id] = wired
+            batteryByID[id] = batteryStatus(for: controller, isWired: wired)
         }
 
-        // 2. Respaldo HID pasivo (8BitDo Ultimate 2 Wireless en BLE y mandos HID con BatteryPercent)
-        let vendorKey = (controller.vendorName ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if let exact = hidBatteriesByProduct[vendorKey] {
-            activeControllerBattery = exact
-            return
+        var updated = connectedControllers
+        var changed = false
+        for idx in updated.indices {
+            let id = updated[idx].id
+            let newWired = wiredByID[id] ?? updated[idx].isWired
+            let newBattery = batteryByID[id] ?? nil
+            if updated[idx].isWired != newWired || updated[idx].battery != newBattery {
+                updated[idx].isWired = newWired
+                updated[idx].battery = newBattery
+                changed = true
+            }
         }
-        if let partial = hidBatteriesByProduct.first(where: { !vendorKey.isEmpty && ($0.key.contains(vendorKey) || vendorKey.contains($0.key)) })?.value {
-            activeControllerBattery = partial
-            return
+        if changed {
+            connectedControllers = updated
         }
-        activeControllerBattery = hidBatteriesByProduct.count == 1 ? hidBatteriesByProduct.values.first : nil
+
+        let targetID = activeControllerID ?? updated.first?.id
+        activeControllerBattery = targetID.flatMap { id in updated.first(where: { $0.id == id })?.battery }
     }
 
     private func setupNotifications() {
@@ -411,35 +546,49 @@ final class GamepadManager {
 
     func refreshControllers() {
         let controllers = GCController.controllers()
-        connectedControllers = controllers.enumerated().map { index, controller in
+        let activeIDs = Set(controllers.map { Self.controllerIdentifier(for: $0) })
+        lastGCSnapshotByID = lastGCSnapshotByID.filter { activeIDs.contains($0.key) }
+
+        connectedControllers = controllers.map { controller in
+            let id = Self.controllerIdentifier(for: controller)
             let extras = Self.inspectExtraInputs(on: controller)
             let profileType = String(describing: type(of: controller.physicalInputProfile))
             let buttonCount = controller.input.buttons.count
+            let wired = isControllerWired(controller)
+            let battery = batteryStatus(for: controller, isWired: wired)
             return ConnectedGamepadInfo(
-                id: "\(index)-\(controller.vendorName ?? "unknown")",
-                name: controller.vendorName ?? "Mando genérico",
+                id: id,
+                name: Self.resolvedDisplayName(for: controller),
                 category: controller.productCategory,
                 profileType: profileType,
                 detectedExtras: extras,
-                totalButtonCount: buttonCount
+                totalButtonCount: buttonCount,
+                battery: battery,
+                isWired: wired
             )
         }
 
-        if let first = connectedControllers.first {
-            activeControllerName = first.name
-            detectedExtraInputs = first.detectedExtras
-            activeProfileSummary = "\(first.profileType) · \(first.totalButtonCount) botones reportados por macOS"
-            refreshActiveBattery()
-            onActiveControllerChanged?(first.name)
+        if let current = connectedControllers.first(where: { $0.id == activeControllerID }) ?? connectedControllers.first {
+            let previousName = activeControllerName
+            activeControllerID = current.id
+            activeControllerName = current.name
+            activeControllerBattery = current.battery
+            detectedExtraInputs = current.detectedExtras
+            activeProfileSummary = "\(current.profileType) · \(current.totalButtonCount) botones reportados por macOS"
+            if previousName != current.name {
+                onActiveControllerChanged?(current.name)
+            }
         } else {
+            activeControllerID = nil
             activeControllerName = "Ninguno"
             activeProfileSummary = "Sin mando"
             activeControllerBattery = nil
             detectedExtraInputs = []
             state = GamepadSnapshot()
             previousState = GamepadSnapshot()
-            lastGCSnapshot = GamepadSnapshot()
+            lastGCSnapshotByID.removeAll()
             lastHIDExtras = HIDExtraButtonsState()
+            cancelConfirmHold()
             cancelDirectionRepeat()
             cancelGlobalReturnChord()
             cancelBindingRepeat()
@@ -472,6 +621,7 @@ final class GamepadManager {
 
     private func configure(_ controller: GCController) {
         configureSystemGestures(for: controller)
+        let controllerID = Self.controllerIdentifier(for: controller)
         let controllerName = controller.vendorName ?? "Mando genérico"
         let liveInput = controller.input
 
@@ -484,20 +634,38 @@ final class GamepadManager {
 
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.lastGCSnapshot = snapshot
-                let merged = self.mergedSnapshot(gc: snapshot, hid: self.lastHIDExtras)
-                self.handleSnapshot(merged, controllerName: controllerName, description: description)
+                let previousForThis = self.lastGCSnapshotByID[controllerID] ?? GamepadSnapshot()
+                self.lastGCSnapshotByID[controllerID] = snapshot
+                let shouldMergeHID = controllerName.localizedCaseInsensitiveContains("8bitdo") || self.connectedControllers.count <= 1
+                let merged = shouldMergeHID ? self.mergedSnapshot(gc: snapshot, hid: self.lastHIDExtras) : snapshot
+                self.handleSnapshot(
+                    merged,
+                    previousOverride: shouldMergeHID ? self.mergedSnapshot(gc: previousForThis, hid: self.lastHIDExtras) : previousForThis,
+                    controllerID: controllerID,
+                    controllerName: controllerName,
+                    description: description
+                )
             }
         }
     }
 
     private func handleSnapshot(
         _ snapshot: GamepadSnapshot,
+        previousOverride: GamepadSnapshot? = nil,
+        controllerID: String,
         controllerName: String,
         description: String?
     ) {
-        let previous = previousState
-        activeControllerName = controllerName
+        let previous = previousOverride ?? previousState
+        if activeControllerID != controllerID && hasMeaningfulInput(from: previous, to: snapshot) {
+            activeControllerID = controllerID
+            activeControllerName = controllerName
+            activeControllerBattery = connectedControllers.first(where: { $0.id == controllerID })?.battery
+            onActiveControllerChanged?(controllerName)
+        } else if activeControllerID == nil {
+            activeControllerID = controllerID
+            activeControllerName = controllerName
+        }
         state = snapshot
         previousState = snapshot
 
@@ -588,10 +756,39 @@ final class GamepadManager {
         guard let window = NSApplication.shared.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) else {
             return false
         }
+        let isEdgeToEdge: Bool = {
+            guard let screen = window.screen ?? NSScreen.main else { return false }
+            return window.frame.width >= screen.frame.width - 2
+                && window.frame.height >= screen.frame.height - 48
+        }()
         return window.isVisible
-            && window.styleMask.contains(.fullScreen)
+            && (window.styleMask.contains(.fullScreen) || isEdgeToEdge)
             && window.isOnActiveSpace
             && window.occlusionState.contains(.visible)
+    }
+
+    private static func resolvedDisplayName(for controller: GCController) -> String {
+        let rawVendor = controller.vendorName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let genericNames: Set<String> = [
+            "", "controller", "generic controller", "game controller", "wireless controller", "gamepad"
+        ]
+        if !genericNames.contains(rawVendor.lowercased()) {
+            return rawVendor
+        }
+        if controller.extendedGamepad is GCXboxGamepad {
+            return "Xbox"
+        }
+        if controller.extendedGamepad is GCDualSenseGamepad {
+            return "DualSense"
+        }
+        if controller.extendedGamepad is GCDualShockGamepad {
+            return "DualShock 4"
+        }
+        let category = controller.productCategory.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !genericNames.contains(category.lowercased()) {
+            return category
+        }
+        return "Mando"
     }
 
     private func hasMeaningfulInput(from previous: GamepadSnapshot, to current: GamepadSnapshot) -> Bool {
@@ -916,13 +1113,50 @@ final class GamepadManager {
         case quickMenu
     }
 
+    private func startConfirmHold() {
+        cancelConfirmHold()
+        confirmLongPressFired = false
+        confirmHoldTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard let self,
+                  !Task.isCancelled,
+                  self.isHubConfirmLongPressEnabled,
+                  self.state.buttonA else {
+                return
+            }
+            self.confirmHoldTask = nil
+            self.confirmLongPressFired = true
+            self.onConfirmLongPress?()
+        }
+    }
+
+    private func cancelConfirmHold() {
+        confirmHoldTask?.cancel()
+        confirmHoldTask = nil
+    }
+
     private func emitButtonEdges(
         from previous: GamepadSnapshot,
         to current: GamepadSnapshot,
         target: EmitTarget,
         skipping consumed: Set<MappableControllerButton>
     ) {
-        if !consumed.contains(.a) && !previous.buttonA && current.buttonA { emit(.confirm, target: target) }
+        if !consumed.contains(.a) {
+            if target == .foreground && isHubConfirmLongPressEnabled {
+                if !previous.buttonA && current.buttonA {
+                    startConfirmHold()
+                } else if previous.buttonA && !current.buttonA {
+                    let wasLongPress = confirmLongPressFired
+                    cancelConfirmHold()
+                    confirmLongPressFired = false
+                    if !wasLongPress {
+                        emit(.confirm, target: target)
+                    }
+                }
+            } else if !previous.buttonA && current.buttonA {
+                emit(.confirm, target: target)
+            }
+        }
         if !consumed.contains(.b) && !previous.buttonB && current.buttonB { emit(.back, target: target) }
         if !consumed.contains(.x) && !previous.buttonX && current.buttonX { emit(.secondary, target: target) }
         if !consumed.contains(.y) && !previous.buttonY && current.buttonY { emit(.tertiary, target: target) }

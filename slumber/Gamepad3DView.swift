@@ -618,7 +618,7 @@ final class Gamepad3DCoordinator {
         appliedPalette = theme.palette
 
         switch theme.palette {
-        case .carbonSalvia:
+        case .carbonSalvia, .carbonTartan, .carbonPatchwork:
             shellMaterial.diffuse.contents = NSColor(srgbRed: 0.18, green: 0.24, blue: 0.28, alpha: 1)
             backShellMaterial.diffuse.contents = NSColor(srgbRed: 0.11, green: 0.15, blue: 0.18, alpha: 1)
             accentTrimMaterial.diffuse.contents = NSColor(srgbRed: 0.62, green: 0.64, blue: 0.52, alpha: 1)
@@ -635,6 +635,33 @@ final class Gamepad3DCoordinator {
             activeEmitColor = NSColor(srgbRed: 0.996, green: 0.965, blue: 0.596, alpha: 1) // #FEF698
             secondaryEmitColor = NSColor(srgbRed: 0.988, green: 0.624, blue: 0.227, alpha: 1) // #FC9F3A
             rimLight.color = NSColor(srgbRed: 0.85, green: 0.08, blue: 0.52, alpha: 1)
+
+        case .clusterLabs:
+            shellMaterial.diffuse.contents = NSColor(srgbRed: 0.92, green: 0.92, blue: 0.90, alpha: 1) // porcelana mate
+            backShellMaterial.diffuse.contents = NSColor(srgbRed: 0.80, green: 0.81, blue: 0.84, alpha: 1)
+            accentTrimMaterial.diffuse.contents = NSColor(srgbRed: 0.16, green: 0.32, blue: 1.0, alpha: 1) // #2952FF
+            idleButtonMaterial.diffuse.contents = NSColor(srgbRed: 0.86, green: 0.88, blue: 0.94, alpha: 1)
+            activeEmitColor = NSColor(srgbRed: 0.16, green: 0.32, blue: 1.0, alpha: 1)
+            secondaryEmitColor = NSColor(srgbRed: 0.23, green: 0.39, blue: 0.96, alpha: 1)
+            rimLight.color = NSColor(srgbRed: 0.23, green: 0.39, blue: 0.96, alpha: 1)
+
+        case .oceanicGlass:
+            shellMaterial.diffuse.contents = NSColor(srgbRed: 0.16, green: 0.34, blue: 0.62, alpha: 1)
+            backShellMaterial.diffuse.contents = NSColor(srgbRed: 0.10, green: 0.22, blue: 0.44, alpha: 1)
+            accentTrimMaterial.diffuse.contents = NSColor(srgbRed: 0.72, green: 0.85, blue: 1.0, alpha: 1)
+            idleButtonMaterial.diffuse.contents = NSColor(srgbRed: 0.21, green: 0.42, blue: 0.72, alpha: 1)
+            activeEmitColor = NSColor(srgbRed: 0.92, green: 0.96, blue: 1.0, alpha: 1)
+            secondaryEmitColor = NSColor(srgbRed: 0.58, green: 0.77, blue: 0.99, alpha: 1)
+            rimLight.color = NSColor(srgbRed: 0.85, green: 0.93, blue: 1.0, alpha: 1)
+
+        case .macosGraphite:
+            shellMaterial.diffuse.contents = NSColor(srgbRed: 0.15, green: 0.15, blue: 0.16, alpha: 1)
+            backShellMaterial.diffuse.contents = NSColor(srgbRed: 0.09, green: 0.09, blue: 0.10, alpha: 1)
+            accentTrimMaterial.diffuse.contents = NSColor(srgbRed: 0.96, green: 0.69, blue: 0.25, alpha: 1) // #F5B041
+            idleButtonMaterial.diffuse.contents = NSColor(srgbRed: 0.22, green: 0.22, blue: 0.24, alpha: 1)
+            activeEmitColor = NSColor(srgbRed: 0.96, green: 0.69, blue: 0.25, alpha: 1)
+            secondaryEmitColor = NSColor(srgbRed: 0.96, green: 0.96, blue: 0.96, alpha: 1)
+            rimLight.color = NSColor(srgbRed: 0.96, green: 0.69, blue: 0.25, alpha: 1)
         }
 
         ledDotMaterial.diffuse.contents = activeEmitColor

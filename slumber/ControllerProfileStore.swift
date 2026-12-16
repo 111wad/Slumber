@@ -924,10 +924,13 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
 }
 
 struct SlumberCloudConfigDocument: Codable, Sendable {
-    var schemaVersion: Int = 3
+    var schemaVersion: Int = 4
     var exportedByAppVersion: String? = nil
     var updatedAt: Date
     var selectedPalette: String
+    var animatedBackdropsEnabled: Bool? = nil
+    var hubItemOrder: [String]? = nil
+    var pinnedHubItemIDs: [String]? = nil
     var launchInFullScreen: Bool
     var displayModePreference: String
     var forceExternalAppsFullScreen: Bool
@@ -947,10 +950,13 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
     var customCovers: [String: HubCoverBackupRecord]? = nil
 
     init(
-        schemaVersion: Int = 3,
+        schemaVersion: Int = 4,
         exportedByAppVersion: String? = nil,
         updatedAt: Date,
         selectedPalette: String,
+        animatedBackdropsEnabled: Bool? = nil,
+        hubItemOrder: [String]? = nil,
+        pinnedHubItemIDs: [String]? = nil,
         launchInFullScreen: Bool,
         displayModePreference: String,
         forceExternalAppsFullScreen: Bool,
@@ -973,6 +979,9 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.exportedByAppVersion = exportedByAppVersion
         self.updatedAt = updatedAt
         self.selectedPalette = selectedPalette
+        self.animatedBackdropsEnabled = animatedBackdropsEnabled
+        self.hubItemOrder = hubItemOrder
+        self.pinnedHubItemIDs = pinnedHubItemIDs
         self.launchInFullScreen = launchInFullScreen
         self.displayModePreference = displayModePreference
         self.forceExternalAppsFullScreen = forceExternalAppsFullScreen
@@ -997,7 +1006,10 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
         self.exportedByAppVersion = try c.decodeIfPresent(String.self, forKey: .exportedByAppVersion)
         self.updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
-        self.selectedPalette = try c.decodeIfPresent(String.self, forKey: .selectedPalette) ?? SlumberPalette.carbonSalvia.rawValue
+        self.selectedPalette = try c.decodeIfPresent(String.self, forKey: .selectedPalette) ?? SlumberPalette.macosGraphite.rawValue
+        self.animatedBackdropsEnabled = try c.decodeIfPresent(Bool.self, forKey: .animatedBackdropsEnabled)
+        self.hubItemOrder = try c.decodeIfPresent([String].self, forKey: .hubItemOrder)
+        self.pinnedHubItemIDs = try c.decodeIfPresent([String].self, forKey: .pinnedHubItemIDs)
         self.launchInFullScreen = try c.decodeIfPresent(Bool.self, forKey: .launchInFullScreen) ?? true
         self.displayModePreference = try c.decodeIfPresent(String.self, forKey: .displayModePreference) ?? DisplayModePreference.automatic.rawValue
         self.forceExternalAppsFullScreen = try c.decodeIfPresent(Bool.self, forKey: .forceExternalAppsFullScreen) ?? true
@@ -1279,10 +1291,13 @@ final class ControllerProfileStore {
     ) throws -> Data {
         let exportedCovers = HubCoverStore.shared.exportBackup()
         let doc = SlumberCloudConfigDocument(
-            schemaVersion: 3,
+            schemaVersion: 4,
             exportedByAppVersion: PackageManagerService.currentAppVersionIdentifier,
             updatedAt: Date(),
             selectedPalette: settings.selectedPalette.rawValue,
+            animatedBackdropsEnabled: settings.animatedBackdropsEnabled,
+            hubItemOrder: settings.hubItemOrder.isEmpty ? nil : settings.hubItemOrder,
+            pinnedHubItemIDs: settings.pinnedHubItemIDs.isEmpty ? nil : settings.pinnedHubItemIDs,
             launchInFullScreen: settings.launchInFullScreen,
             displayModePreference: settings.displayModePreference.rawValue,
             forceExternalAppsFullScreen: settings.forceExternalAppsFullScreen,
@@ -1318,8 +1333,21 @@ final class ControllerProfileStore {
             decoder.dateDecodingStrategy = .iso8601
             let doc = try decoder.decode(SlumberCloudConfigDocument.self, from: data)
 
-            if let palette = SlumberPalette(rawValue: doc.selectedPalette) {
+            if doc.selectedPalette == "carbon_tweed" {
+                settings.selectedPalette = .carbonPatchwork
+            } else if doc.selectedPalette == "carbon_tartan" || doc.selectedPalette == "apple_tv_tweed" {
+                settings.selectedPalette = .carbonTartan
+            } else if let palette = SlumberPalette(rawValue: doc.selectedPalette) {
                 settings.selectedPalette = palette
+            }
+            if let animated = doc.animatedBackdropsEnabled {
+                settings.animatedBackdropsEnabled = animated
+            }
+            if let order = doc.hubItemOrder {
+                settings.hubItemOrder = order
+            }
+            if let pinned = doc.pinnedHubItemIDs {
+                settings.pinnedHubItemIDs = pinned
             }
             settings.launchInFullScreen = doc.launchInFullScreen
             if let mode = DisplayModePreference(rawValue: doc.displayModePreference) {

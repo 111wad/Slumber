@@ -2,11 +2,11 @@ import SwiftUI
 
 @main
 struct MyApp: App {
+    @NSApplicationDelegateAdaptor(SlumberAppDelegate.self) private var appDelegate
+
     var body: some Scene {
-        WindowGroup {
-            ContentView()
+        Settings {
+            EmptyView()
         }
-        .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1360, height: 840)
     }
 }

@@ -49,6 +49,7 @@ struct ControllerSettingsView: View {
     @State private var draftMacroAction: SystemControlAction = .openQuickMenu
     @State private var draftMacroRequiresHold: Bool = false
     @State private var isRecordingMacro: Bool = false
+    @Environment(\.slumberTopSafeInset) private var topSafeInset
 
     private var theme: SlumberTheme { settings.theme }
     private var scopes: [ControllerBindingScope] { ControllerBindingScope.allScopes(customApps: customApps) }
@@ -81,7 +82,7 @@ struct ControllerSettingsView: View {
                 bottomControlsBar
             }
             .padding(.horizontal, 34)
-            .padding(.top, 20)
+            .padding(.top, max(20, topSafeInset + 8))
             .padding(.bottom, 18)
 
             if let button = pickerButton {
@@ -150,7 +151,7 @@ struct ControllerSettingsView: View {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 13, weight: .bold))
                     Text(backLabel)
-                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                        .font(.system(size: 13.5, weight: .semibold, design: .default))
                 }
                 .foregroundStyle(theme.textPrimary)
                 .padding(.horizontal, 14)
@@ -163,7 +164,7 @@ struct ControllerSettingsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
                     Text("Configuración de Mandos")
-                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                        .font(.system(size: 24, weight: .bold, design: .default))
                         .foregroundStyle(theme.textPrimary)
 
                     HStack(spacing: 6) {
@@ -171,7 +172,7 @@ struct ControllerSettingsView: View {
                             .fill(isConnected ? theme.connectedIndicator : theme.disconnectedIndicator)
                             .frame(width: 7, height: 7)
                         Text(isConnected ? gamepadManager.activeControllerName : "Sin mando")
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .font(.system(size: 12, weight: .semibold, design: .default))
                             .foregroundStyle(theme.textSecondary)
                     }
                     .padding(.horizontal, 10)
@@ -180,7 +181,7 @@ struct ControllerSettingsView: View {
                 }
 
                 Text("Haz clic en cualquier botón o pulsa A para elegir su acción · Puedes pulsar «Detectar botón» y tocarlo en el mando")
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .font(.system(size: 12, weight: .medium, design: .default))
                     .foregroundStyle(theme.textSecondary)
             }
 
@@ -212,7 +213,7 @@ struct ControllerSettingsView: View {
                     Image(systemName: isCapturingButton ? "dot.radiowaves.left.and.right" : "hand.tap.fill")
                         .font(.system(size: 12.5, weight: .bold))
                     Text(isCapturingButton ? "Pulsa un botón…" : "Detectar botón")
-                        .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                        .font(.system(size: 12.5, weight: .bold, design: .default))
                 }
                 .foregroundStyle(isCapturingButton ? theme.activeBadgeForeground : theme.textPrimary)
                 .padding(.horizontal, 14)
@@ -232,7 +233,7 @@ struct ControllerSettingsView: View {
                     Image(systemName: "cube.transparent.fill")
                         .font(.system(size: 12.5, weight: .bold))
                     Text("Visor 3D")
-                        .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                        .font(.system(size: 12.5, weight: .bold, design: .default))
                 }
                 .foregroundStyle(theme.textPrimary)
                 .padding(.horizontal, 13)
@@ -248,7 +249,7 @@ struct ControllerSettingsView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 Text("PERFIL:")
-                    .font(.system(size: 10.5, weight: .heavy, design: .rounded))
+                    .font(.system(size: 10.5, weight: .heavy, design: .default))
                     .tracking(1.1)
                     .foregroundStyle(theme.textMuted)
                     .padding(.trailing, 2)
@@ -265,7 +266,7 @@ struct ControllerSettingsView: View {
                             Image(systemName: scope.systemImage)
                                 .font(.system(size: 11.5, weight: .bold))
                             Text(scope.displayName)
-                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                                .font(.system(size: 12, weight: .bold, design: .default))
                             if overrideCount > 0 {
                                 Text("\(overrideCount)")
                                     .font(.system(size: 10, weight: .heavy, design: .monospaced))
@@ -291,7 +292,7 @@ struct ControllerSettingsView: View {
 
                 if !activeScope.isGlobal {
                     Text("Las casillas tenues heredan los ajustes Globales")
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                        .font(.system(size: 11.5, weight: .medium, design: .default))
                         .foregroundStyle(theme.textMuted)
                 }
             }
@@ -301,7 +302,7 @@ struct ControllerSettingsView: View {
     private var fixedNavigationHintStrip: some View {
         HStack(spacing: 10) {
             Text("FIJOS:")
-                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                .font(.system(size: 10, weight: .heavy, design: .default))
                 .tracking(1.0)
                 .foregroundStyle(theme.textMuted)
 
@@ -325,10 +326,10 @@ struct ControllerSettingsView: View {
     private func fixedChip(_ key: String, _ label: String) -> some View {
         HStack(spacing: 5) {
             Text(key)
-                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                .font(.system(size: 10, weight: .heavy, design: .default))
                 .foregroundStyle(theme.accentPrimary)
             Text(label)
-                .font(.system(size: 10, weight: .medium, design: .rounded))
+                .font(.system(size: 10, weight: .medium, design: .default))
                 .foregroundStyle(theme.textSecondary)
         }
         .padding(.horizontal, 7)
@@ -407,7 +408,7 @@ struct ControllerSettingsView: View {
                                     Image(systemName: "dot.radiowaves.left.and.right")
                                         .font(.system(size: 11.5, weight: .bold))
                                     Text("Pulsa cualquier botón en tu mando…")
-                                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                                        .font(.system(size: 12, weight: .bold, design: .default))
                                 }
                                 .foregroundStyle(theme.activeBadgeForeground)
                                 .padding(.horizontal, 12)
@@ -418,7 +419,7 @@ struct ControllerSettingsView: View {
                                     Image(systemName: "scope")
                                         .font(.system(size: 11, weight: .bold))
                                     Text(label)
-                                        .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                        .font(.system(size: 11.5, weight: .bold, design: .default))
                                 }
                                 .foregroundStyle(theme.textPrimary)
                                 .padding(.horizontal, 11)
@@ -509,7 +510,7 @@ struct ControllerSettingsView: View {
         return VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text("Macros / Combos")
-                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+                    .font(.system(size: 10, weight: .heavy, design: .default))
                     .tracking(1.0)
                     .textCase(.uppercase)
                     .foregroundStyle(theme.textMuted)
@@ -521,7 +522,7 @@ struct ControllerSettingsView: View {
                         Image(systemName: "plus")
                             .font(.system(size: 10, weight: .heavy))
                         Text("Añadir")
-                            .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                            .font(.system(size: 10.5, weight: .bold, design: .default))
                     }
                     .foregroundStyle(theme.activeBadgeForeground)
                     .padding(.horizontal, 8)
@@ -533,7 +534,7 @@ struct ControllerSettingsView: View {
 
             if scopeMacros.isEmpty {
                 Text("Crea tus propios combos (ej. LB + RB o LT + A) con «+ Añadir».")
-                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .font(.system(size: 10.5, weight: .medium, design: .default))
                     .foregroundStyle(theme.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, 4)
@@ -548,7 +549,7 @@ struct ControllerSettingsView: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         HStack(spacing: 4) {
                                             Text(macro.comboLabel)
-                                                .font(.system(size: 10.5, weight: .heavy, design: .rounded))
+                                                .font(.system(size: 10.5, weight: .heavy, design: .default))
                                                 .foregroundStyle(theme.textPrimary)
                                                 .lineLimit(1)
                                             if macro.requiresHold {
@@ -561,7 +562,7 @@ struct ControllerSettingsView: View {
                                             }
                                         }
                                         Text(macro.action.shortLabel)
-                                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                            .font(.system(size: 10, weight: .semibold, design: .default))
                                             .foregroundStyle(theme.accentPrimary)
                                             .lineLimit(1)
                                     }
@@ -595,11 +596,7 @@ struct ControllerSettingsView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.surfacePanel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(theme.borderSubtle, lineWidth: 1)
-        )
+        .slumberMacOSCardSurface(theme: theme, cornerRadius: 16, fill: theme.surfacePanel)
     }
 
     private var infuseTrackCombosCard: some View {
@@ -608,7 +605,7 @@ struct ControllerSettingsView: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Atajos de Infuse")
-                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+                    .font(.system(size: 10, weight: .heavy, design: .default))
                     .tracking(1.0)
                     .textCase(.uppercase)
                     .foregroundStyle(theme.textMuted)
@@ -617,7 +614,7 @@ struct ControllerSettingsView: View {
                     openNewMacroEditor()
                 } label: {
                     Label("Añadir", systemImage: "plus")
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .font(.system(size: 10, weight: .bold, design: .default))
                         .foregroundStyle(theme.activeBadgeForeground)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
@@ -633,7 +630,7 @@ struct ControllerSettingsView: View {
 
                     if !otherMacros.isEmpty {
                         Text("Otros combos")
-                            .font(.system(size: 9, weight: .heavy, design: .rounded))
+                            .font(.system(size: 9, weight: .heavy, design: .default))
                             .foregroundStyle(theme.textMuted)
                             .textCase(.uppercase)
                             .padding(.top, 2)
@@ -644,10 +641,10 @@ struct ControllerSettingsView: View {
                                 } label: {
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(macro.comboLabel)
-                                            .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                            .font(.system(size: 9.5, weight: .bold, design: .default))
                                             .foregroundStyle(theme.textPrimary)
                                         Text(macro.action.shortLabel)
-                                            .font(.system(size: 9, weight: .semibold, design: .rounded))
+                                            .font(.system(size: 9, weight: .semibold, design: .default))
                                             .foregroundStyle(theme.accentPrimary)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -674,7 +671,7 @@ struct ControllerSettingsView: View {
             .frame(maxHeight: 178)
 
             Text("R2 + ↑: siguiente audio · ←: subtítulos on/off · →: pista siguiente · ↓: configurar.")
-                .font(.system(size: 9, weight: .medium, design: .rounded))
+                .font(.system(size: 9, weight: .medium, design: .default))
                 .foregroundStyle(theme.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -690,7 +687,7 @@ struct ControllerSettingsView: View {
     private func infuseTrackComboSection(_ title: String, slots: [InfuseTrackComboSlot]) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.system(size: 9, weight: .heavy, design: .rounded))
+                .font(.system(size: 9, weight: .heavy, design: .default))
                 .foregroundStyle(theme.textMuted)
                 .textCase(.uppercase)
 
@@ -710,12 +707,12 @@ struct ControllerSettingsView: View {
             } label: {
                 HStack(spacing: 6) {
                     Text(displayMacro.comboLabel)
-                        .font(.system(size: 9.5, weight: .heavy, design: .rounded))
+                        .font(.system(size: 9.5, weight: .heavy, design: .default))
                         .foregroundStyle(theme.textPrimary)
                         .lineLimit(1)
                     Spacer(minLength: 2)
                     Text(action?.shortLabel ?? "Configurar")
-                        .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                        .font(.system(size: 8.5, weight: .bold, design: .default))
                         .foregroundStyle(action == nil ? theme.textMuted : theme.accentPrimary)
                         .lineLimit(1)
                     Image(systemName: "pencil")
@@ -798,10 +795,10 @@ struct ControllerSettingsView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(editingMacroID == nil ? "Nueva macro / combo" : "Editar macro / combo")
-                            .font(.system(size: 20, weight: .bold, design: .rounded))
+                            .font(.system(size: 20, weight: .bold, design: .default))
                             .foregroundStyle(theme.textPrimary)
                         Text("Ámbito: \(activeScope.displayName) · Elige 2 o 3 botones simultáneos")
-                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .font(.system(size: 12, weight: .medium, design: .default))
                             .foregroundStyle(theme.textSecondary)
                     }
                     Spacer()
@@ -818,7 +815,7 @@ struct ControllerSettingsView: View {
                 // 1. Selección / grabación de botones de la macro
                 HStack(spacing: 10) {
                     Text(draftMacroKeys.isEmpty ? "Ningún botón elegido aún" : draftMacroKeys.map(\.label).joined(separator: " + "))
-                        .font(.system(size: 15, weight: .heavy, design: .rounded))
+                        .font(.system(size: 15, weight: .heavy, design: .default))
                         .foregroundStyle(draftMacroKeys.isEmpty ? theme.textMuted : theme.accentPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 14)
@@ -836,7 +833,7 @@ struct ControllerSettingsView: View {
                             Image(systemName: isRecordingMacro ? "stop.circle.fill" : "record.circle")
                                 .font(.system(size: 13, weight: .bold))
                             Text(isRecordingMacro ? "Listo" : "Grabar mando")
-                                .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                                .font(.system(size: 12.5, weight: .bold, design: .default))
                         }
                         .foregroundStyle(isRecordingMacro ? theme.activeBadgeForeground : theme.textPrimary)
                         .padding(.horizontal, 13)
@@ -854,7 +851,7 @@ struct ControllerSettingsView: View {
                             toggleDraftMacroKey(key)
                         } label: {
                             Text(key.label)
-                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                .font(.system(size: 11, weight: .bold, design: .default))
                                 .foregroundStyle(selected ? theme.activeBadgeForeground : theme.textPrimary)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 6)
@@ -867,14 +864,14 @@ struct ControllerSettingsView: View {
                 // 2. Modo de activación
                 HStack(spacing: 10) {
                     Text("Activación:")
-                        .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                        .font(.system(size: 12.5, weight: .bold, design: .default))
                         .foregroundStyle(theme.textSecondary)
 
                     Button {
                         draftMacroRequiresHold = false
                     } label: {
                         Text("Al pulsar")
-                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .font(.system(size: 12, weight: .bold, design: .default))
                             .foregroundStyle(!draftMacroRequiresHold ? theme.activeBadgeForeground : theme.textPrimary)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
@@ -886,7 +883,7 @@ struct ControllerSettingsView: View {
                         draftMacroRequiresHold = true
                     } label: {
                         Text("Mantener 0,5 s (anti-accidente)")
-                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .font(.system(size: 12, weight: .bold, design: .default))
                             .foregroundStyle(draftMacroRequiresHold ? theme.activeBadgeForeground : theme.textPrimary)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
@@ -898,7 +895,7 @@ struct ControllerSettingsView: View {
                 // 3. Acción a ejecutar
                 HStack {
                     Text("Acción:")
-                        .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                        .font(.system(size: 12.5, weight: .bold, design: .default))
                         .foregroundStyle(theme.textSecondary)
 
                     Picker("Acción", selection: $draftMacroAction) {
@@ -921,7 +918,7 @@ struct ControllerSettingsView: View {
                     Spacer()
                     Button("Cancelar", action: closeMacroEditor)
                         .buttonStyle(.plain)
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .font(.system(size: 13, weight: .semibold, design: .default))
                         .foregroundStyle(theme.textSecondary)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 9)
@@ -939,7 +936,7 @@ struct ControllerSettingsView: View {
                         closeMacroEditor()
                     } label: {
                         Text("Guardar macro")
-                            .font(.system(size: 13, weight: .bold, design: .rounded))
+                            .font(.system(size: 13, weight: .bold, design: .default))
                             .foregroundStyle(theme.activeBadgeForeground)
                             .padding(.horizontal, 18)
                             .padding(.vertical, 9)
@@ -952,29 +949,14 @@ struct ControllerSettingsView: View {
             }
             .padding(24)
             .frame(width: 580)
-            .background(
-                LinearGradient(
-                    colors: [theme.surfaceCardFocusedTop, theme.backgroundBase],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                in: RoundedRectangle(cornerRadius: 24, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(colors: theme.focusRingColors, startPoint: .topLeading, endPoint: .bottomTrailing),
-                        lineWidth: 2
-                    )
-            )
-            .shadow(color: theme.focusGlow, radius: 24, y: 8)
+            .slumberMacOSPanelSurface(theme: theme, cornerRadius: 24)
         }
     }
 
     private func groupCard<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                .font(.system(size: 10, weight: .heavy, design: .default))
                 .tracking(1.0)
                 .textCase(.uppercase)
                 .foregroundStyle(theme.textMuted)
@@ -984,11 +966,7 @@ struct ControllerSettingsView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.surfacePanel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(theme.borderSubtle, lineWidth: 1)
-        )
+        .slumberMacOSCardSurface(theme: theme, cornerRadius: 16, fill: theme.surfacePanel)
     }
 
     private func bindingBox(_ button: MappableControllerButton, compact: Bool = false) -> some View {
@@ -1004,12 +982,12 @@ struct ControllerSettingsView: View {
                 if compact {
                     VStack(spacing: 3) {
                         Text(button.badge)
-                            .font(.system(size: 11, weight: .heavy, design: .rounded))
+                            .font(.system(size: 11, weight: .heavy, design: .default))
                             .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
                             .lineLimit(1)
 
                         Text(resolved.action.shortLabel)
-                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .font(.system(size: 10, weight: .semibold, design: .default))
                             .foregroundStyle(
                                 isFocused
                                     ? theme.activeBadgeForeground.opacity(0.9)
@@ -1023,7 +1001,7 @@ struct ControllerSettingsView: View {
                 } else {
                     HStack(spacing: 8) {
                         Text(button.badge)
-                            .font(.system(size: 11.5, weight: .heavy, design: .rounded))
+                            .font(.system(size: 11.5, weight: .heavy, design: .default))
                             .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
                             .frame(minWidth: 52, alignment: .leading)
 
@@ -1035,7 +1013,7 @@ struct ControllerSettingsView: View {
                                     .font(.system(size: 10.5, weight: .bold))
                             }
                             Text(resolved.action.shortLabel)
-                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                .font(.system(size: 11, weight: .bold, design: .default))
                                 .lineLimit(1)
                             Image(systemName: "chevron.up.chevron.down")
                                 .font(.system(size: 8.5, weight: .bold))
@@ -1080,7 +1058,7 @@ struct ControllerSettingsView: View {
     private func telemetryChip(_ title: String, _ value: String) -> some View {
         HStack(spacing: 4) {
             Text(title)
-                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                .font(.system(size: 10, weight: .heavy, design: .default))
                 .foregroundStyle(theme.accentPrimary)
             Text(value)
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
@@ -1145,7 +1123,7 @@ struct ControllerSettingsView: View {
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundStyle(theme.accentPrimary)
                 Text(label)
-                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                    .font(.system(size: 11.5, weight: .semibold, design: .default))
                     .foregroundStyle(theme.textPrimary)
                     .lineLimit(1)
             }
@@ -1201,7 +1179,7 @@ struct ControllerSettingsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 12) {
                     Text(button.badge)
-                        .font(.system(size: 15, weight: .heavy, design: .rounded))
+                        .font(.system(size: 15, weight: .heavy, design: .default))
                         .foregroundStyle(theme.activeBadgeForeground)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
@@ -1209,10 +1187,10 @@ struct ControllerSettingsView: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(button.displayName)
-                            .font(.system(size: 18, weight: .bold, design: .rounded))
+                            .font(.system(size: 18, weight: .bold, design: .default))
                             .foregroundStyle(theme.textPrimary)
                         Text("Ámbito: \(activeScope.displayName)")
-                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .font(.system(size: 12, weight: .medium, design: .default))
                             .foregroundStyle(theme.textSecondary)
                     }
 
@@ -1259,7 +1237,7 @@ struct ControllerSettingsView: View {
 
                             ForEach(SystemControlCategory.categories(forScopeKey: selectedScopeKey)) { category in
                                 Text(category.rawValue)
-                                    .font(.system(size: 10.5, weight: .heavy, design: .rounded))
+                                    .font(.system(size: 10.5, weight: .heavy, design: .default))
                                     .tracking(1.0)
                                     .textCase(.uppercase)
                                     .foregroundStyle(theme.textMuted)
@@ -1299,26 +1277,7 @@ struct ControllerSettingsView: View {
             }
             .padding(22)
             .frame(width: 500)
-            .background(
-                LinearGradient(
-                    colors: [theme.surfaceCardFocusedTop, theme.backgroundBase],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                in: RoundedRectangle(cornerRadius: 24, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: theme.focusRingColors,
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 2
-                    )
-            )
-            .shadow(color: theme.focusGlow, radius: 24, y: 8)
+            .slumberMacOSPanelSurface(theme: theme, cornerRadius: 24)
         }
     }
 
@@ -1340,7 +1299,7 @@ struct ControllerSettingsView: View {
                     .frame(width: 24)
 
                 Text(title)
-                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                    .font(.system(size: 13.5, weight: .semibold, design: .default))
                     .foregroundStyle(isHighlighted ? theme.activeBadgeForeground : theme.textPrimary)
 
                 Spacer()
@@ -1353,10 +1312,8 @@ struct ControllerSettingsView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(
-                isHighlighted ? AnyShapeStyle(theme.activeBadgeBackground) : AnyShapeStyle(theme.surfaceCardTop.opacity(0.65)),
-                in: shape
-            )
+            .background(isHighlighted ? theme.activeBadgeBackground : theme.surfaceCardTop.opacity(0.65), in: shape)
+            .overlay(shape.strokeBorder(isHighlighted ? theme.borderElevated : theme.borderSubtle, lineWidth: isHighlighted ? 1.5 : 1))
         }
         .buttonStyle(.plain)
         .onHover { hovering in

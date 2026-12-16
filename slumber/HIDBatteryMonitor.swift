@@ -28,6 +28,7 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
     private static let reportBufferSize = 64
 
     private let onBatteryUpdate: @Sendable (String, ControllerBatteryStatus?) -> Void
+    private let onTransportUpdate: @Sendable (String, Bool?) -> Void
     private let onExtraButtonsUpdate: @Sendable (String, HIDExtraButtonsState) -> Void
     private let onGyroUpdate: @Sendable (String, HIDGyroMotionSample?) -> Void
     private let stateLock = NSLock()
@@ -73,10 +74,12 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
 
     init(
         onBatteryUpdate: @escaping @Sendable (String, ControllerBatteryStatus?) -> Void,
+        onTransportUpdate: @escaping @Sendable (String, Bool?) -> Void = { _, _ in },
         onExtraButtonsUpdate: @escaping @Sendable (String, HIDExtraButtonsState) -> Void = { _, _ in },
         onGyroUpdate: @escaping @Sendable (String, HIDGyroMotionSample?) -> Void = { _, _ in }
     ) {
         self.onBatteryUpdate = onBatteryUpdate
+        self.onTransportUpdate = onTransportUpdate
         self.onExtraButtonsUpdate = onExtraButtonsUpdate
         self.onGyroUpdate = onGyroUpdate
     }
@@ -168,6 +171,11 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
         let vendorID = intProperty(device, key: kIOHIDVendorIDKey) ?? 0
         let rawProduct = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String
         let productName = rawProduct?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Gamepad"
+        if let transport = (IOHIDDeviceGetProperty(device, kIOHIDTransportKey as CFString) as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !transport.isEmpty {
+            let isWired = transport.localizedCaseInsensitiveContains("usb")
+            onTransportUpdate(productName, isWired)
+        }
 
         // 1. Propiedad BatteryPercent estándar en IORegistry (p. ej. mandos BLE genéricos/GameSir)
         if let percent = readIORegistryBatteryPercent(for: device) {
@@ -210,6 +218,7 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
         let key = Unmanaged.passUnretained(device).toOpaque()
         if let tracked = trackedDevices.removeValue(forKey: key) {
             onBatteryUpdate(tracked.productName, nil)
+            onTransportUpdate(tracked.productName, nil)
             onExtraButtonsUpdate(tracked.productName, HIDExtraButtonsState())
             if tracked.productID == 0x6012, isGyroReportingEnabled {
                 onGyroUpdate(tracked.productName, nil)
@@ -217,6 +226,7 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
         } else if let productName = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String {
             let trimmed = productName.trimmingCharacters(in: .whitespacesAndNewlines)
             onBatteryUpdate(trimmed, nil)
+            onTransportUpdate(trimmed, nil)
             onExtraButtonsUpdate(trimmed, HIDExtraButtonsState())
         }
     }

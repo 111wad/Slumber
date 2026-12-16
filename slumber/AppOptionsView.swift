@@ -17,8 +17,11 @@ struct AppOptionsView: View {
     let launcher: AppLauncherService
     let accessibilityControl: AccessibilityControlService
     let displayMode: ActiveDisplayMode
+    let orderedHubItems: [HubAppItem]
     @Binding var focusedIndex: Int
     let onOpenApp: () -> Void
+    let onHubItemsReordered: (Int, String) -> Void
+    let onStartReordering: (HubAppItem) -> Void
     let onClose: () -> Void
 
     @State private var cachedPlexResolution: String?
@@ -337,48 +340,97 @@ struct AppOptionsView: View {
             ]
         }
 
-        let savedCovers = coverStore.savedCovers(for: item.id)
-        let activeCoverID = coverStore.activeCoverID(for: item.id)
+        let dockCount = displayMode.hubColumnCount
+        let isPinned = settings.isPinnedInDock(item.id)
+        let currentIndex = orderedHubItems.firstIndex(where: { $0.id == item.id }) ?? 0
         result.append(
             AppOptionActionItem(
                 id: result.count,
-                title: "Añadir carátula personalizada",
-                subtitle: "Resolución ideal: \(HubCoverStore.recommendedResolutionSummary) · PNG, JPG o WebP. Se guarda una copia interna (no se pierde si borras la original) y se incluye al exportar.",
-                systemImage: "photo.badge.plus",
-                trailingLabel: "+ Añadir",
+                title: isPinned ? "Quitar del Dock de favoritos" : "Fijar en el Dock principal",
+                subtitle: isPinned
+                    ? "Fijada en la posición #\(currentIndex + 1) del Dock · Pulsa para bajarla debajo del Dock"
+                    : "La coloca en las primeras plazas del Dock superior con icono de chincheta (máx. \(dockCount))",
+                systemImage: isPinned ? "pin.slash.fill" : "pin.fill",
+                trailingLabel: isPinned ? "Fijada · #\(currentIndex + 1)" : "Fijar",
                 perform: {
-                    coverStore.pickCover(for: item.id, title: item.title)
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                        if let outcome = settings.togglePinInDock(item.id, orderedItems: orderedHubItems, dockCount: dockCount) {
+                            let message: String
+                            if outcome.isPinned {
+                                if let displaced = outcome.displacedTitle {
+                                    message = "\(item.title) fijada en el Dock (#\(outcome.newIndex + 1)) · \(displaced) pasó abajo"
+                                } else {
+                                    message = "\(item.title) fijada en el Dock (#\(outcome.newIndex + 1))"
+                                }
+                            } else {
+                                message = "\(item.title) quitada del Dock"
+                            }
+                            onHubItemsReordered(outcome.newIndex, message)
+                        }
+                    }
                 }
             )
         )
-        if !savedCovers.isEmpty {
-            result.append(
-                AppOptionActionItem(
-                    id: result.count,
-                    title: "Carátula activa",
-                    subtitle: "Alterna con A o ←→ entre la básica y tus \(savedCovers.count) carátula(s) guardada(s)",
-                    systemImage: "photo.on.rectangle.angled",
-                    trailingLabel: coverStore.activeCoverSummary(for: item.id),
-                    perform: {
-                        coverStore.cycleCover(for: item.id, step: 1)
-                    }
-                )
+        result.append(
+            AppOptionActionItem(
+                id: result.count,
+                title: "Organizar y mover en el Hub",
+                subtitle: "Activa el modo móvil: mueve libremente con ↑↓←→ o arrastra con el ratón (subir a la fila superior la fija en el Dock). También puedes mantener pulsado A en el Hub.",
+                systemImage: "arrow.up.and.down.and.arrow.left.and.right",
+                trailingLabel: "Organizar",
+                perform: {
+                    onClose()
+                    onStartReordering(item)
+                }
             )
-        }
-        if activeCoverID != nil {
-            result.append(
-                AppOptionActionItem(
-                    id: result.count,
-                    title: "Eliminar carátula seleccionada",
-                    subtitle: "Borra solo esta imagen guardada (el resto de tu historial y la básica se mantienen)",
-                    systemImage: "trash",
-                    trailingLabel: "Eliminar",
-                    perform: {
-                        coverStore.deleteActiveCover(for: item.id)
-                        focusedIndex = max(0, focusedIndex - 1)
-                    }
+        )
+
+        let activeThemeAppearance: HubCoverAppearance = theme.usesLightCovers ? .light : .dark
+        for row in coverStore.optionRows(for: item.id) {
+            switch row {
+            case .add(let appearance):
+                let isCurrentThemeMode = appearance == activeThemeAppearance
+                result.append(
+                    AppOptionActionItem(
+                        id: result.count,
+                        title: "Añadir carátula · \(appearance.label)",
+                        subtitle: "\(isCurrentThemeMode ? "Se usa con tu tema actual · " : "Se aplica al cambiar a un tema \(appearance.shortLabel.lowercased()) · ")Ideal: \(HubCoverStore.recommendedResolutionSummary). Se guarda copia interna e incluye al exportar.",
+                        systemImage: appearance.systemImage,
+                        trailingLabel: "+ \(appearance.shortLabel)",
+                        perform: {
+                            coverStore.pickCover(for: item.id, title: item.title, appearance: appearance)
+                        }
+                    )
                 )
-            )
+            case .select(let appearance):
+                let count = coverStore.savedCovers(for: item.id, appearance: appearance).count
+                result.append(
+                    AppOptionActionItem(
+                        id: result.count,
+                        title: "Carátula \(appearance.adjective) activa",
+                        subtitle: "Alterna con A o ←→ entre la básica y tus \(count) carátula(s) guardada(s) para \(appearance.label.lowercased())",
+                        systemImage: "photo.on.rectangle.angled",
+                        trailingLabel: coverStore.activeCoverSummary(for: item.id, appearance: appearance),
+                        perform: {
+                            coverStore.cycleCover(for: item.id, appearance: appearance, step: 1)
+                        }
+                    )
+                )
+            case .delete(let appearance):
+                result.append(
+                    AppOptionActionItem(
+                        id: result.count,
+                        title: "Eliminar carátula \(appearance.adjective) seleccionada",
+                        subtitle: "Borra solo esta imagen de \(appearance.label.lowercased()) (el resto del historial y la básica se mantienen)",
+                        systemImage: "trash",
+                        trailingLabel: "Eliminar",
+                        perform: {
+                            coverStore.deleteActiveCover(for: item.id, appearance: appearance)
+                            focusedIndex = max(0, focusedIndex - 1)
+                        }
+                    )
+                )
+            }
         }
         return result
     }
@@ -405,7 +457,7 @@ struct AppOptionsView: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.68)
+            Color.black.opacity(theme.isLight ? 0.30 : 0.68)
                 .ignoresSafeArea()
                 .onTapGesture(perform: onClose)
 
@@ -413,11 +465,12 @@ struct AppOptionsView: View {
                 HStack(spacing: 14) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Opciones · \(item.title)")
-                            .font(.system(size: 24, weight: .bold, design: .rounded))
+                            .font(theme.titleFont(size: 24, weight: .semibold))
+                            .tracking(-0.4)
                             .foregroundStyle(theme.textPrimary)
 
                         Text("Ajustes propios de esta aplicación")
-                            .font(.system(size: 13, weight: .medium, design: .rounded))
+                            .font(.system(size: 13, weight: .medium, design: .default))
                             .foregroundStyle(theme.textSecondary)
                     }
 
@@ -425,11 +478,11 @@ struct AppOptionsView: View {
 
                     Button("Cerrar (B)", action: onClose)
                         .buttonStyle(.plain)
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .font(.system(size: 12.5, weight: .semibold, design: .default))
                         .foregroundStyle(theme.textPrimary)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(theme.surfacePill, in: Capsule())
+                        .slumberMacOSPillSurface(theme: theme)
                 }
 
                 if packageManager.isBusy {
@@ -437,7 +490,7 @@ struct AppOptionsView: View {
                         HStack {
                             ProgressView().controlSize(.small).tint(theme.accentPrimary)
                             Text(packageManager.busyStatusText)
-                                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                                .font(.system(size: 12.5, weight: .semibold, design: .default))
                                 .foregroundStyle(theme.textPrimary)
                             Spacer()
                             if let speed = packageManager.downloadSpeedText {
@@ -451,16 +504,16 @@ struct AppOptionsView: View {
                         }
                     }
                     .padding(12)
-                    .background(theme.backgroundBase.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .slumberMacOSCalloutSurface(theme: theme, cornerRadius: 14)
                 } else if let status = packageManager.statusBanner,
                           item.action == .launchExternal(.plex) || item.action == .openYouTubeTV {
                     Text(status)
-                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(theme.accentPrimary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
+                        .font(.system(size: 12.5, weight: .medium, design: .default))
+                        .foregroundStyle(theme.textPrimary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(theme.backgroundBase.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .slumberMacOSCalloutSurface(theme: theme, cornerRadius: 14)
                 }
 
                 // Bibliotecas activas de Plex Media Server (solo en Opciones de Plex)
@@ -470,21 +523,27 @@ struct AppOptionsView: View {
 
                 ScrollViewReader { proxy in
                     ScrollView(.vertical, showsIndicators: false) {
-                        VStack(spacing: 10) {
-                            ForEach(actions) { action in
-                                optionRow(action)
-                                    .id(action.id)
+                        VStack(spacing: 12) {
+                            VStack(spacing: 2) {
+                                ForEach(actions) { action in
+                                    optionRow(action)
+                                        .id(action.id)
+                                    if action.id < actions.count - 1 {
+                                        SlumberHairlineDivider(theme: theme)
+                                    }
+                                }
                             }
-                            if !coverStore.savedCovers(for: item.id).isEmpty {
+                            .padding(6)
+                            .slumberMacOSGroupSurface(theme: theme, cornerRadius: 16)
+
+                            if coverStore.hasAnySavedCovers(for: item.id) {
                                 coverGalleryStrip
-                                    .padding(.top, 4)
+                                    .padding(.top, 2)
                             }
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
+                        .padding(.vertical, 2)
                     }
-                    .padding(.horizontal, -8)
-                    .frame(maxHeight: 380)
+                    .frame(maxHeight: 400)
                     .onChange(of: focusedIndex) { _, newValue in
                         withAnimation(.easeOut(duration: 0.2)) {
                             proxy.scrollTo(newValue, anchor: .center)
@@ -501,26 +560,7 @@ struct AppOptionsView: View {
             }
             .padding(26)
             .frame(maxWidth: 680)
-            .background(
-                LinearGradient(
-                    colors: [theme.surfaceCardFocusedTop, theme.backgroundBase],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                in: RoundedRectangle(cornerRadius: 26, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: theme.focusRingColors,
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 2
-                    )
-            )
-            .shadow(color: theme.focusGlow, radius: 28, y: 12)
+            .slumberMacOSPanelSurface(theme: theme, cornerRadius: 24)
 
             if let confirmation = packageManager.pendingConfirmation {
                 PackageConfirmationModal(
@@ -549,48 +589,59 @@ struct AppOptionsView: View {
     }
 
     private var coverGalleryStrip: some View {
-        let saved = coverStore.savedCovers(for: item.id)
-        let activeID = coverStore.activeCoverID(for: item.id)
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("HISTORIAL DE CARÁTULAS (\(saved.count + 1)) · \(HubCoverStore.recommendedResolutionSummary)")
-                .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                .tracking(0.6)
-                .foregroundStyle(theme.textMuted)
-                .lineLimit(1)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    coverThumbButton(label: "Básica", isSelected: activeID == nil) {
-                        ZStack {
-                            LinearGradient(
-                                colors: [theme.surfaceCardFocusedTop, theme.surfaceCardBottom],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                            Image(systemName: item.systemImage)
-                                .font(.system(size: 20, weight: .semibold))
-                                .foregroundStyle(theme.accentPrimary)
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(HubCoverAppearance.allCases, id: \.self) { appearance in
+                let saved = coverStore.savedCovers(for: item.id, appearance: appearance)
+                if !saved.isEmpty {
+                    let activeID = coverStore.activeCoverID(for: item.id, appearance: appearance)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 6) {
+                            Image(systemName: appearance.systemImage)
+                                .font(.system(size: 10, weight: .semibold))
+                            Text("HISTORIAL · \(appearance.label.uppercased()) (\(saved.count + 1))")
+                                .font(.system(size: 10.5, weight: .semibold, design: .default))
+                                .tracking(0.6)
                         }
-                    } action: {
-                        coverStore.selectCover(id: nil, for: item.id)
-                    }
+                        .foregroundStyle(theme.textMuted)
 
-                    ForEach(saved) { cover in
-                        coverThumbButton(label: cover.label, isSelected: activeID == cover.id) {
-                            if let img = coverStore.image(for: item.id, cover: cover) {
-                                Image(nsImage: img)
-                                    .resizable()
-                                    .scaledToFill()
-                            } else {
-                                theme.surfacePill
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 10) {
+                                coverThumbButton(label: "Básica", isSelected: activeID == nil) {
+                                    ZStack {
+                                        LinearGradient(
+                                            colors: appearance == .light
+                                                ? [Color(hex: 0xF5F7FA), Color(hex: 0xE5EAF2)]
+                                                : [Color(hex: 0x262930), Color(hex: 0x15171B)],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
+                                        Image(systemName: item.systemImage)
+                                            .font(.system(size: 20, weight: .semibold))
+                                            .foregroundStyle(appearance == .light ? Color(hex: 0x1E293B) : theme.accentPrimary)
+                                    }
+                                } action: {
+                                    coverStore.selectCover(id: nil, for: item.id, appearance: appearance)
+                                }
+
+                                ForEach(saved) { cover in
+                                    coverThumbButton(label: cover.label, isSelected: activeID == cover.id) {
+                                        if let img = coverStore.image(for: item.id, cover: cover) {
+                                            Image(nsImage: img)
+                                                .resizable()
+                                                .scaledToFill()
+                                        } else {
+                                            theme.surfacePill
+                                        }
+                                    } action: {
+                                        coverStore.selectCover(id: cover.id, for: item.id, appearance: appearance)
+                                    }
+                                }
                             }
-                        } action: {
-                            coverStore.selectCover(id: cover.id, for: item.id)
+                            .padding(.vertical, 2)
+                            .padding(.horizontal, 2)
                         }
                     }
                 }
-                .padding(.vertical, 2)
-                .padding(.horizontal, 2)
             }
         }
         .padding(.horizontal, 4)
@@ -621,7 +672,7 @@ struct AppOptionsView: View {
                         }
                     }
                 Text(label)
-                    .font(.system(size: 10.5, weight: isSelected ? .bold : .medium, design: .rounded))
+                    .font(.system(size: 10.5, weight: isSelected ? .bold : .medium, design: .default))
                     .foregroundStyle(isSelected ? theme.textPrimary : theme.textSecondary)
                     .lineLimit(1)
                     .frame(width: 108)
@@ -634,7 +685,7 @@ struct AppOptionsView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Label("Bibliotecas activas en Plex Media Server", systemImage: "books.vertical.fill")
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .font(.system(size: 12, weight: .bold, design: .default))
                     .foregroundStyle(theme.textSecondary)
                 Spacer()
                 if packageManager.isLoadingPlexLibraries {
@@ -646,7 +697,7 @@ struct AppOptionsView: View {
                 Text(packageManager.isPlexServerRunning
                      ? "No se pudieron leer las bibliotecas locales (comprueba sesión en Plex Media Server en el puerto 32400)."
                      : "Plex Media Server está detenido. Pulsa «Iniciar Plex Media Server» para ver tus bibliotecas.")
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .font(.system(size: 12, weight: .medium, design: .default))
                     .foregroundStyle(theme.textMuted)
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 185), spacing: 8)], spacing: 8) {
@@ -657,7 +708,7 @@ struct AppOptionsView: View {
                                 .foregroundStyle(theme.accentPrimary)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(lib.title)
-                                    .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                                    .font(.system(size: 12.5, weight: .bold, design: .default))
                                     .foregroundStyle(theme.textPrimary)
                                     .lineLimit(1)
                                 Text(lib.countLabel)
@@ -686,21 +737,17 @@ struct AppOptionsView: View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
         return HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isFocused ? theme.activeBadgeBackground : theme.surfacePill)
-                    .frame(width: 38, height: 38)
-                Image(systemName: action.systemImage)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
-            }
+            Image(systemName: action.systemImage)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+                .slumberMacOSIconBadge(theme: theme, size: 38, cornerRadius: 10, isFocused: isFocused)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(action.title)
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .font(.system(size: 14.5, weight: .semibold, design: .default))
                     .foregroundStyle(theme.textPrimary)
                 Text(action.subtitle)
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .font(.system(size: 12, weight: .regular, design: .default))
                     .foregroundStyle(theme.textSecondary)
                     .lineLimit(2)
             }
@@ -708,28 +755,15 @@ struct AppOptionsView: View {
             Spacer()
 
             Text(action.trailingLabel)
-                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .font(.system(size: 12, weight: .semibold, design: .default))
                 .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(isFocused ? theme.activeBadgeBackground : theme.surfacePill, in: Capsule())
+                .slumberMacOSPillSurface(theme: theme, isEmphasized: isFocused)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(
-            isFocused ? theme.surfaceCardFocusedTop : theme.surfaceCardTop,
-            in: shape
-        )
-        .overlay(
-            shape.strokeBorder(
-                LinearGradient(
-                    colors: isFocused ? theme.focusRingColors : [theme.borderSubtle, theme.borderSubtle],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: isFocused ? 2 : 1
-            )
-        )
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .slumberMacOSGroupedRow(theme: theme, cornerRadius: 12, isFocused: isFocused)
         .contentShape(shape)
         .onHover { hovering in
             if hovering { focusedIndex = action.id }
@@ -761,16 +795,16 @@ struct PackageConfirmationModal: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Confirmar instalación")
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
+                            .font(.system(size: 22, weight: .bold, design: .default))
                             .foregroundStyle(theme.textPrimary)
                         Text(info.title)
-                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            .font(.system(size: 14, weight: .semibold, design: .default))
                             .foregroundStyle(theme.accentSecondary)
                     }
                 }
 
                 Text(info.summary)
-                    .font(.system(size: 13.5, weight: .medium, design: .rounded))
+                    .font(.system(size: 13.5, weight: .medium, design: .default))
                     .foregroundStyle(theme.textSecondary)
 
                 VStack(spacing: 8) {
@@ -787,7 +821,7 @@ struct PackageConfirmationModal: View {
 
                     Button("Cancelar (B)", action: onCancel)
                         .buttonStyle(.plain)
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .font(.system(size: 14, weight: .semibold, design: .default))
                         .foregroundStyle(theme.textPrimary)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 10)
@@ -795,7 +829,7 @@ struct PackageConfirmationModal: View {
 
                     Button("Descargar e instalar (A)", action: onConfirm)
                         .buttonStyle(.plain)
-                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .font(.system(size: 14, weight: .bold, design: .default))
                         .foregroundStyle(theme.activeBadgeForeground)
                         .padding(.horizontal, 20)
                         .padding(.vertical, 10)
@@ -805,33 +839,14 @@ struct PackageConfirmationModal: View {
             }
             .padding(28)
             .frame(maxWidth: 560)
-            .background(
-                LinearGradient(
-                    colors: [theme.surfaceCardFocusedTop, theme.backgroundBase],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                in: RoundedRectangle(cornerRadius: 24, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: theme.focusRingColors,
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 2
-                    )
-            )
-            .shadow(color: theme.focusGlow, radius: 28, y: 10)
+            .slumberMacOSPanelSurface(theme: theme, cornerRadius: 24)
         }
     }
 
     private func infoLine(_ label: String, value: String) -> some View {
         HStack {
             Text(label)
-                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                .font(.system(size: 12.5, weight: .semibold, design: .default))
                 .foregroundStyle(theme.textMuted)
             Spacer()
             Text(value)

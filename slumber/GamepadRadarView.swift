@@ -54,7 +54,7 @@ struct GamepadRadarView: View {
                                         .font(.system(size: 12, weight: .bold))
                                         .foregroundStyle(theme.activeBadgeForeground)
                                     Text(autoFocusLabel)
-                                        .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                                        .font(.system(size: 12.5, weight: .bold, design: .default))
                                         .foregroundStyle(theme.activeBadgeForeground)
                                 }
                                 .padding(.horizontal, 13)
@@ -80,7 +80,7 @@ struct GamepadRadarView: View {
                                     Image(systemName: preset.systemImage)
                                         .font(.system(size: 11.5, weight: .bold))
                                     Text(preset.label)
-                                        .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                        .font(.system(size: 11.5, weight: .bold, design: .default))
                                 }
                                 .foregroundStyle(selected ? theme.activeBadgeForeground : theme.textPrimary)
                                 .padding(.horizontal, 12)
@@ -166,7 +166,7 @@ struct GamepadRadarView: View {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 14, weight: .bold))
                     Text(backLabel)
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .font(.system(size: 14, weight: .semibold, design: .default))
                 }
                 .foregroundStyle(theme.textPrimary)
                 .padding(.horizontal, 16)
@@ -178,16 +178,16 @@ struct GamepadRadarView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Visor 3D de Mandos")
-                    .font(.system(size: 26, weight: .bold, design: .rounded))
+                    .font(.system(size: 26, weight: .bold, design: .default))
                     .foregroundStyle(theme.textPrimary)
 
                 if manager.connectedControllers.isEmpty {
                     Text("Ningún mando conectado · Enciende tu mando en Bluetooth o 2.4G")
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                        .font(.system(size: 13, weight: .medium, design: .default))
                         .foregroundStyle(theme.textSecondary)
                 } else {
                     Text("Conectado: \(manager.activeControllerName) · \(manager.activeProfileSummary)")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .font(.system(size: 13, weight: .semibold, design: .default))
                         .foregroundStyle(theme.connectedIndicator)
                 }
             }
@@ -214,7 +214,7 @@ struct GamepadRadarView: View {
             }
 
             Label("Segundo plano activo", systemImage: "antenna.radiowaves.left.and.right")
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .font(.system(size: 12, weight: .semibold, design: .default))
                 .foregroundStyle(theme.textPrimary)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
@@ -228,28 +228,28 @@ struct GamepadRadarView: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("PERFIL ACTIVO DEL MANDO")
-                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                    .font(.system(size: 10.5, weight: .bold, design: .default))
                     .tracking(1.2)
                     .foregroundStyle(theme.textMuted)
                 Spacer()
                 Text(profile.modelName)
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .font(.system(size: 12, weight: .bold, design: .default))
                     .foregroundStyle(theme.accentPrimary)
             }
 
             HStack(spacing: 12) {
                 Text("Zona muerta: \(profile.deadzone.displayName)")
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .font(.system(size: 12, weight: .semibold, design: .default))
                     .foregroundStyle(theme.textPrimary)
                 Text("·")
                     .foregroundStyle(theme.textMuted)
                 Text("Puntero: \(profile.rescueCursorSpeed.displayName)")
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .font(.system(size: 12, weight: .semibold, design: .default))
                     .foregroundStyle(theme.textPrimary)
             }
 
             Text(profile.notes)
-                .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                .font(.system(size: 11.5, weight: .medium, design: .default))
                 .foregroundStyle(theme.textSecondary)
                 .lineLimit(2)
 
@@ -267,13 +267,13 @@ struct GamepadRadarView: View {
     private var eventLogSection: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text("ÚLTIMAS PULSACIONES EN VIVO")
-                .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                .font(.system(size: 10.5, weight: .bold, design: .default))
                 .tracking(1.2)
                 .foregroundStyle(theme.textMuted)
 
             if manager.eventLog.isEmpty {
                 Text("Pulsa cualquier botón, mueve sticks o aprieta gatillos para animar el mando 3D…")
-                    .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                    .font(.system(size: 12.5, weight: .medium, design: .default))
                     .foregroundStyle(theme.textSecondary)
             } else {
                 ForEach(Array(manager.eventLog.prefix(3).enumerated()), id: \.offset) { _, line in
@@ -310,7 +310,7 @@ struct GamepadRadarView: View {
             Spacer()
 
             Text("Pulsa cualquier botón para hacer mini zoom automático · Ajustes del mando en la pantalla anterior")
-                .font(.system(size: 12, weight: .medium, design: .rounded))
+                .font(.system(size: 12, weight: .medium, design: .default))
                 .foregroundStyle(theme.textMuted)
         }
         .padding(.horizontal, 18)
@@ -322,7 +322,7 @@ struct GamepadRadarView: View {
     private func analogPill(title: String, text: String, active: Bool) -> some View {
         HStack(spacing: 6) {
             Text(title)
-                .font(.system(size: 11, weight: .heavy, design: .rounded))
+                .font(.system(size: 11, weight: .heavy, design: .default))
                 .foregroundStyle(active ? theme.activeBadgeForeground : theme.accentPrimary)
             Text(text)
                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
@@ -339,7 +339,7 @@ struct GamepadRadarView: View {
 
     private func miniStatusPill(_ label: String, active: Bool) -> some View {
         Text(label)
-            .font(.system(size: 11, weight: .bold, design: .rounded))
+            .font(.system(size: 11, weight: .bold, design: .default))
             .foregroundStyle(active ? theme.activeBadgeForeground : theme.textMuted)
             .padding(.horizontal, 9)
             .padding(.vertical, 5)

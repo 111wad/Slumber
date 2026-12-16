@@ -28,7 +28,7 @@ enum YouTubeOverlayOption: Int, CaseIterable, Equatable, Sendable {
 @MainActor
 @Observable
 final class YouTubeTVController: NSObject, WKNavigationDelegate, WKUIDelegate {
-    // Sin env_forceFullAnimation para evitar desenfoques pesados en WebKit y mantener 60 fps
+    // Sin env_forceFullAnimation para evitar desenfoques pesados y reducir el trabajo de WebKit.
     static let leanbackURL = URL(string: "https://www.youtube.com/tv")!
     static let tvUserAgent = "Mozilla/5.0 (PlayStation 5/SmartTV) AppleWebKit/605.1.15 (KHTML, like Gecko)"
 
@@ -540,7 +540,7 @@ struct YouTubeTVView: View {
                             Image(systemName: "moon.stars.fill")
                                 .font(.system(size: 12, weight: .bold))
                             Text("Menú (+) · Slumber")
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .font(.system(size: 12, weight: .semibold, design: .default))
                         }
                         .foregroundStyle(theme.textPrimary)
                         .padding(.horizontal, 13)
@@ -574,11 +574,11 @@ struct YouTubeTVView: View {
                     .tint(theme.accentPrimary)
 
                 Text("Cargando YouTube TV…")
-                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .font(.system(size: 20, weight: .bold, design: .default))
                     .foregroundStyle(theme.textPrimary)
 
                 Text(adBlockerEnabled ? "Bloqueador nativo de anuncios activo · Menú (+) para volver" : "Usa la cruceta o el stick · Menú (+) para volver a Slumber")
-                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .font(.system(size: 13, weight: .medium, design: .default))
                     .foregroundStyle(theme.textSecondary)
             }
             .padding(30)
@@ -600,11 +600,11 @@ struct YouTubeTVView: View {
                     .foregroundStyle(theme.accentPrimary)
 
                 Text("No se pudo cargar YouTube TV")
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .font(.system(size: 22, weight: .bold, design: .default))
                     .foregroundStyle(theme.textPrimary)
 
                 Text(message)
-                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .font(.system(size: 13, weight: .medium, design: .default))
                     .foregroundStyle(theme.textSecondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 460)
@@ -614,7 +614,7 @@ struct YouTubeTVView: View {
                         controller.reload()
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .font(.system(size: 14, weight: .bold, design: .default))
                     .foregroundStyle(theme.activeBadgeForeground)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
@@ -622,7 +622,7 @@ struct YouTubeTVView: View {
 
                     Button("Volver al Hub", action: onReturnToHub)
                         .buttonStyle(.plain)
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .font(.system(size: 14, weight: .semibold, design: .default))
                         .foregroundStyle(theme.textPrimary)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 10)

@@ -4,16 +4,91 @@ import Observation
 import SwiftUI
 import UniformTypeIdentifiers
 
+nonisolated enum HubCoverAppearance: String, Codable, CaseIterable, Equatable, Sendable {
+    case dark
+    case light
+
+    var label: String { self == .dark ? "Modo oscuro" : "Modo claro" }
+    var shortLabel: String { self == .dark ? "Oscuro" : "Claro" }
+    var adjective: String { self == .dark ? "oscura" : "clara" }
+    var systemImage: String { self == .dark ? "moon.fill" : "sun.max.fill" }
+}
+
+nonisolated enum HubCoverOptionRow: Equatable, Sendable {
+    case add(HubCoverAppearance)
+    case select(HubCoverAppearance)
+    case delete(HubCoverAppearance)
+}
+
 nonisolated struct HubSavedCover: Identifiable, Codable, Equatable, Sendable {
     let id: String
     let fileName: String
     let label: String
     let addedAt: Date
+    let appearance: HubCoverAppearance
+
+    init(id: String, fileName: String, label: String, addedAt: Date, appearance: HubCoverAppearance = .dark) {
+        self.id = id
+        self.fileName = fileName
+        self.label = label
+        self.addedAt = addedAt
+        self.appearance = appearance
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.fileName = try c.decode(String.self, forKey: .fileName)
+        self.label = try c.decode(String.self, forKey: .label)
+        self.addedAt = try c.decode(Date.self, forKey: .addedAt)
+        self.appearance = try c.decodeIfPresent(HubCoverAppearance.self, forKey: .appearance) ?? .dark
+    }
 }
 
 nonisolated struct HubCoverItemRecord: Codable, Equatable, Sendable {
-    var activeCoverID: String?
+    var activeDarkCoverID: String?
+    var activeLightCoverID: String?
     var savedCovers: [HubSavedCover] = []
+
+    enum CodingKeys: String, CodingKey {
+        case activeCoverID
+        case activeDarkCoverID
+        case activeLightCoverID
+        case savedCovers
+    }
+
+    init(activeDarkCoverID: String? = nil, activeLightCoverID: String? = nil, savedCovers: [HubSavedCover] = []) {
+        self.activeDarkCoverID = activeDarkCoverID
+        self.activeLightCoverID = activeLightCoverID
+        self.savedCovers = savedCovers
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let legacyActive = try c.decodeIfPresent(String.self, forKey: .activeCoverID)
+        self.activeDarkCoverID = try c.decodeIfPresent(String.self, forKey: .activeDarkCoverID) ?? legacyActive
+        self.activeLightCoverID = try c.decodeIfPresent(String.self, forKey: .activeLightCoverID)
+        self.savedCovers = try c.decodeIfPresent([HubSavedCover].self, forKey: .savedCovers) ?? []
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(activeDarkCoverID, forKey: .activeDarkCoverID)
+        try c.encodeIfPresent(activeLightCoverID, forKey: .activeLightCoverID)
+        try c.encode(savedCovers, forKey: .savedCovers)
+    }
+
+    func activeID(for appearance: HubCoverAppearance) -> String? {
+        appearance == .dark ? activeDarkCoverID : activeLightCoverID
+    }
+
+    mutating func setActiveID(_ id: String?, for appearance: HubCoverAppearance) {
+        if appearance == .dark {
+            activeDarkCoverID = id
+        } else {
+            activeLightCoverID = id
+        }
+    }
 }
 
 nonisolated struct HubCoverBackupImage: Codable, Equatable, Sendable {
@@ -22,11 +97,60 @@ nonisolated struct HubCoverBackupImage: Codable, Equatable, Sendable {
     let label: String
     let addedAt: Date
     let dataBase64: String
+    let appearance: HubCoverAppearance
+
+    init(id: String, fileExtension: String, label: String, addedAt: Date, dataBase64: String, appearance: HubCoverAppearance = .dark) {
+        self.id = id
+        self.fileExtension = fileExtension
+        self.label = label
+        self.addedAt = addedAt
+        self.dataBase64 = dataBase64
+        self.appearance = appearance
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.fileExtension = try c.decode(String.self, forKey: .fileExtension)
+        self.label = try c.decode(String.self, forKey: .label)
+        self.addedAt = try c.decode(Date.self, forKey: .addedAt)
+        self.dataBase64 = try c.decode(String.self, forKey: .dataBase64)
+        self.appearance = try c.decodeIfPresent(HubCoverAppearance.self, forKey: .appearance) ?? .dark
+    }
 }
 
 nonisolated struct HubCoverBackupRecord: Codable, Equatable, Sendable {
-    let activeCoverID: String?
+    let activeDarkCoverID: String?
+    let activeLightCoverID: String?
     let savedCovers: [HubCoverBackupImage]
+
+    enum CodingKeys: String, CodingKey {
+        case activeCoverID
+        case activeDarkCoverID
+        case activeLightCoverID
+        case savedCovers
+    }
+
+    init(activeDarkCoverID: String?, activeLightCoverID: String?, savedCovers: [HubCoverBackupImage]) {
+        self.activeDarkCoverID = activeDarkCoverID
+        self.activeLightCoverID = activeLightCoverID
+        self.savedCovers = savedCovers
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let legacyActive = try c.decodeIfPresent(String.self, forKey: .activeCoverID)
+        self.activeDarkCoverID = try c.decodeIfPresent(String.self, forKey: .activeDarkCoverID) ?? legacyActive
+        self.activeLightCoverID = try c.decodeIfPresent(String.self, forKey: .activeLightCoverID)
+        self.savedCovers = try c.decodeIfPresent([HubCoverBackupImage].self, forKey: .savedCovers) ?? []
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(activeDarkCoverID, forKey: .activeDarkCoverID)
+        try c.encodeIfPresent(activeLightCoverID, forKey: .activeLightCoverID)
+        try c.encode(savedCovers, forKey: .savedCovers)
+    }
 }
 
 private nonisolated struct HubCoverManifest: Codable, Sendable {
@@ -97,15 +221,22 @@ final class HubCoverStore {
                 guard let url = coverFileURL(itemID: itemID, fileName: cover.fileName) else { return true }
                 return !fm.fileExists(atPath: url.path)
             }
-            if let activeID = record.activeCoverID, !record.savedCovers.contains(where: { $0.id == activeID }) {
-                record.activeCoverID = nil
-                dirty = true
+            var recordChanged = record.savedCovers.count != before
+            if let activeDark = record.activeDarkCoverID,
+               !record.savedCovers.contains(where: { $0.id == activeDark && $0.appearance == .dark }) {
+                record.activeDarkCoverID = nil
+                recordChanged = true
             }
-            if record.savedCovers.count != before {
+            if let activeLight = record.activeLightCoverID,
+               !record.savedCovers.contains(where: { $0.id == activeLight && $0.appearance == .light }) {
+                record.activeLightCoverID = nil
+                recordChanged = true
+            }
+            if recordChanged {
                 manifest.entries[itemID] = record
                 dirty = true
             }
-            if record.savedCovers.isEmpty && record.activeCoverID == nil {
+            if record.savedCovers.isEmpty && record.activeDarkCoverID == nil && record.activeLightCoverID == nil {
                 manifest.entries.removeValue(forKey: itemID)
                 dirty = true
             }
@@ -123,8 +254,8 @@ final class HubCoverStore {
                 do {
                     try fm.createDirectory(at: targetDir, withIntermediateDirectories: true)
                     try fm.moveItem(at: fileURL, to: targetURL)
-                    let saved = HubSavedCover(id: newID, fileName: newName, label: "Carátula 1", addedAt: Date())
-                    manifest.entries[itemKey] = HubCoverItemRecord(activeCoverID: newID, savedCovers: [saved])
+                    let saved = HubSavedCover(id: newID, fileName: newName, label: "Carátula 1", addedAt: Date(), appearance: .dark)
+                    manifest.entries[itemKey] = HubCoverItemRecord(activeDarkCoverID: newID, activeLightCoverID: nil, savedCovers: [saved])
                     dirty = true
                 } catch {
                     continue
@@ -164,32 +295,43 @@ final class HubCoverStore {
         return loaded
     }
 
-    func savedCovers(for itemID: String) -> [HubSavedCover] {
+    func savedCovers(for itemID: String, appearance: HubCoverAppearance) -> [HubSavedCover] {
         _ = revision
         ensureLoaded()
-        return manifest.entries[itemID]?.savedCovers ?? []
+        return (manifest.entries[itemID]?.savedCovers ?? []).filter { $0.appearance == appearance }
     }
 
-    func activeCoverID(for itemID: String) -> String? {
+    func hasAnySavedCovers(for itemID: String) -> Bool {
         _ = revision
         ensureLoaded()
-        return manifest.entries[itemID]?.activeCoverID
+        return !(manifest.entries[itemID]?.savedCovers.isEmpty ?? true)
     }
 
-    func hasCustomCover(for itemID: String) -> Bool {
-        activeCoverID(for: itemID) != nil
+    func activeCoverID(for itemID: String, appearance: HubCoverAppearance) -> String? {
+        _ = revision
+        ensureLoaded()
+        return manifest.entries[itemID]?.activeID(for: appearance)
     }
 
-    func optionRowCount(for itemID: String) -> Int {
-        let covers = savedCovers(for: itemID)
-        let active = activeCoverID(for: itemID)
-        return 1 + (covers.isEmpty ? 0 : 1) + (active != nil ? 1 : 0)
+    /// Lista ordenada y compartida de filas de carátula para `AppOptionsView` y la navegación con mando.
+    func optionRows(for itemID: String) -> [HubCoverOptionRow] {
+        var rows: [HubCoverOptionRow] = []
+        for appearance in HubCoverAppearance.allCases {
+            rows.append(.add(appearance))
+            if !savedCovers(for: itemID, appearance: appearance).isEmpty {
+                rows.append(.select(appearance))
+            }
+            if activeCoverID(for: itemID, appearance: appearance) != nil {
+                rows.append(.delete(appearance))
+            }
+        }
+        return rows
     }
 
-    func activeCoverSummary(for itemID: String) -> String {
-        let covers = savedCovers(for: itemID)
+    func activeCoverSummary(for itemID: String, appearance: HubCoverAppearance) -> String {
+        let covers = savedCovers(for: itemID, appearance: appearance)
         let total = covers.count + 1
-        guard let activeID = activeCoverID(for: itemID),
+        guard let activeID = activeCoverID(for: itemID, appearance: appearance),
               let idx = covers.firstIndex(where: { $0.id == activeID }) else {
             return "Básica (1/\(total))"
         }
@@ -198,12 +340,13 @@ final class HubCoverStore {
         return "\(short) (\(idx + 2)/\(total))"
     }
 
-    func image(for itemID: String) -> NSImage? {
+    func image(for itemID: String, isLightTheme: Bool) -> NSImage? {
         _ = revision
         ensureLoaded()
+        let appearance: HubCoverAppearance = isLightTheme ? .light : .dark
         guard let record = manifest.entries[itemID],
-              let activeID = record.activeCoverID,
-              let cover = record.savedCovers.first(where: { $0.id == activeID }) else {
+              let activeID = record.activeID(for: appearance),
+              let cover = record.savedCovers.first(where: { $0.id == activeID && $0.appearance == appearance }) else {
             return nil
         }
         return loadImage(itemID: itemID, cover: cover)
@@ -215,33 +358,33 @@ final class HubCoverStore {
         return loadImage(itemID: itemID, cover: cover)
     }
 
-    func selectCover(id: String?, for itemID: String) {
+    func selectCover(id: String?, for itemID: String, appearance: HubCoverAppearance) {
         ensureLoaded()
         guard var record = manifest.entries[itemID] else { return }
-        if let id, !record.savedCovers.contains(where: { $0.id == id }) { return }
-        guard record.activeCoverID != id else { return }
-        record.activeCoverID = id
+        if let id, !record.savedCovers.contains(where: { $0.id == id && $0.appearance == appearance }) { return }
+        guard record.activeID(for: appearance) != id else { return }
+        record.setActiveID(id, for: appearance)
         manifest.entries[itemID] = record
         saveManifest()
         revision += 1
     }
 
-    func cycleCover(for itemID: String, step: Int = 1) {
+    func cycleCover(for itemID: String, appearance: HubCoverAppearance, step: Int = 1) {
         ensureLoaded()
-        let covers = manifest.entries[itemID]?.savedCovers ?? []
+        let covers = (manifest.entries[itemID]?.savedCovers ?? []).filter { $0.appearance == appearance }
         guard !covers.isEmpty else { return }
         let order: [String?] = [nil] + covers.map { Optional($0.id) }
-        let current = manifest.entries[itemID]?.activeCoverID
+        let current = manifest.entries[itemID]?.activeID(for: appearance)
         let currentIdx = order.firstIndex(of: current) ?? 0
         let nextIdx = (currentIdx + step % order.count + order.count) % order.count
-        selectCover(id: order[nextIdx], for: itemID)
+        selectCover(id: order[nextIdx], for: itemID, appearance: appearance)
     }
 
-    func pickCover(for itemID: String, title: String) {
+    func pickCover(for itemID: String, title: String, appearance: HubCoverAppearance) {
         ensureLoaded()
         let panel = NSOpenPanel()
-        panel.title = "Añadir carátula para \(title)"
-        panel.message = "Resolución ideal: \(Self.recommendedResolutionSummary). PNG, JPG o WebP. Se guarda una copia interna y no se pierde aunque borres el archivo original."
+        panel.title = "Añadir carátula (\(appearance.shortLabel.lowercased())) para \(title)"
+        panel.message = "\(appearance.label) · Resolución ideal: \(Self.recommendedResolutionSummary). PNG, JPG o WebP. Se guarda una copia interna y no se pierde aunque borres el archivo original."
         panel.allowedContentTypes = [.image]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -258,11 +401,12 @@ final class HubCoverStore {
         let destURL = dir.appendingPathComponent(fileName)
 
         var record = manifest.entries[itemID] ?? HubCoverItemRecord()
+        let sameModeCovers = record.savedCovers.filter { $0.appearance == appearance }
         let rawBase = sourceURL.deletingPathExtension().lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
-        let baseLabel = rawBase.isEmpty ? "Carátula \(record.savedCovers.count + 1)" : rawBase
+        let baseLabel = rawBase.isEmpty ? "Carátula \(sameModeCovers.count + 1)" : rawBase
         var finalLabel = baseLabel
         var suffix = 2
-        while record.savedCovers.contains(where: { $0.label.caseInsensitiveCompare(finalLabel) == .orderedSame }) {
+        while sameModeCovers.contains(where: { $0.label.caseInsensitiveCompare(finalLabel) == .orderedSame }) {
             finalLabel = "\(baseLabel) \(suffix)"
             suffix += 1
         }
@@ -270,9 +414,9 @@ final class HubCoverStore {
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: sourceURL, to: destURL)
-            let saved = HubSavedCover(id: newID, fileName: fileName, label: finalLabel, addedAt: Date())
+            let saved = HubSavedCover(id: newID, fileName: fileName, label: finalLabel, addedAt: Date(), appearance: appearance)
             record.savedCovers.append(saved)
-            record.activeCoverID = newID
+            record.setActiveID(newID, for: appearance)
             manifest.entries[itemID] = record
             imageCache.setObject(loaded, forKey: "\(itemID)::\(newID)" as NSString)
             saveManifest()
@@ -282,9 +426,9 @@ final class HubCoverStore {
         }
     }
 
-    func deleteActiveCover(for itemID: String) {
+    func deleteActiveCover(for itemID: String, appearance: HubCoverAppearance) {
         ensureLoaded()
-        guard let activeID = manifest.entries[itemID]?.activeCoverID else { return }
+        guard let activeID = manifest.entries[itemID]?.activeID(for: appearance) else { return }
         deleteCover(id: activeID, for: itemID)
     }
 
@@ -299,8 +443,9 @@ final class HubCoverStore {
             try? FileManager.default.removeItem(at: url)
         }
         imageCache.removeObject(forKey: "\(itemID)::\(removed.id)" as NSString)
-        if record.activeCoverID == id {
-            record.activeCoverID = record.savedCovers.indices.contains(idx - 1) ? record.savedCovers[idx - 1].id : nil
+        if record.activeID(for: removed.appearance) == id {
+            let remainingSameMode = record.savedCovers.filter { $0.appearance == removed.appearance }
+            record.setActiveID(remainingSameMode.last?.id, for: removed.appearance)
         }
         if record.savedCovers.isEmpty {
             manifest.entries.removeValue(forKey: itemID)
@@ -330,15 +475,23 @@ final class HubCoverStore {
                         fileExtension: finalExt,
                         label: cover.label,
                         addedAt: cover.addedAt,
-                        dataBase64: encodedData.base64EncodedString()
+                        dataBase64: encodedData.base64EncodedString(),
+                        appearance: cover.appearance
                     )
                 )
             }
             if !exportedImages.isEmpty {
-                let validActive = record.activeCoverID.flatMap { id in
-                    exportedImages.contains(where: { $0.id == id }) ? id : nil
+                let validDark = record.activeDarkCoverID.flatMap { id in
+                    exportedImages.contains(where: { $0.id == id && $0.appearance == .dark }) ? id : nil
                 }
-                result[itemID] = HubCoverBackupRecord(activeCoverID: validActive, savedCovers: exportedImages)
+                let validLight = record.activeLightCoverID.flatMap { id in
+                    exportedImages.contains(where: { $0.id == id && $0.appearance == .light }) ? id : nil
+                }
+                result[itemID] = HubCoverBackupRecord(
+                    activeDarkCoverID: validDark,
+                    activeLightCoverID: validLight,
+                    savedCovers: exportedImages
+                )
             }
         }
         return result
@@ -377,17 +530,24 @@ final class HubCoverStore {
                 do {
                     try fm.createDirectory(at: itemDir, withIntermediateDirectories: true)
                     try data.write(to: destURL, options: .atomic)
-                    savedList.append(HubSavedCover(id: img.id, fileName: fileName, label: img.label, addedAt: img.addedAt))
+                    savedList.append(HubSavedCover(id: img.id, fileName: fileName, label: img.label, addedAt: img.addedAt, appearance: img.appearance))
                     importedCount += 1
                 } catch {
                     continue
                 }
             }
             if !savedList.isEmpty {
-                let validActive = backupRecord.activeCoverID.flatMap { id in
-                    savedList.contains(where: { $0.id == id }) ? id : nil
+                let validDark = backupRecord.activeDarkCoverID.flatMap { id in
+                    savedList.contains(where: { $0.id == id && $0.appearance == .dark }) ? id : nil
                 }
-                manifest.entries[itemID] = HubCoverItemRecord(activeCoverID: validActive, savedCovers: savedList)
+                let validLight = backupRecord.activeLightCoverID.flatMap { id in
+                    savedList.contains(where: { $0.id == id && $0.appearance == .light }) ? id : nil
+                }
+                manifest.entries[itemID] = HubCoverItemRecord(
+                    activeDarkCoverID: validDark,
+                    activeLightCoverID: validLight,
+                    savedCovers: savedList
+                )
             }
         }
 
@@ -446,11 +606,14 @@ final class HubCoverStore {
 
 struct HubView: View {
     let items: [HubAppItem]
+    let pinnedItemIDs: Set<String>
+    let reorderingItemID: String?
     @Binding var focusedIndex: Int
     @Binding var isQuitButtonFocused: Bool
     let theme: SlumberTheme
     let displayMode: ActiveDisplayMode
     let gamepadManager: GamepadManager
+    let audioOutput: AudioOutputService
     let networkMonitor: NetworkStatusMonitor
     let macBatteryMonitor: MacBatteryMonitor
     let launcher: AppLauncherService
@@ -458,12 +621,23 @@ struct HubView: View {
     let toastMessage: String?
     let onSelectItem: (HubAppItem) -> Void
     let onOpenAppOptions: (HubAppItem) -> Void
+    let onStartReordering: (HubAppItem) -> Void
+    let onMoveItemToIndex: (String, Int) -> Void
+    let onFinishReordering: () -> Void
+    let onCancelReordering: () -> Void
     let onOpenPackages: () -> Void
     let onOpenSettings: () -> Void
     let onOpenRadar: () -> Void
     let onRequestQuit: () -> Void
 
+    @State private var draggingItemID: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.slumberTopSafeInset) private var topSafeInset
     private let coverStore = HubCoverStore.shared
+
+    private var isOrganizing: Bool {
+        reorderingItemID != nil || draggingItemID != nil
+    }
 
     private var columnCount: Int {
         displayMode.hubColumnCount
@@ -489,87 +663,77 @@ struct HubView: View {
                 VStack(spacing: 0) {
                     topBar
                         .padding(.horizontal, horizontalPadding)
-                        .padding(.top, isTV ? 34 : 26)
+                        .padding(.top, max(isTV ? 34 : 24, topSafeInset + 8))
                         .padding(.bottom, isTV ? 4 : 0)
                         .zIndex(10)
 
                     Spacer(minLength: 4)
 
                     ScrollViewReader { scrollProxy in
+                        let topRowCount = min(columnCount, items.count)
+                        let topItems = Array(items.prefix(topRowCount))
+                        let remainingItems = Array(items.dropFirst(topRowCount))
+                        let gridCols = Array(repeating: GridItem(.flexible(), spacing: gridSpacing), count: columnCount)
+
                         ScrollView(.vertical, showsIndicators: false) {
-                            LazyVGrid(
-                                columns: Array(
-                                    repeating: GridItem(.flexible(), spacing: gridSpacing),
-                                    count: columnCount
-                                ),
-                                spacing: isTV ? 42 : 34
-                            ) {
-                                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                                    AppleTVAppTile(
-                                        item: item,
-                                        appIcon: resolvedAppIcon(for: item),
-                                        customCover: coverStore.image(for: item.id),
+                            VStack(spacing: isTV ? 38 : 30) {
+                                // Fila superior de favoritos dentro de un dock flotante estilo macOS 27 / Apple TV
+                                if !topItems.isEmpty {
+                                    VStack(alignment: .leading, spacing: 10) {
+                                        if isOrganizing {
+                                            HStack(spacing: 6) {
+                                                Image(systemName: "pin.fill")
+                                                    .font(.system(size: 10, weight: .semibold))
+                                                Text("DOCK · Sube o arrastra aquí para fijar")
+                                                    .font(.system(size: 10.5, weight: .medium, design: .default))
+                                                    .tracking(0.6)
+                                            }
+                                            .foregroundStyle(theme.accentPrimary)
+                                            .padding(.leading, 4)
+                                        }
+
+                                        LazyVGrid(columns: gridCols, spacing: isTV ? 30 : 22) {
+                                            ForEach(Array(topItems.enumerated()), id: \.element.id) { index, item in
+                                                hubTileView(item: item, index: index, tileAspect: tileAspect, isTV: isTV)
+                                            }
+                                        }
+                                    }
+                                    .padding(.horizontal, isTV ? 24 : 18)
+                                    .padding(.top, isTV ? 22 : 16)
+                                    .padding(.bottom, isTV ? 10 : 8)
+                                    .slumberMacOSPanelSurface(
                                         theme: theme,
-                                        accent: theme.accent(for: item.accentIndex),
-                                        isFocused: !isQuitButtonFocused && focusedIndex == index,
-                                        tileAspect: tileAspect,
-                                        isTVMode: isTV
+                                        cornerRadius: isTV ? 28 : 24,
+                                        fill: theme.dockSurface
                                     )
-                                    .id(index)
-                                    .onHover { hovering in
-                                        if hovering && (isQuitButtonFocused || focusedIndex != index) {
-                                            withAnimation(.spring(response: 0.24, dampingFraction: 0.80)) {
-                                                isQuitButtonFocused = false
-                                                focusedIndex = index
-                                            }
-                                        }
-                                    }
-                                    .onTapGesture {
-                                        isQuitButtonFocused = false
-                                        focusedIndex = index
-                                        onSelectItem(item)
-                                    }
-                                    .contextMenu {
-                                        Button("Abrir \(item.title)") {
-                                            isQuitButtonFocused = false
-                                            focusedIndex = index
-                                            onSelectItem(item)
-                                        }
-                                        Button("Opciones de \(item.title)…") {
-                                            isQuitButtonFocused = false
-                                            focusedIndex = index
-                                            onOpenAppOptions(item)
-                                        }
-                                        Divider()
-                                        Button("Añadir carátula…") {
-                                            coverStore.pickCover(for: item.id, title: item.title)
-                                        }
-                                        let saved = coverStore.savedCovers(for: item.id)
-                                        if !saved.isEmpty {
-                                            let activeID = coverStore.activeCoverID(for: item.id)
-                                            Menu("Carátula activa") {
-                                                Button(activeID == nil ? "✓ Básica (predeterminada)" : "Básica (predeterminada)") {
-                                                    coverStore.selectCover(id: nil, for: item.id)
-                                                }
-                                                Divider()
-                                                ForEach(saved) { cover in
-                                                    Button(activeID == cover.id ? "✓ \(cover.label)" : cover.label) {
-                                                        coverStore.selectCover(id: cover.id, for: item.id)
-                                                    }
-                                                }
-                                            }
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: isTV ? 28 : 24, style: .continuous)
+                                            .strokeBorder(
+                                                isOrganizing ? theme.accentPrimary.opacity(0.45) : .clear,
+                                                lineWidth: 1.5
+                                            )
+                                    )
+                                    .padding(.horizontal, isTV ? -24 : -18)
+                                }
+
+                                if !remainingItems.isEmpty {
+                                    LazyVGrid(columns: gridCols, spacing: isTV ? 38 : 30) {
+                                        ForEach(Array(remainingItems.enumerated()), id: \.element.id) { offset, item in
+                                            hubTileView(item: item, index: topRowCount + offset, tileAspect: tileAspect, isTV: isTV)
                                         }
                                     }
                                 }
                             }
+                            .animation(.spring(response: 0.28, dampingFraction: 0.84), value: items.map(\.id))
                             .padding(.horizontal, horizontalPadding)
-                            .padding(.top, isTV ? 60 : 46)
+                            .padding(.top, isTV ? 48 : 34)
                             .padding(.bottom, isTV ? 52 : 40)
                         }
                         .scrollClipDisabled(true)
                         .onChange(of: focusedIndex) { _, newIndex in
+                            guard items.indices.contains(newIndex) else { return }
                             withAnimation(.easeOut(duration: 0.2)) {
-                                scrollProxy.scrollTo(newIndex, anchor: .center)
+                                scrollProxy.scrollTo(items[newIndex].id, anchor: .center)
                             }
                         }
                     }
@@ -596,6 +760,104 @@ struct HubView: View {
         }
     }
 
+    private func hubTileView(item: HubAppItem, index: Int, tileAspect: CGFloat, isTV: Bool) -> some View {
+        let isGrabbed = (reorderingItemID == item.id) || (draggingItemID == item.id)
+        return AppleTVAppTile(
+            item: item,
+            appIcon: resolvedAppIcon(for: item),
+            customCover: coverStore.image(for: item.id, isLightTheme: theme.usesLightCovers),
+            isPinned: pinnedItemIDs.contains(item.id),
+            isOrganizing: isOrganizing,
+            isGrabbed: isGrabbed,
+            jiggleReversed: index.isMultiple(of: 2),
+            reduceMotion: reduceMotion,
+            theme: theme,
+            accent: theme.accent(for: item.accentIndex),
+            isFocused: !isQuitButtonFocused && focusedIndex == index,
+            tileAspect: tileAspect,
+            isTVMode: isTV
+        )
+        .onHover { hovering in
+            if hovering && reorderingItemID == nil && (isQuitButtonFocused || focusedIndex != index) {
+                withAnimation(.easeOut(duration: 1.0 / 6.0)) {
+                    isQuitButtonFocused = false
+                    focusedIndex = index
+                }
+            }
+        }
+        .onTapGesture {
+            if let grabbedID = reorderingItemID {
+                if grabbedID == item.id {
+                    onFinishReordering()
+                } else {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                        onMoveItemToIndex(grabbedID, index)
+                        focusedIndex = index
+                    }
+                }
+                return
+            }
+            isQuitButtonFocused = false
+            focusedIndex = index
+            onSelectItem(item)
+        }
+        .onDrag {
+            draggingItemID = item.id
+            focusedIndex = index
+            return NSItemProvider(object: item.id as NSString)
+        }
+        .onDrop(
+            of: [.text],
+            delegate: HubTileDropDelegate(
+                targetIndex: index,
+                items: items,
+                draggedItemID: $draggingItemID,
+                onMove: { movedID, target in
+                    onMoveItemToIndex(movedID, target)
+                    focusedIndex = target
+                }
+            )
+        )
+        .contextMenu {
+            Button("Abrir \(item.title)") {
+                isQuitButtonFocused = false
+                focusedIndex = index
+                onSelectItem(item)
+            }
+            Button("Organizar y mover apps") {
+                isQuitButtonFocused = false
+                focusedIndex = index
+                onStartReordering(item)
+            }
+            Button("Opciones de \(item.title)…") {
+                isQuitButtonFocused = false
+                focusedIndex = index
+                onOpenAppOptions(item)
+            }
+            Divider()
+            ForEach(HubCoverAppearance.allCases, id: \.self) { appearance in
+                Button("Añadir carátula (\(appearance.shortLabel.lowercased()))…") {
+                    coverStore.pickCover(for: item.id, title: item.title, appearance: appearance)
+                }
+                let saved = coverStore.savedCovers(for: item.id, appearance: appearance)
+                if !saved.isEmpty {
+                    let activeID = coverStore.activeCoverID(for: item.id, appearance: appearance)
+                    Menu("Carátula \(appearance.adjective) activa") {
+                        Button(activeID == nil ? "✓ Básica (predeterminada)" : "Básica (predeterminada)") {
+                            coverStore.selectCover(id: nil, for: item.id, appearance: appearance)
+                        }
+                        Divider()
+                        ForEach(saved) { cover in
+                            Button(activeID == cover.id ? "✓ \(cover.label)" : cover.label) {
+                                coverStore.selectCover(id: cover.id, for: item.id, appearance: appearance)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private func resolvedAppIcon(for item: HubAppItem) -> NSImage? {
         switch item.action {
         case .launchExternal(let target):
@@ -608,34 +870,28 @@ struct HubView: View {
     }
 
     private var topBar: some View {
-        HStack(spacing: 14) {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [theme.accentPrimary, theme.accentSecondary],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: 38, height: 38)
-                        .shadow(color: theme.focusGlow, radius: 10, y: 3)
+        let controllers = gamepadManager.connectedControllers
+        let activeAudio = audioOutput.activePersonalAudioDevice
+        let compactControllers = controllers.count >= 2
+        let ultraCompactControllers = controllers.count >= 3 || (controllers.count >= 2 && packageManager.isBusy)
 
-                    Image(systemName: "moon.stars.fill")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(theme.activeBadgeForeground)
-                }
+        return HStack(spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "moon.stars.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(theme.accentPrimary)
+                    .slumberMacOSIconBadge(theme: theme, size: 34, cornerRadius: 10, fill: theme.surfacePanel)
 
                 Text("Slumber")
-                    .font(.system(size: 24, weight: .bold, design: .default))
-                    .tracking(-0.5)
+                    .font(theme.titleFont(size: 22, weight: .medium))
+                    .tracking(theme.titleDesign == .serif ? 0.0 : -0.45)
                     .foregroundStyle(theme.textPrimary)
             }
+            .fixedSize()
 
-            Spacer()
+            Spacer(minLength: 8)
 
-            HStack(spacing: 10) {
+            HStack(spacing: 7) {
                 if packageManager.isBusy {
                     Button(action: onOpenPackages) {
                         downloadProgressPill
@@ -644,21 +900,53 @@ struct HubView: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.94)))
                 }
 
-                Button(action: onOpenRadar) {
-                    controllerStatusPill
+                if controllers.isEmpty {
+                    Button(action: onOpenRadar) {
+                        emptyControllerPill
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    ForEach(controllers) { controller in
+                        Button(action: onOpenRadar) {
+                            controllerPill(
+                                for: controller,
+                                isActive: controller.id == gamepadManager.activeControllerID,
+                                compact: compactControllers,
+                                ultraCompact: ultraCompactControllers
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .buttonStyle(.plain)
+
+                if let activeAudio {
+                    personalAudioPill(
+                        for: activeAudio,
+                        isActive: true,
+                        showName: activeAudio.battery == nil && !activeAudio.isWired
+                    )
+                }
+
+                if displayMode == .macbook, let battery = macBatteryMonitor.reading {
+                    Button {
+                        macBatteryMonitor.refresh()
+                        onOpenSettings()
+                    } label: {
+                        macBookCombinedPill(battery)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    if let battery = macBatteryMonitor.reading {
+                        macBatteryPill(battery)
+                    }
+
+                    Button(action: onOpenSettings) {
+                        displayModePill
+                    }
+                    .buttonStyle(.plain)
+                }
 
                 networkStatusPill
-
-                if let battery = macBatteryMonitor.reading {
-                    macBatteryPill(battery)
-                }
-
-                Button(action: onOpenSettings) {
-                    displayModePill
-                }
-                .buttonStyle(.plain)
 
                 Button(action: onOpenSettings) {
                     paletteStatusPill
@@ -666,8 +954,10 @@ struct HubView: View {
                 .buttonStyle(.plain)
 
                 clockPill
+                    .layoutPriority(1)
 
                 quitSlumberButton
+                    .layoutPriority(1)
             }
         }
     }
@@ -681,7 +971,7 @@ struct HubView: View {
                 .tint(theme.accentPrimary)
 
             Text(packageManager.busyStatusText.isEmpty ? "Descargando…" : packageManager.busyStatusText)
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .font(.system(size: 12, weight: .semibold, design: .default))
                 .foregroundStyle(theme.textPrimary)
                 .lineLimit(1)
 
@@ -711,115 +1001,251 @@ struct HubView: View {
         .overlay(Capsule().strokeBorder(theme.borderElevated, lineWidth: 1))
     }
 
-    private var controllerStatusPill: some View {
-        let isConnected = !gamepadManager.connectedControllers.isEmpty
-        return HStack(spacing: 8) {
+    private var emptyControllerPill: some View {
+        HStack(spacing: 7) {
             Circle()
-                .fill(isConnected ? theme.connectedIndicator : theme.disconnectedIndicator)
-                .frame(width: 7, height: 7)
-                .shadow(color: isConnected ? theme.connectedIndicator.opacity(0.6) : .clear, radius: 4)
+                .fill(theme.disconnectedIndicator)
+                .frame(width: 6, height: 6)
 
             Image(systemName: "gamecontroller.fill")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(isConnected ? theme.textPrimary : theme.textMuted)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(theme.textMuted)
 
-            Text(isConnected ? gamepadManager.activeControllerName : "Sin mando")
-                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(isConnected ? theme.textPrimary : theme.textSecondary)
+            Text("Sin mando")
+                .font(.system(size: 12, weight: .medium, design: .default))
+                .foregroundStyle(theme.textSecondary)
+                .lineLimit(1)
+        }
+        .fixedSize()
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .slumberMacOSPillSurface(theme: theme)
+    }
+
+    private func controllerPill(
+        for controller: ConnectedGamepadInfo,
+        isActive: Bool,
+        compact: Bool,
+        ultraCompact: Bool
+    ) -> some View {
+        let label = ultraCompact ? controller.ultraShortName : (compact ? controller.shortName : controller.name)
+        let tooltip: String = if let battery = controller.battery {
+            "\(controller.name) · Batería \(battery.percentage)%\(battery.isCharging ? " (cargando)" : "")"
+        } else if controller.isWired {
+            "\(controller.name) · Conectado por cable"
+        } else {
+            controller.name
+        }
+
+        return HStack(spacing: 6) {
+            Circle()
+                .fill(isActive ? theme.connectedIndicator : theme.connectedIndicator.opacity(0.45))
+                .frame(width: 6, height: 6)
+
+            Image(systemName: "gamecontroller.fill")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(theme.textPrimary)
+
+            Text(label)
+                .font(.system(size: 12, weight: .medium, design: .default))
+                .foregroundStyle(theme.textPrimary)
                 .lineLimit(1)
 
-            if isConnected, let battery = gamepadManager.activeControllerBattery {
-                HStack(spacing: 4) {
+            if let battery = controller.battery {
+                HStack(spacing: 3) {
                     Image(systemName: battery.symbolName)
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(
                             battery.isLow
                                 ? theme.disconnectedIndicator
                                 : (battery.isCharging ? theme.connectedIndicator : theme.accentPrimary)
                         )
                     Text("\(battery.percentage)%")
-                        .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                        .font(.system(size: 11.5, weight: .semibold, design: .default))
+                        .monospacedDigit()
                         .foregroundStyle(battery.isLow ? theme.disconnectedIndicator : theme.textPrimary)
                 }
-                .padding(.leading, 4)
+                .padding(.leading, 2)
+            } else if controller.isWired {
+                Image(systemName: "cable.connector")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(theme.textSecondary)
+                    .padding(.leading, 1)
             }
         }
-        .padding(.horizontal, 13)
+        .fixedSize()
+        .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(theme.surfacePill, in: Capsule())
-        .overlay(Capsule().strokeBorder(theme.borderSubtle, lineWidth: 1))
+        .slumberMacOSPillSurface(
+            theme: theme,
+            borderColor: (isActive && compact) ? theme.borderElevated : nil
+        )
+        .help(tooltip)
+    }
+
+    private func personalAudioPill(for device: AudioOutputDevice, isActive: Bool, showName: Bool) -> some View {
+        let lowColor = theme.isLight ? Color(hex: 0xB91C1C) : Color(hex: 0xF87171)
+        let isLow = device.battery?.isLow ?? false
+        let detail: String = if let battery = device.battery, !battery.detailLabel.isEmpty {
+            "\(device.name) · \(battery.detailLabel)"
+        } else if device.isWired {
+            "\(device.name) · Conectado por cable"
+        } else {
+            device.name
+        }
+
+        return HStack(spacing: 5) {
+            Image(systemName: device.systemImage)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(isActive ? theme.accentPrimary : theme.textSecondary)
+
+            if showName {
+                Text(device.shortLabel)
+                    .font(.system(size: 11.5, weight: .medium, design: .default))
+                    .foregroundStyle(theme.textPrimary)
+                    .lineLimit(1)
+            }
+
+            if let battery = device.battery {
+                if let percent = battery.summaryPercent {
+                    Image(systemName: battery.symbolName)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(isLow ? lowColor : theme.connectedIndicator)
+                    Text("\(percent)%")
+                        .font(.system(size: 11.5, weight: .semibold, design: .default))
+                        .monospacedDigit()
+                        .foregroundStyle(isLow ? lowColor : theme.textPrimary)
+                } else if let casePct = battery.casePercent {
+                    Text("Caja \(casePct)%")
+                        .font(.system(size: 11, weight: .medium, design: .default))
+                        .monospacedDigit()
+                        .foregroundStyle(theme.textPrimary)
+                }
+            } else if device.isWired {
+                Image(systemName: "cable.connector")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(theme.textSecondary)
+            }
+        }
+        .fixedSize()
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .slumberMacOSPillSurface(theme: theme, borderColor: isLow ? lowColor.opacity(0.45) : nil)
+        .help(detail)
+        .onTapGesture {
+            audioOutput.refreshDevices(forceBatteryRefresh: true)
+        }
     }
 
     private var networkStatusPill: some View {
         HStack(spacing: 6) {
             Image(systemName: networkMonitor.symbolName)
-                .font(.system(size: 12, weight: .bold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(networkMonitor.quality.color)
-                .shadow(color: networkMonitor.quality.color.opacity(0.45), radius: 4)
 
             Text(networkMonitor.speedLabel)
-                .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                .font(.system(size: 11.5, weight: .semibold, design: .default))
+                .monospacedDigit()
                 .foregroundStyle(theme.textPrimary)
                 .lineLimit(1)
         }
-        .padding(.horizontal, 12)
+        .fixedSize()
+        .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(theme.surfacePill, in: Capsule())
-        .overlay(Capsule().strokeBorder(networkMonitor.quality.color.opacity(0.35), lineWidth: 1))
+        .slumberMacOSPillSurface(theme: theme, borderColor: networkMonitor.quality.color.opacity(0.32))
         .onTapGesture {
             networkMonitor.refreshMetrics(forceSpeedTest: true)
         }
     }
 
-    private func macBatteryPill(_ battery: MacBatteryReading) -> some View {
-        let iconColor: Color = switch battery.state {
+    private func macBatteryIconColor(_ battery: MacBatteryReading) -> Color {
+        switch battery.state {
         case .charging, .full:
-            Color(hex: 0x4ADE80)
+            theme.isLight ? Color(hex: 0x15803D) : Color(hex: 0x4ADE80)
         case .pausedOrLimited:
-            Color(hex: 0xFBBF24)
+            theme.isLight ? Color(hex: 0xB45309) : Color(hex: 0xFBBF24)
         case .discharging:
-            battery.isLow ? Color(hex: 0xF87171) : theme.textPrimary
+            battery.isLow ? (theme.isLight ? Color(hex: 0xB91C1C) : Color(hex: 0xF87171)) : theme.textPrimary
         }
+    }
 
-        let borderColor: Color = switch battery.state {
+    private func macBatteryBorderColor(_ battery: MacBatteryReading, iconColor: Color) -> Color? {
+        switch battery.state {
         case .charging, .full:
-            Color(hex: 0x4ADE80).opacity(0.38)
+            iconColor.opacity(0.38)
         case .pausedOrLimited:
-            Color(hex: 0xFBBF24).opacity(0.45)
+            iconColor.opacity(0.42)
         case .discharging:
-            battery.isLow ? Color(hex: 0xF87171).opacity(0.45) : theme.borderSubtle
+            battery.isLow ? iconColor.opacity(0.42) : nil
         }
+    }
+
+    private func macBookCombinedPill(_ battery: MacBatteryReading) -> some View {
+        let iconColor = macBatteryIconColor(battery)
+        let borderColor = macBatteryBorderColor(battery, iconColor: iconColor)
+
+        return HStack(spacing: 7) {
+            Image(systemName: "laptopcomputer")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(theme.accentPrimary)
+
+            Text(displayMode.label)
+                .font(.system(size: 12, weight: .semibold, design: .default))
+                .foregroundStyle(theme.textPrimary)
+
+            Rectangle()
+                .fill(theme.borderSubtle.opacity(0.8))
+                .frame(width: 1, height: 12)
+
+            macBatteryCluster(battery, iconColor: iconColor)
+        }
+        .fixedSize()
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .slumberMacOSPillSurface(theme: theme, borderColor: borderColor)
+        .help("\(displayMode.label) · \(battery.helpText)")
+    }
+
+    private func macBatteryCluster(_ battery: MacBatteryReading, iconColor: Color) -> some View {
+        HStack(spacing: 4) {
+            HStack(spacing: 2) {
+                Image(systemName: battery.symbolName)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(iconColor)
+
+                if battery.state == .pausedOrLimited {
+                    Image(systemName: "pause.circle.fill")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(iconColor)
+                } else if battery.state == .full {
+                    Image(systemName: "powerplug.fill")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(iconColor)
+                }
+            }
+
+            Text("\(battery.percentage)%")
+                .font(.system(size: 11.5, weight: .semibold, design: .default))
+                .monospacedDigit()
+                .foregroundStyle(battery.isLow ? iconColor : theme.textPrimary)
+        }
+    }
+
+    private func macBatteryPill(_ battery: MacBatteryReading) -> some View {
+        let iconColor = macBatteryIconColor(battery)
+        let borderColor = macBatteryBorderColor(battery, iconColor: iconColor)
 
         return HStack(spacing: 5) {
             Image(systemName: "laptopcomputer")
                 .font(.system(size: 10.5, weight: .semibold))
                 .foregroundStyle(theme.textMuted)
 
-            HStack(spacing: 2) {
-                Image(systemName: battery.symbolName)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(iconColor)
-
-                if battery.state == .pausedOrLimited {
-                    Image(systemName: "pause.circle.fill")
-                        .font(.system(size: 9.5, weight: .bold))
-                        .foregroundStyle(iconColor)
-                } else if battery.state == .full {
-                    Image(systemName: "powerplug.fill")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(iconColor)
-                }
-            }
-
-            Text("\(battery.percentage)%")
-                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                .foregroundStyle(battery.isLow ? Color(hex: 0xF87171) : theme.textPrimary)
+            macBatteryCluster(battery, iconColor: iconColor)
         }
         .fixedSize()
-        .padding(.horizontal, 11)
+        .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(theme.surfacePill, in: Capsule())
-        .overlay(Capsule().strokeBorder(borderColor, lineWidth: 1))
+        .slumberMacOSPillSurface(theme: theme, borderColor: borderColor)
         .help(battery.helpText)
         .onTapGesture {
             macBatteryMonitor.refresh()
@@ -827,42 +1253,45 @@ struct HubView: View {
     }
 
     private var displayModePill: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 6) {
             Image(systemName: displayMode.systemImage)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(theme.accentPrimary)
 
             Text(displayMode.label)
-                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                .font(.system(size: 12, weight: .semibold, design: .default))
                 .foregroundStyle(theme.textPrimary)
+                .lineLimit(1)
         }
-        .padding(.horizontal, 12)
+        .fixedSize()
+        .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(theme.surfacePill, in: Capsule())
-        .overlay(Capsule().strokeBorder(theme.borderSubtle, lineWidth: 1))
+        .slumberMacOSPillSurface(theme: theme)
     }
 
     private var paletteStatusPill: some View {
         HStack(spacing: 8) {
             PaletteDotsPreview(palette: theme.palette, dotSize: 9)
         }
-        .padding(.horizontal, 12)
+        .fixedSize()
+        .padding(.horizontal, 10)
         .padding(.vertical, 9)
-        .background(theme.surfacePill, in: Capsule())
-        .overlay(Capsule().strokeBorder(theme.borderSubtle, lineWidth: 1))
+        .slumberMacOSPillSurface(theme: theme)
     }
 
     private var clockPill: some View {
         TimelineView(.periodic(from: .now, by: 15)) { context in
             Text(context.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
-                .font(.system(size: 16, weight: .bold, design: .rounded))
+                .font(.system(size: 15, weight: .semibold, design: .default))
                 .monospacedDigit()
                 .foregroundStyle(theme.textPrimary)
-                .padding(.horizontal, 15)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(theme.surfacePanel, in: Capsule())
-                .overlay(Capsule().strokeBorder(theme.borderSubtle, lineWidth: 1))
+                .slumberMacOSPillSurface(theme: theme, fill: theme.surfacePanel)
         }
+        .fixedSize()
     }
 
     private var quitSlumberButton: some View {
@@ -875,29 +1304,20 @@ struct HubView: View {
 
                 if isFocused {
                     Text("Salir")
-                        .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                        .font(.system(size: 12.5, weight: .bold, design: .default))
                         .foregroundStyle(Color.white)
                 }
             }
             .fixedSize()
-            .padding(.horizontal, isFocused ? 13 : 10.5)
+            .padding(.horizontal, isFocused ? 13 : 10)
             .padding(.vertical, 8.5)
-            .background(
-                (isFocused ? Color(hex: 0xDC2626) : theme.surfacePanel),
-                in: Capsule()
+            .slumberMacOSPillSurface(
+                theme: theme,
+                isFocused: isFocused,
+                borderColor: isFocused ? Color(hex: 0xF87171).opacity(0.75) : Color(hex: 0xF87171).opacity(0.28),
+                fill: isFocused ? Color(hex: 0xDC2626) : theme.surfacePanel
             )
-            .overlay(
-                Capsule().strokeBorder(
-                    LinearGradient(
-                        colors: isFocused ? theme.focusRingColors : [Color(hex: 0xF87171).opacity(0.35), theme.borderSubtle],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: isFocused ? 2.2 : 1
-                )
-            )
-            .shadow(color: isFocused ? Color(hex: 0xEF4444).opacity(0.55) : .clear, radius: isFocused ? 14 : 0, y: isFocused ? 3 : 0)
-            .scaleEffect(isFocused ? 1.07 : 1.0)
+            .scaleEffect(isFocused ? 1.04 : 1.0)
             .animation(.spring(response: 0.22, dampingFraction: 0.80), value: isFocused)
         }
         .buttonStyle(.plain)
@@ -913,22 +1333,51 @@ struct HubView: View {
 
     private var bottomBar: some View {
         HStack(spacing: 14) {
-            ConsoleKeycapHint(key: "↑↓←→", label: "Mover", theme: theme)
-            ConsoleKeycapHint(key: "A", label: isQuitButtonFocused ? "Cerrar Slumber" : "Abrir", theme: theme, emphasized: true)
-            ConsoleKeycapHint(key: "B", label: "Salir", theme: theme)
-            ConsoleKeycapHint(key: "View (-)", label: "Opciones", theme: theme)
-            ConsoleKeycapHint(key: "X", label: "Paleta", theme: theme)
-            ConsoleKeycapHint(key: "Y", label: "Ajustes", theme: theme)
-            ConsoleKeycapHint(key: "Menú (+)", label: "Audio / Salir", theme: theme)
+            if reorderingItemID != nil {
+                Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.accentPrimary)
+                Text("Modo organizar")
+                    .font(.system(size: 12.5, weight: .semibold, design: .default))
+                    .foregroundStyle(theme.textPrimary)
+                ConsoleKeycapHint(key: "↑↓←→", label: "Mover (arriba = Dock)", theme: theme)
+                ConsoleKeycapHint(key: "A", label: "Soltar", theme: theme, emphasized: true)
+                ConsoleKeycapHint(key: "B", label: "Cancelar", theme: theme)
 
-            Spacer()
+                Spacer()
 
-            ConsoleKeycapHint(key: "View + Menú", label: "Volver al Hub", theme: theme)
+                Button("Cancelar", action: onCancelReordering)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium, design: .default))
+                    .foregroundStyle(theme.textPrimary)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 6)
+                    .slumberMacOSPillSurface(theme: theme)
+
+                Button("Listo", action: onFinishReordering)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .semibold, design: .default))
+                    .foregroundStyle(theme.activeBadgeForeground)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .slumberMacOSPillSurface(theme: theme, isEmphasized: true)
+            } else {
+                ConsoleKeycapHint(key: "↑↓←→", label: "Mover", theme: theme)
+                ConsoleKeycapHint(key: "A", label: isQuitButtonFocused ? "Cerrar Slumber" : "Abrir", theme: theme, emphasized: true)
+                ConsoleKeycapHint(key: "Mantener A", label: "Organizar", theme: theme)
+                ConsoleKeycapHint(key: "View (-)", label: "Opciones", theme: theme)
+                ConsoleKeycapHint(key: "X", label: "Paleta", theme: theme)
+                ConsoleKeycapHint(key: "Y", label: "Ajustes", theme: theme)
+                ConsoleKeycapHint(key: "Menú (+)", label: "Audio / Salir", theme: theme)
+
+                Spacer()
+
+                ConsoleKeycapHint(key: "View + Menú", label: "Volver al Hub", theme: theme)
+            }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 10)
-        .background(theme.surfacePanel, in: Capsule())
-        .overlay(Capsule().strokeBorder(theme.borderSubtle, lineWidth: 1))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 9)
+        .slumberMacOSPillSurface(theme: theme, fill: theme.surfacePanel)
     }
 
     private func toastBanner(_ message: String) -> some View {
@@ -938,7 +1387,7 @@ struct HubView: View {
                 .foregroundStyle(theme.activeBadgeForeground)
 
             Text(message)
-                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                .font(.system(size: 14, weight: .semibold, design: .default))
                 .foregroundStyle(theme.activeBadgeForeground)
         }
         .padding(.horizontal, 20)
@@ -948,67 +1397,149 @@ struct HubView: View {
     }
 }
 
+private struct HubTileDropDelegate: DropDelegate {
+    let targetIndex: Int
+    let items: [HubAppItem]
+    @Binding var draggedItemID: String?
+    let onMove: (String, Int) -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard let draggedID = draggedItemID,
+              let fromIndex = items.firstIndex(where: { $0.id == draggedID }),
+              fromIndex != targetIndex else {
+            return
+        }
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+            onMove(draggedID, targetIndex)
+        }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        draggedItemID = nil
+        return true
+    }
+}
+
 private struct AppleTVAppTile: View {
     let item: HubAppItem
     let appIcon: NSImage?
     let customCover: NSImage?
+    let isPinned: Bool
+    let isOrganizing: Bool
+    let isGrabbed: Bool
+    let jiggleReversed: Bool
+    let reduceMotion: Bool
     let theme: SlumberTheme
     let accent: CardAccentStyle
     let isFocused: Bool
     let tileAspect: CGFloat
     let isTVMode: Bool
 
+    @State private var jiggleToggle = false
+
+    private var jiggleAngle: Double {
+        guard isOrganizing && !isGrabbed && !reduceMotion else { return 0 }
+        let dir: Double = jiggleReversed ? -1.0 : 1.0
+        return (jiggleToggle ? 1.25 : -1.25) * dir
+    }
+
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: isTVMode ? 24 : 20, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: isTVMode ? 22 : 18, style: .continuous)
         let showBottomCaption = isFocused && (customCover != nil || item.title != shortBannerTitle)
+        let highlighted = isFocused || isGrabbed
+        let rimTop: Color = isGrabbed
+            ? theme.accentPrimary.opacity(0.95)
+            : (isFocused
+                ? (theme.isLight ? theme.accentPrimary.opacity(0.75) : Color.white.opacity(0.36))
+                : (theme.isLight ? Color.white.opacity(0.86) : Color.white.opacity(0.10)))
+        let rimBottom: Color = isGrabbed
+            ? theme.accentPrimary.opacity(0.65)
+            : (isFocused
+                ? (theme.isLight ? theme.borderElevated.opacity(0.65) : Color.white.opacity(0.08))
+                : (theme.isLight ? theme.borderSubtle.opacity(0.65) : Color.white.opacity(0.04)))
 
         VStack(spacing: isTVMode ? 12 : 9) {
             ZStack {
-                // Halo atmosférico difuso detrás de la carátula enfocada (estilo Apple TV)
-                if isFocused {
-                    shape
-                        .fill(tileGlowColor)
-                        .blur(radius: isTVMode ? 36 : 28)
-                        .scaleEffect(1.06)
-                        .opacity(0.60)
-                }
-
-                // Carátula unificada a sangre (imagen personalizada o banner de marca coherente)
                 tileSurface(shape: shape)
                     .aspectRatio(tileAspect, contentMode: .fit)
                     .clipShape(shape)
+                    .overlay(alignment: .topLeading) {
+                        if isGrabbed {
+                            Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                                .font(.system(size: isTVMode ? 10.5 : 9.5, weight: .semibold))
+                                .foregroundStyle(theme.activeBadgeForeground)
+                                .frame(width: isTVMode ? 24 : 21, height: isTVMode ? 24 : 21)
+                                .slumberMacOSPillSurface(theme: theme, isEmphasized: true)
+                                .padding(isTVMode ? 10 : 8)
+                        }
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if isPinned {
+                            Image(systemName: "pin.fill")
+                                .font(.system(size: isTVMode ? 10.5 : 9, weight: .semibold))
+                                .foregroundStyle(theme.isLight ? theme.textPrimary : Color.white.opacity(0.90))
+                                .frame(width: isTVMode ? 24 : 21, height: isTVMode ? 24 : 21)
+                                .slumberMacOSPillSurface(
+                                    theme: theme,
+                                    fill: theme.surfacePanel.opacity(0.88)
+                                )
+                                .padding(isTVMode ? 10 : 8)
+                        }
+                    }
                     .overlay(
                         shape
                             .strokeBorder(
                                 LinearGradient(
-                                    colors: isFocused
-                                        ? theme.focusRingColors
-                                        : [Color.white.opacity(0.14), Color.white.opacity(0.05)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
+                                    colors: [rimTop, rimBottom],
+                                    startPoint: .top,
+                                    endPoint: .bottom
                                 ),
-                                lineWidth: isFocused ? 2.8 : 1
+                                lineWidth: isGrabbed ? 1.8 : (isFocused ? 1.25 : 1)
                             )
                     )
                     .shadow(
-                        color: isFocused ? Color.black.opacity(0.50) : Color.black.opacity(0.32),
-                        radius: isFocused ? 24 : 12,
-                        y: isFocused ? 14 : 6
+                        color: highlighted ? Color.black.opacity(theme.isLight ? 0.16 : 0.42) : .clear,
+                        radius: isGrabbed ? 12 : (isFocused ? 8 : 0),
+                        y: isGrabbed ? 8 : (isFocused ? 4 : 0)
                     )
             }
-            .scaleEffect(isFocused ? 1.075 : 1.0)
-            .zIndex(isFocused ? 2 : 0)
+            .scaleEffect(isGrabbed ? 1.065 : (isFocused ? 1.035 : 1.0))
+            .opacity(isOrganizing && !isGrabbed ? 0.90 : 1.0)
+            .rotationEffect(.degrees(jiggleAngle))
+            .zIndex(isGrabbed ? 4 : (isFocused ? 2 : 0))
 
             // Subtítulo minimalista al enfocar (solo si tiene carátula propia o nombre completo distinto)
             Text(item.title)
-                .font(.system(size: isTVMode ? 16 : 13.5, weight: .semibold, design: .default))
+                .font(.system(size: isTVMode ? 15 : 12.5, weight: .medium, design: theme.bodyDesign))
                 .tracking(-0.2)
-                .foregroundStyle(theme.textSecondary)
+                .foregroundStyle(theme.textPrimary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 2)
+                .background(theme.surfacePanel.opacity(showBottomCaption ? 0.86 : 0.0), in: Capsule())
                 .lineLimit(1)
                 .opacity(showBottomCaption ? 1.0 : 0.0)
                 .offset(y: showBottomCaption ? 2 : -4)
         }
-        .animation(.spring(response: 0.26, dampingFraction: 0.78), value: isFocused)
+        .animation(.easeOut(duration: 1.0 / 6.0), value: highlighted)
+        .animation(
+            isOrganizing && !isGrabbed && !reduceMotion
+                ? .easeInOut(duration: 0.14).repeatForever(autoreverses: true)
+                : .easeOut(duration: 0.15),
+            value: jiggleToggle
+        )
+        .onAppear {
+            jiggleToggle = isOrganizing && !isGrabbed
+        }
+        .onChange(of: isOrganizing) { _, organizing in
+            jiggleToggle = organizing && !isGrabbed
+        }
+        .onChange(of: isGrabbed) { _, grabbed in
+            jiggleToggle = isOrganizing && !grabbed
+        }
         .contentShape(Rectangle())
     }
 
@@ -1043,7 +1574,26 @@ private struct AppleTVAppTile: View {
     }
 
     private var bannerGradientColors: [Color] {
-        switch item.action {
+        if theme.usesLightCovers {
+            switch item.action {
+            case .openYouTubeTV:
+                return [Color(hex: 0xFFE9E9), Color(hex: 0xFFF7F7)]
+            case .openSpotify:
+                return [Color(hex: 0xE6F7EC), Color(hex: 0xF5FBF6)]
+            case .launchExternal(.infuse):
+                return [Color(hex: 0xFFF0E5), Color(hex: 0xFFFAF5)]
+            case .launchExternal(.plex):
+                return [Color(hex: 0xFFF2D7), Color(hex: 0xFFFBF0)]
+            case .launchCustomApp(let app) where app.name.localizedCaseInsensitiveContains("plex"):
+                return [Color(hex: 0xFFF2D7), Color(hex: 0xFFFBF0)]
+            case .launchExternal(.steamBigPicture):
+                return [Color(hex: 0xE7F1FB), Color(hex: 0xF5F9FE)]
+            case .launchExternal, .launchCustomApp, .openPackages, .openRadar, .openSettings:
+                return [theme.surfaceCardTop, theme.surfaceCardBottom]
+            }
+        }
+
+        return switch item.action {
         case .openYouTubeTV:
             [Color(hex: 0x260E10), Color(hex: 0x100B0C)]
         case .openSpotify:
@@ -1087,101 +1637,144 @@ private struct AppleTVAppTile: View {
             }
         } else {
             ZStack {
+                // Superficie mate limpia estilo `UI Stacks` en los colores del tema activo (sin lavado cromático)
                 LinearGradient(
-                    colors: bannerGradientColors,
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
+                    colors: (isFocused || isGrabbed)
+                        ? [theme.surfaceCardFocusedTop, theme.surfaceCardFocusedBottom]
+                        : [theme.surfaceCardTop, theme.surfaceCardBottom],
+                    startPoint: .top,
+                    endPoint: .bottom
                 )
 
-                RadialGradient(
-                    colors: [tileGlowColor.opacity(isFocused ? 0.36 : 0.20), .clear],
-                    center: .topLeading,
-                    startRadius: 10,
-                    endRadius: 210
-                )
+                if isFocused || isGrabbed {
+                    LinearGradient(
+                        colors: [Color.white.opacity(theme.isLight ? 0.42 : 0.07), .clear],
+                        startPoint: .top,
+                        endPoint: UnitPoint(x: 0.5, y: 0.52)
+                    )
+                }
 
+                // Tinte muy suave y localizado solo detrás del icono de la app
                 RadialGradient(
-                    colors: [Color.white.opacity(isFocused ? 0.10 : 0.04), .clear],
-                    center: .top,
-                    startRadius: 0,
-                    endRadius: 140
+                    colors: [tileGlowColor.opacity(isFocused ? 0.14 : 0.06), .clear],
+                    center: .center,
+                    startRadius: 4,
+                    endRadius: isTVMode ? 115 : 88
                 )
 
                 switch item.action {
                 case .openYouTubeTV:
-                    bannerLockup(title: shortBannerTitle) {
+                    bannerLockup(
+                        title: shortBannerTitle,
+                        titleColor: theme.textPrimary,
+                        fontDesign: theme.bodyDesign
+                    ) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: isTVMode ? 17 : 14, style: .continuous)
+                            RoundedRectangle(cornerRadius: isTVMode ? 15 : 12, style: .continuous)
                                 .fill(Color(hex: 0xFF0000))
-                                .frame(width: isTVMode ? 78 : 64, height: isTVMode ? 55 : 45)
-                                .shadow(color: Color(hex: 0xFF0000).opacity(0.45), radius: 12, y: 5)
+                                .frame(width: isTVMode ? 64 : 52, height: isTVMode ? 46 : 38)
                             Image(systemName: "play.fill")
-                                .font(.system(size: isTVMode ? 26 : 21, weight: .bold))
+                                .font(.system(size: isTVMode ? 22 : 18, weight: .bold))
                                 .foregroundStyle(.white)
-                                .offset(x: 2)
+                                .offset(x: 1.5)
                         }
+                        .shadow(
+                            color: (isFocused || isGrabbed) ? Color.black.opacity(0.24) : .clear,
+                            radius: (isFocused || isGrabbed) ? 5 : 0,
+                            y: (isFocused || isGrabbed) ? 2 : 0
+                        )
                     }
 
                 case .openSpotify:
-                    bannerLockup(title: shortBannerTitle) {
+                    bannerLockup(
+                        title: shortBannerTitle,
+                        titleColor: theme.textPrimary,
+                        fontDesign: theme.bodyDesign
+                    ) {
                         ZStack {
                             Circle()
                                 .fill(Color(hex: 0x1DB954))
-                                .frame(width: isTVMode ? 70 : 58, height: isTVMode ? 70 : 58)
-                                .shadow(color: Color(hex: 0x1DB954).opacity(0.45), radius: 12, y: 5)
+                                .frame(width: isTVMode ? 58 : 48, height: isTVMode ? 58 : 48)
                             Image(systemName: "waveform")
-                                .font(.system(size: isTVMode ? 31 : 25, weight: .heavy))
+                                .font(.system(size: isTVMode ? 26 : 21, weight: .heavy))
                                 .foregroundStyle(.black)
                         }
+                        .shadow(
+                            color: (isFocused || isGrabbed) ? Color.black.opacity(0.24) : .clear,
+                            radius: (isFocused || isGrabbed) ? 5 : 0,
+                            y: (isFocused || isGrabbed) ? 2 : 0
+                        )
                     }
 
                 case .launchExternal, .launchCustomApp:
-                    bannerLockup(title: shortBannerTitle) {
+                    bannerLockup(
+                        title: shortBannerTitle,
+                        titleColor: theme.textPrimary,
+                        fontDesign: theme.bodyDesign
+                    ) {
                         if let appIcon {
                             Image(nsImage: appIcon)
                                 .resizable()
                                 .interpolation(.high)
                                 .aspectRatio(contentMode: .fit)
-                                .frame(width: isTVMode ? 86 : 70, height: isTVMode ? 86 : 70)
-                                .clipShape(RoundedRectangle(cornerRadius: isTVMode ? 19 : 16, style: .continuous))
-                                .shadow(color: Color.black.opacity(0.48), radius: 12, y: 5)
+                                .frame(width: isTVMode ? 68 : 54, height: isTVMode ? 68 : 54)
+                                .clipShape(RoundedRectangle(cornerRadius: isTVMode ? 16 : 13, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: isTVMode ? 16 : 13, style: .continuous)
+                                        .strokeBorder(Color.white.opacity(theme.isLight ? 0.55 : 0.12), lineWidth: 1)
+                                )
+                                .shadow(
+                                    color: (isFocused || isGrabbed) ? Color.black.opacity(0.26) : .clear,
+                                    radius: (isFocused || isGrabbed) ? 6 : 0,
+                                    y: (isFocused || isGrabbed) ? 2 : 0
+                                )
                         } else {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: isTVMode ? 19 : 16, style: .continuous)
-                                    .fill(tileGlowColor.opacity(0.22))
-                                    .frame(width: isTVMode ? 74 : 62, height: isTVMode ? 74 : 62)
-                                Image(systemName: item.systemImage)
-                                    .font(.system(size: isTVMode ? 32 : 27, weight: .semibold))
-                                    .foregroundStyle(.white)
-                            }
+                            Image(systemName: item.systemImage)
+                                .font(.system(size: isTVMode ? 26 : 21, weight: .semibold))
+                                .foregroundStyle(theme.textPrimary)
+                                .slumberMacOSIconBadge(
+                                    theme: theme,
+                                    size: isTVMode ? 60 : 48,
+                                    cornerRadius: isTVMode ? 15 : 12
+                                )
                         }
                     }
 
                 case .openPackages, .openRadar, .openSettings:
-                    bannerLockup(title: shortBannerTitle, muted: !isFocused) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: isTVMode ? 18 : 15, style: .continuous)
-                                .fill(Color.white.opacity(isFocused ? 0.14 : 0.08))
-                                .frame(width: isTVMode ? 64 : 54, height: isTVMode ? 64 : 54)
-                            Image(systemName: item.systemImage)
-                                .font(.system(size: isTVMode ? 28 : 23, weight: .semibold))
-                                .foregroundStyle(isFocused ? theme.accentPrimary : accent.primary.opacity(0.95))
-                        }
+                    bannerLockup(
+                        title: shortBannerTitle,
+                        titleColor: theme.textPrimary.opacity(isFocused ? 1.0 : 0.88),
+                        fontDesign: theme.titleDesign
+                    ) {
+                        Image(systemName: item.systemImage)
+                            .font(.system(size: isTVMode ? 24 : 20, weight: .semibold))
+                            .foregroundStyle(isFocused ? theme.accentPrimary : theme.textSecondary)
+                            .slumberMacOSIconBadge(
+                                theme: theme,
+                                size: isTVMode ? 58 : 46,
+                                cornerRadius: isTVMode ? 15 : 12,
+                                fill: theme.surfacePill
+                            )
                     }
                 }
             }
         }
     }
 
-    private func bannerLockup<Mark: View>(title: String, muted: Bool = false, @ViewBuilder mark: () -> Mark) -> some View {
-        HStack(spacing: isTVMode ? 16 : 13) {
+    private func bannerLockup<Mark: View>(
+        title: String,
+        titleColor: Color = .white,
+        fontDesign: Font.Design = .default,
+        @ViewBuilder mark: () -> Mark
+    ) -> some View {
+        HStack(spacing: isTVMode ? 15 : 12) {
             mark()
             Text(title)
-                .font(.system(size: isTVMode ? 28 : 22, weight: .bold, design: .default))
-                .tracking(-0.5)
-                .foregroundStyle(muted ? theme.textPrimary.opacity(0.82) : Color.white)
+                .font(.system(size: isTVMode ? 25 : 19.5, weight: .medium, design: fontDesign))
+                .tracking(fontDesign == .serif ? -0.1 : -0.35)
+                .foregroundStyle(titleColor)
                 .lineLimit(1)
-                .minimumScaleFactor(0.68)
+                .minimumScaleFactor(0.70)
         }
         .padding(.horizontal, isTVMode ? 20 : 14)
     }

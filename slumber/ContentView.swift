@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import Foundation
 import SwiftUI
 
 enum HubRoute: Equatable {
@@ -13,6 +14,8 @@ enum HubRoute: Equatable {
 }
 
 struct ContentView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isAppActive: Bool = NSApplication.shared.isActive
     @State private var settings = AppSettingsStore()
     @State private var displayModeManager = DisplayModeManager()
     @State private var gamepadManager = GamepadManager()
@@ -35,10 +38,13 @@ struct ContentView: View {
     @State private var isShowingQuitConfirmation: Bool = false
     @State private var quitConfirmSelectedQuit: Bool = false
     @State private var detectionModalFocusedIndex: Int = 0
-    @State private var settingsFocusedItem: SettingsFocusItem = .paletteCarbonSalvia
+    @State private var settingsFocusedItem: SettingsFocusItem = .palette(.carbonSalvia)
     @State private var packagesFocusedItem: PackagesFocusItem = .vacuumTubePackage
     @State private var appOptionsItem: HubAppItem?
     @State private var appOptionsFocusedIndex: Int = 0
+    @State private var reorderingItemID: String?
+    @State private var reorderBackupOrder: [String] = []
+    @State private var reorderBackupPinned: [String] = []
 
     // Estado del editor estilo Yuzu (Configuración de Mandos)
     @State private var mapperScopeKey: String = ControllerBindingScope.globalKey
@@ -60,7 +66,7 @@ struct ContentView: View {
     @FocusState private var isRootFocused: Bool
 
     private var hubItems: [HubAppItem] {
-        HubAppItem.combinedItems(customApps: packageManager.customApps)
+        settings.orderedHubItems(from: HubAppItem.combinedItems(customApps: packageManager.customApps))
     }
 
     private var activeDisplayMode: ActiveDisplayMode {
@@ -74,11 +80,14 @@ struct ContentView: View {
                 ZStack {
                     HubView(
                         items: hubItems,
+                        pinnedItemIDs: Set(settings.pinnedHubItemIDs),
+                        reorderingItemID: reorderingItemID,
                         focusedIndex: $hubFocusedIndex,
                         isQuitButtonFocused: $isQuitButtonFocused,
                         theme: settings.theme,
                         displayMode: activeDisplayMode,
                         gamepadManager: gamepadManager,
+                        audioOutput: audioOutput,
                         networkMonitor: networkMonitor,
                         macBatteryMonitor: macBatteryMonitor,
                         launcher: launcher,
@@ -86,6 +95,19 @@ struct ContentView: View {
                         toastMessage: toastMessage,
                         onSelectItem: activateHubItem,
                         onOpenAppOptions: openAppOptions,
+                        onStartReordering: beginHubReorder,
+                        onMoveItemToIndex: { itemID, targetIndex in
+                            if let newIndex = settings.moveHubItemToIndex(
+                                itemID,
+                                to: targetIndex,
+                                orderedItems: hubItems,
+                                dockCount: activeDisplayMode.hubColumnCount
+                            ) {
+                                hubFocusedIndex = newIndex
+                            }
+                        },
+                        onFinishReordering: commitHubReorder,
+                        onCancelReordering: cancelHubReorder,
                         onOpenPackages: { openPackages(initialFocus: .vacuumTubePackage) },
                         onOpenSettings: openSettings,
                         onOpenRadar: { openControllerSettings(returnToSettings: false) },
@@ -100,8 +122,16 @@ struct ContentView: View {
                             launcher: launcher,
                             accessibilityControl: accessibilityControl,
                             displayMode: activeDisplayMode,
+                            orderedHubItems: hubItems,
                             focusedIndex: $appOptionsFocusedIndex,
                             onOpenApp: { activateHubItem(optionsItem) },
+                            onHubItemsReordered: { newIndex, message in
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                                    hubFocusedIndex = newIndex
+                                }
+                                showToast(message)
+                            },
+                            onStartReordering: beginHubReorder,
                             onClose: closeAppOptions
                         )
                         .zIndex(25)
@@ -243,13 +273,26 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 1000, minHeight: 640)
+        .ignoresSafeArea(.all, edges: .all)
         .background(
             WindowConfiguratorView(
                 controller: windowController,
                 launchInFullScreen: settings.launchInFullScreen
             )
         )
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(settings.theme.isLight ? .light : .dark)
+        .environment(\.slumberTopSafeInset, windowController.topSafeInset)
+        .environment(\.slumberAnimationsEnabled, settings.animatedBackdropsEnabled && isAppActive && !reduceMotion)
+        .task {
+            for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
+                isAppActive = true
+            }
+        }
+        .task {
+            for await _ in NotificationCenter.default.notifications(named: NSApplication.didResignActiveNotification) {
+                isAppActive = false
+            }
+        }
         .focusable((route != .youtubeTV && !(route == .spotify && spotifyUI.isEditingTextField)) || quickMenuState.isVisible)
         .focusEffectDisabled()
         .focused($isRootFocused)
@@ -293,10 +336,14 @@ struct ContentView: View {
                     displayModeManager.refreshDisplayState()
                     networkMonitor.refreshMetrics()
                     macBatteryMonitor.refresh()
+                    audioOutput.refreshDevices(forceBatteryRefresh: true)
                     if hubFocusedIndex >= hubItems.count {
                         hubFocusedIndex = max(0, hubItems.count - 1)
                     }
+                } else if reorderingItemID != nil {
+                    reorderingItemID = nil
                 }
+                syncHubLongPressState()
             }
         }
         .onChange(of: quickMenuState.isVisible) { _, visible in
@@ -305,7 +352,10 @@ struct ContentView: View {
             if route == .youtubeTV {
                 isRootFocused = visible
             }
+            syncHubLongPressState()
         }
+        .onChange(of: isQuitButtonFocused) { _, _ in syncHubLongPressState() }
+        .onChange(of: isShowingQuitConfirmation) { _, _ in syncHubLongPressState() }
         .onChange(of: settings.isIntegratedYouTubeInstalled) { _, installed in
             packageManager.setIntegratedYouTubeInstalled(installed)
             if !installed && settings.youtubeEnginePreference == .integrated {
@@ -346,11 +396,14 @@ struct ContentView: View {
             if route == .hub {
                 networkMonitor.refreshMetrics()
                 macBatteryMonitor.refresh()
+                audioOutput.refreshDevices(forceBatteryRefresh: true)
             }
+            audioOutput.startPeriodicRefresh()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             networkMonitor.isHubVisibleAndActive = false
             spotifyService.setConsoleVisible(false)
+            audioOutput.stopPeriodicRefresh()
         }
         .onKeyPress(.upArrow) {
             guard !(route == .spotify && spotifyUI.isEditingTextField) else { return .ignored }
@@ -434,6 +487,10 @@ struct ContentView: View {
         gamepadManager.onAction = { action in
             windowController.hideCursorForGamepad()
             handleGamepadAction(action)
+        }
+        gamepadManager.onConfirmLongPress = {
+            windowController.hideCursorForGamepad()
+            beginHubReorderFocused()
         }
         gamepadManager.onBackgroundAction = { action in
             accessibilityControl.handleExternalMediaAppAction(
@@ -542,6 +599,9 @@ struct ContentView: View {
         accessibilityControl.refreshPermissionStatus()
         launcher.refreshVacuumTubeStatus(accessibilityGranted: accessibilityControl.isAccessibilityGranted)
         macBatteryMonitor.refresh()
+        audioOutput.refreshDevices(forceBatteryRefresh: true)
+        audioOutput.startPeriodicRefresh()
+        syncHubLongPressState()
 
         if let trigger = packageManager.pendingStartupDetectionTrigger {
             launcher.refreshInstalledApps()
@@ -551,11 +611,74 @@ struct ContentView: View {
 
     // MARK: - Routing
 
+    private func syncHubLongPressState() {
+        gamepadManager.isHubConfirmLongPressEnabled = (
+            route == .hub
+                && appOptionsItem == nil
+                && reorderingItemID == nil
+                && !isQuitButtonFocused
+                && !quickMenuState.isVisible
+                && !isShowingQuitConfirmation
+                && !packageManager.isShowingDetectionModal
+        )
+    }
+
+    private func beginHubReorderFocused() {
+        guard route == .hub,
+              appOptionsItem == nil,
+              !isQuitButtonFocused,
+              hubItems.indices.contains(hubFocusedIndex) else {
+            return
+        }
+        beginHubReorder(for: hubItems[hubFocusedIndex])
+    }
+
+    private func beginHubReorder(for item: HubAppItem) {
+        reorderBackupOrder = settings.hubItemOrder.isEmpty ? hubItems.map(\.id) : settings.hubItemOrder
+        reorderBackupPinned = settings.pinnedHubItemIDs
+        appOptionsItem = nil
+        isQuitButtonFocused = false
+        if let idx = hubItems.firstIndex(where: { $0.id == item.id }) {
+            hubFocusedIndex = idx
+        }
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+            reorderingItemID = item.id
+        }
+        syncHubLongPressState()
+    }
+
+    private func commitHubReorder() {
+        guard let itemID = reorderingItemID else { return }
+        let currentItems = hubItems
+        let title = currentItems.first(where: { $0.id == itemID })?.title ?? "App"
+        let idx = currentItems.firstIndex(where: { $0.id == itemID }) ?? hubFocusedIndex
+        let isPinned = idx < activeDisplayMode.hubColumnCount
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+            reorderingItemID = nil
+        }
+        syncHubLongPressState()
+        showToast(isPinned ? "\(title) fijada en el Dock (#\(idx + 1))" : "\(title) movida a la posición #\(idx + 1)")
+    }
+
+    private func cancelHubReorder() {
+        guard reorderingItemID != nil else { return }
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+            settings.restoreHubOrder(order: reorderBackupOrder, pinned: reorderBackupPinned)
+            reorderingItemID = nil
+        }
+        syncHubLongPressState()
+        showToast("Reordenación cancelada")
+    }
+
     private func openAppOptions(_ item: HubAppItem) {
+        if reorderingItemID != nil {
+            reorderingItemID = nil
+        }
         appOptionsFocusedIndex = 0
         withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
             appOptionsItem = item
         }
+        syncHubLongPressState()
     }
 
     private func closeAppOptions() {
@@ -563,6 +686,7 @@ struct ContentView: View {
         withAnimation(.easeOut(duration: 0.18)) {
             appOptionsItem = nil
         }
+        syncHubLongPressState()
     }
 
     private func openSettings() {
@@ -698,7 +822,7 @@ struct ContentView: View {
         withAnimation(.easeInOut(duration: 0.32)) {
             settings.togglePalette()
         }
-        showToast("Paleta activa: \(settings.selectedPalette.displayName)")
+        showToast("Tema activo: \(settings.selectedPalette.displayName)")
     }
 
     private func activateHubItem(_ item: HubAppItem) {
@@ -875,7 +999,11 @@ struct ContentView: View {
         case .back:
             switch route {
             case .hub:
-                requestQuitSlumber()
+                if reorderingItemID != nil {
+                    cancelHubReorder()
+                } else {
+                    requestQuitSlumber()
+                }
             case .settings, .packages:
                 returnToHub()
             case .controllerSettings(let returnToSettings):
@@ -931,12 +1059,16 @@ struct ContentView: View {
                 appOptionsFocusedIndex += 1
             }
         case .left:
-            if appOptionsFocusedIndex == baseAppOptionCount(for: item) + 1 {
-                HubCoverStore.shared.cycleCover(for: item.id, step: -1)
+            let coverIdx = appOptionsFocusedIndex - baseAppOptionCount(for: item)
+            let rows = HubCoverStore.shared.optionRows(for: item.id)
+            if rows.indices.contains(coverIdx), case .select(let appearance) = rows[coverIdx] {
+                HubCoverStore.shared.cycleCover(for: item.id, appearance: appearance, step: -1)
             }
         case .right:
-            if appOptionsFocusedIndex == baseAppOptionCount(for: item) + 1 {
-                HubCoverStore.shared.cycleCover(for: item.id, step: 1)
+            let coverIdx = appOptionsFocusedIndex - baseAppOptionCount(for: item)
+            let rows = HubCoverStore.shared.optionRows(for: item.id)
+            if rows.indices.contains(coverIdx), case .select(let appearance) = rows[coverIdx] {
+                HubCoverStore.shared.cycleCover(for: item.id, appearance: appearance, step: 1)
             }
         case .confirm:
             performAppOption(for: item, index: appOptionsFocusedIndex)
@@ -948,6 +1080,10 @@ struct ContentView: View {
     }
 
     private func baseAppOptionCount(for item: HubAppItem) -> Int {
+        nativeAppOptionCount(for: item) + 2
+    }
+
+    private func nativeAppOptionCount(for item: HubAppItem) -> Int {
         switch item.action {
         case .launchExternal(.plex): launcher.isPlexHTPCInstalled ? 5 : 4
         case .openYouTubeTV, .openSpotify, .launchExternal(.infuse): 4
@@ -957,22 +1093,54 @@ struct ContentView: View {
     }
 
     private func appOptionCount(for item: HubAppItem) -> Int {
-        baseAppOptionCount(for: item) + HubCoverStore.shared.optionRowCount(for: item.id)
+        baseAppOptionCount(for: item) + HubCoverStore.shared.optionRows(for: item.id).count
     }
 
     private func performAppOption(for item: HubAppItem, index: Int) {
         let baseCount = baseAppOptionCount(for: item)
-        if index == baseCount {
-            HubCoverStore.shared.pickCover(for: item.id, title: item.title)
+        let nativeCount = nativeAppOptionCount(for: item)
+        let organizationIndex = index - nativeCount
+        let dockCount = activeDisplayMode.hubColumnCount
+
+        if organizationIndex == 0 {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                if let outcome = settings.togglePinInDock(
+                    item.id,
+                    orderedItems: hubItems,
+                    dockCount: dockCount
+                ) {
+                    hubFocusedIndex = outcome.newIndex
+                    if outcome.isPinned {
+                        if let displaced = outcome.displacedTitle {
+                            showToast("\(item.title) fijada en el Dock (#\(outcome.newIndex + 1)) · \(displaced) pasó abajo")
+                        } else {
+                            showToast("\(item.title) fijada en el Dock (#\(outcome.newIndex + 1))")
+                        }
+                    } else {
+                        showToast("\(item.title) quitada del Dock")
+                    }
+                }
+            }
             return
         }
-        if index == baseCount + 1 && !HubCoverStore.shared.savedCovers(for: item.id).isEmpty {
-            HubCoverStore.shared.cycleCover(for: item.id, step: 1)
+        if organizationIndex == 1 {
+            closeAppOptions()
+            beginHubReorder(for: item)
             return
         }
-        if index == baseCount + 2 && HubCoverStore.shared.activeCoverID(for: item.id) != nil {
-            HubCoverStore.shared.deleteActiveCover(for: item.id)
-            appOptionsFocusedIndex = max(0, appOptionsFocusedIndex - 1)
+
+        let coverIdx = index - baseCount
+        let coverRows = HubCoverStore.shared.optionRows(for: item.id)
+        if coverRows.indices.contains(coverIdx) {
+            switch coverRows[coverIdx] {
+            case .add(let appearance):
+                HubCoverStore.shared.pickCover(for: item.id, title: item.title, appearance: appearance)
+            case .select(let appearance):
+                HubCoverStore.shared.cycleCover(for: item.id, appearance: appearance, step: 1)
+            case .delete(let appearance):
+                HubCoverStore.shared.deleteActiveCover(for: item.id, appearance: appearance)
+                appOptionsFocusedIndex = max(0, min(appOptionsFocusedIndex - 1, appOptionCount(for: item) - 1))
+            }
             return
         }
         switch item.action {
@@ -1076,7 +1244,7 @@ struct ContentView: View {
     }
 
     private func openQuickMenu(forExternalApp externalApp: NSRunningApplication?, startInAudioList: Bool) {
-        audioOutput.refreshDevices()
+        audioOutput.refreshDevices(forceBatteryRefresh: true)
         mediaControl.refreshBrightness()
         gamepadManager.refreshActiveBattery()
         networkMonitor.refreshMetrics(forceSpeedTest: false)
@@ -1211,7 +1379,7 @@ struct ContentView: View {
     }
 
     private func openQuickMenuAudioList() {
-        audioOutput.refreshDevices()
+        audioOutput.refreshDevices(forceBatteryRefresh: true)
         quickMenuState.selectedAudioIndex = audioOutput.outputDevices.firstIndex(where: { $0.id == audioOutput.activeDeviceID }) ?? 0
         withAnimation(.easeOut(duration: 0.16)) {
             quickMenuState.isPickingAudioOutput = true
@@ -1419,7 +1587,9 @@ struct ContentView: View {
 
         switch route {
         case .hub:
-            if windowController.isFullScreen {
+            if reorderingItemID != nil {
+                cancelHubReorder()
+            } else if windowController.isFullScreen {
                 windowController.toggleFullScreen()
             }
         case .settings, .packages:
@@ -1511,6 +1681,10 @@ struct ContentView: View {
 
         switch route {
         case .hub:
+            if reorderingItemID != nil {
+                commitHubReorder()
+                return
+            }
             if isQuitButtonFocused {
                 requestQuitSlumber()
                 return
@@ -1587,6 +1761,41 @@ struct ContentView: View {
         let count = hubItems.count
         guard count > 0 else { return }
 
+        if let grabbedID = reorderingItemID,
+           let currentIdx = hubItems.firstIndex(where: { $0.id == grabbedID }) {
+            let columns = activeDisplayMode.hubColumnCount
+            let row = currentIdx / columns
+            let col = currentIdx % columns
+            var targetIdx = currentIdx
+            switch direction {
+            case .left:
+                if col > 0 { targetIdx = currentIdx - 1 }
+            case .right:
+                if col < columns - 1 && currentIdx + 1 < count { targetIdx = currentIdx + 1 }
+            case .up:
+                if row > 0 { targetIdx = currentIdx - columns }
+            case .down:
+                if currentIdx + columns < count {
+                    targetIdx = currentIdx + columns
+                } else if (row + 1) * columns < count {
+                    targetIdx = count - 1
+                }
+            }
+            if targetIdx != currentIdx {
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                    if let moved = settings.moveHubItemToIndex(
+                        grabbedID,
+                        to: targetIdx,
+                        orderedItems: hubItems,
+                        dockCount: columns
+                    ) {
+                        hubFocusedIndex = moved
+                    }
+                }
+            }
+            return
+        }
+
         if isQuitButtonFocused {
             if direction == .down {
                 withAnimation(.spring(response: 0.24, dampingFraction: 0.80)) {
@@ -1628,21 +1837,44 @@ struct ContentView: View {
 
     private func moveSettingsFocus(_ direction: GamepadDirection) {
         let next: SettingsFocusItem = switch settingsFocusedItem {
-        case .paletteCarbonSalvia:
+        case .palette(let currentPalette):
+            {
+                let all = SlumberPalette.allCases
+                let cols = SettingsView.paletteColumnCount
+                guard let idx = all.firstIndex(of: currentPalette) else { return .palette(.carbonSalvia) }
+                switch direction {
+                case .left:
+                    return idx > 0 ? .palette(all[idx - 1]) : .palette(currentPalette)
+                case .right:
+                    return idx + 1 < all.count ? .palette(all[idx + 1]) : .palette(currentPalette)
+                case .up:
+                    return idx - cols >= 0 ? .palette(all[idx - cols]) : .palette(currentPalette)
+                case .down:
+                    if idx + cols < all.count {
+                        return .palette(all[idx + cols])
+                    }
+                    let lastRowStart = ((all.count - 1) / cols) * cols
+                    if idx < lastRowStart {
+                        return .palette(all[all.count - 1])
+                    }
+                    return .toggleAnimatedBackdrops
+                }
+            }()
+        case .toggleAnimatedBackdrops:
             switch direction {
-            case .right: .paletteIndigoSol
+            case .up: SettingsFocusItem.palette(SlumberPalette.allCases.last ?? settings.selectedPalette)
             case .down: .cycleDisplayMode
-            case .left, .up: .paletteCarbonSalvia
-            }
-        case .paletteIndigoSol:
-            switch direction {
-            case .left: .paletteCarbonSalvia
-            case .down: .cycleDisplayMode
-            case .right, .up: .paletteIndigoSol
+            case .left, .right:
+                {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                        settings.animatedBackdropsEnabled.toggle()
+                    }
+                    return .toggleAnimatedBackdrops
+                }()
             }
         case .cycleDisplayMode:
             switch direction {
-            case .up: SettingsFocusItem.paletteItem(for: settings.selectedPalette)
+            case .up: .toggleAnimatedBackdrops
             case .down: .toggleLaunchFullScreen
             case .left, .right:
                 {
@@ -1746,13 +1978,13 @@ struct ContentView: View {
 
     private func activateFocusedSetting() {
         switch settingsFocusedItem {
-        case .paletteCarbonSalvia:
-            withAnimation(.easeInOut(duration: 0.32)) {
-                settings.selectedPalette = .carbonSalvia
+        case .palette(let palette):
+            withAnimation(.easeInOut(duration: 0.35)) {
+                settings.selectedPalette = palette
             }
-        case .paletteIndigoSol:
-            withAnimation(.easeInOut(duration: 0.32)) {
-                settings.selectedPalette = .indigoSol
+        case .toggleAnimatedBackdrops:
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                settings.animatedBackdropsEnabled.toggle()
             }
         case .cycleDisplayMode:
             withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {

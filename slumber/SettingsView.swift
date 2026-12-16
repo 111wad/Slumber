@@ -1,8 +1,8 @@
 import SwiftUI
 
 enum SettingsFocusItem: Equatable, Hashable, Sendable {
-    case paletteCarbonSalvia
-    case paletteIndigoSol
+    case palette(SlumberPalette)
+    case toggleAnimatedBackdrops
     case cycleDisplayMode
     case toggleLaunchFullScreen
     case toggleForceExternalFullScreen
@@ -18,14 +18,12 @@ enum SettingsFocusItem: Equatable, Hashable, Sendable {
     case revealICloudFolder
 
     static func paletteItem(for palette: SlumberPalette) -> SettingsFocusItem {
-        switch palette {
-        case .carbonSalvia: .paletteCarbonSalvia
-        case .indigoSol: .paletteIndigoSol
-        }
+        .palette(palette)
     }
 }
 
 struct SettingsView: View {
+    static let paletteColumnCount: Int = 2
     @Bindable var settings: AppSettingsStore
     let displayModeManager: DisplayModeManager
     let accessibilityControl: AccessibilityControlService
@@ -39,6 +37,7 @@ struct SettingsView: View {
     let onOpenControllerSettings: () -> Void
     let onShowToast: (String) -> Void
     let onBack: () -> Void
+    @Environment(\.slumberTopSafeInset) private var topSafeInset
 
     private var theme: SlumberTheme {
         settings.theme
@@ -55,20 +54,22 @@ struct SettingsView: View {
             VStack(spacing: 0) {
                 header
                     .padding(.horizontal, 52)
-                    .padding(.top, 28)
+                    .padding(.top, max(28, topSafeInset + 8))
                     .padding(.bottom, 18)
 
                 ScrollViewReader { proxy in
                     ScrollView(.vertical, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 24) {
+                        VStack(alignment: .leading, spacing: 26) {
                             paletteSection
                             windowSection
                             controllerSection
                             storageSection
                             cloudSyncSection
                         }
-                        .padding(.horizontal, 52)
+                        .frame(maxWidth: 980, alignment: .leading)
+                        .padding(.horizontal, 44)
                         .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity)
                     }
                     .onChange(of: focusedItem) { _, target in
                         withAnimation(.easeOut(duration: 0.22)) {
@@ -85,7 +86,7 @@ struct SettingsView: View {
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(theme.accentPrimary)
                         Text(toastMessage)
-                            .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                            .font(.system(size: 13.5, weight: .semibold, design: .default))
                             .foregroundStyle(theme.textPrimary)
                     }
                     .padding(.horizontal, 18)
@@ -116,23 +117,23 @@ struct SettingsView: View {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 14, weight: .bold))
                     Text("Volver al Hub")
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .font(.system(size: 14, weight: .semibold, design: .default))
                 }
                 .foregroundStyle(theme.textPrimary)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
-                .background(theme.surfacePill, in: Capsule())
-                .overlay(Capsule().strokeBorder(theme.borderSubtle, lineWidth: 1))
+                .slumberMacOSPillSurface(theme: theme)
             }
             .buttonStyle(.plain)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Ajustes generales")
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(theme.titleFont(size: 30, weight: .medium))
+                    .tracking(-0.6)
                     .foregroundStyle(theme.textPrimary)
 
                 Text("Paletas, modo de pantalla, permisos y mandos · Los ajustes propios de Plex o YouTube están con View (-) sobre cada app")
-                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .font(.system(size: 13, weight: .medium, design: .default))
                     .foregroundStyle(theme.textSecondary)
             }
 
@@ -142,14 +143,38 @@ struct SettingsView: View {
 
     private var paletteSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            sectionTitle("Apariencia · Paletas de color", systemImage: "paintpalette.fill")
+            sectionTitle("Apariencia · Temas e interfaces", systemImage: "paintpalette.fill")
 
-            HStack(spacing: 20) {
-                paletteCard(for: .carbonSalvia, focusTarget: .paletteCarbonSalvia)
-                    .id(SettingsFocusItem.paletteCarbonSalvia)
-                paletteCard(for: .indigoSol, focusTarget: .paletteIndigoSol)
-                    .id(SettingsFocusItem.paletteIndigoSol)
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: Self.paletteColumnCount),
+                spacing: 16
+            ) {
+                ForEach(SlumberPalette.allCases) { palette in
+                    let target = SettingsFocusItem.palette(palette)
+                    paletteCard(for: palette, focusTarget: target)
+                        .id(target)
+                }
             }
+
+            VStack(spacing: 2) {
+                settingsRow(
+                    title: "Fondos animados en movimiento",
+                    subtitle: "Activa las ondas y cintas 3D a la tasa nativa de la pantalla (60/120 Hz; se pausan en segundo plano o con Reducir movimiento)",
+                    systemImage: "sparkles.tv.fill",
+                    focusTarget: .toggleAnimatedBackdrops,
+                    action: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                            settings.animatedBackdropsEnabled.toggle()
+                        }
+                    }
+                ) {
+                    consoleTogglePill(isOn: settings.animatedBackdropsEnabled)
+                }
+                .id(SettingsFocusItem.toggleAnimatedBackdrops)
+            }
+            .padding(6)
+            .slumberMacOSPanelSurface(theme: theme, cornerRadius: 20)
+            .padding(.top, 2)
         }
     }
 
@@ -157,274 +182,237 @@ struct SettingsView: View {
         let previewTheme = palette.theme
         let isSelected = settings.selectedPalette == palette
         let isFocused = focusedItem == focusTarget
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        let previewShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
 
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(palette.displayName)
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
-                        .foregroundStyle(previewTheme.textPrimary)
+        return VStack(alignment: .leading, spacing: 12) {
+            // Vista previa real del fondo procedural y la tipografía del tema
+            ZStack {
+                SlumberBackdrop(theme: previewTheme, animate: false, isPreview: true)
+                    .drawingGroup(opaque: true)
 
-                    Text(palette.subtitle)
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundStyle(previewTheme.textSecondary)
-                        .lineLimit(2)
+                VStack {
+                    HStack {
+                        Text(palette.styleBadge)
+                            .font(.system(size: 10.5, weight: .bold, design: .default))
+                            .foregroundStyle(previewTheme.activeBadgeForeground)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(previewTheme.activeBadgeBackground.opacity(0.92), in: Capsule())
+
+                        Spacer()
+
+                        if isSelected {
+                            Label("Activa", systemImage: "checkmark.circle.fill")
+                                .font(.system(size: 11, weight: .bold, design: .default))
+                                .foregroundStyle(previewTheme.activeBadgeForeground)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(previewTheme.activeBadgeBackground, in: Capsule())
+                        }
+                    }
+
+                    Spacer()
+
+                    HStack(alignment: .lastTextBaseline) {
+                        Text("Aa")
+                            .font(previewTheme.titleFont(size: 24, weight: .bold))
+                            .foregroundStyle(previewTheme.textPrimary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 2)
+                            .background(previewTheme.surfacePanel.opacity(0.86), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        Spacer()
+                    }
                 }
+                .padding(10)
+            }
+            .frame(height: 86)
+            .clipShape(previewShape)
+            .overlay(previewShape.strokeBorder(previewTheme.borderSubtle, lineWidth: 1))
 
-                Spacer(minLength: 10)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(palette.displayName)
+                    .font(previewTheme.titleFont(size: 18, weight: .bold))
+                    .foregroundStyle(previewTheme.textPrimary)
+                    .lineLimit(1)
 
-                if isSelected {
-                    Label("Activa", systemImage: "checkmark.circle.fill")
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
-                        .foregroundStyle(previewTheme.activeBadgeForeground)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 6)
-                        .background(previewTheme.activeBadgeBackground, in: Capsule())
-                } else {
-                    Text("Seleccionar")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundStyle(previewTheme.textSecondary)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 6)
-                        .background(previewTheme.surfacePill, in: Capsule())
-                }
+                Text(palette.subtitle)
+                    .font(.system(size: 11.5, weight: .medium, design: .default))
+                    .foregroundStyle(previewTheme.textSecondary)
+                    .lineLimit(2)
             }
 
             HStack(spacing: 4) {
                 ForEach(palette.swatches) { swatch in
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .fill(swatch.color)
-                        .frame(height: 28)
+                        .frame(height: 16)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8)
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .strokeBorder(previewTheme.borderSubtle, lineWidth: 0.7)
                         )
                 }
             }
-
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 118), spacing: 8)],
-                alignment: .leading,
-                spacing: 8
-            ) {
-                ForEach(palette.swatches) { swatch in
-                    HStack(spacing: 7) {
-                        Circle()
-                            .fill(swatch.color)
-                            .frame(width: 12, height: 12)
-                            .overlay(
-                                Circle()
-                                    .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.8)
-                            )
-
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(swatch.name)
-                                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                                .foregroundStyle(previewTheme.textPrimary.opacity(0.92))
-                                .lineLimit(1)
-
-                            Text(swatch.hex)
-                                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                                .foregroundStyle(previewTheme.textSecondary)
-                        }
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(previewTheme.backgroundBase.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-            }
         }
-        .padding(20)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(
-            LinearGradient(
-                colors: [previewTheme.surfaceCardFocusedTop, previewTheme.backgroundBase],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            ),
-            in: shape
-        )
-        .overlay(
-            shape.strokeBorder(
-                LinearGradient(
-                    colors: isFocused
-                        ? theme.focusRingColors
-                        : (isSelected ? [previewTheme.accentPrimary.opacity(0.75), previewTheme.accentSecondary.opacity(0.6)] : [previewTheme.borderSubtle, previewTheme.borderSubtle]),
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: isFocused ? 2.8 : (isSelected ? 1.8 : 1)
-            )
-        )
-        .shadow(
-            color: isFocused ? theme.focusGlow : Color.black.opacity(0.22),
-            radius: isFocused ? 20 : 8,
-            y: isFocused ? 8 : 4
-        )
-        .scaleEffect(isFocused ? 1.018 : 1.0)
-        .animation(.spring(response: 0.25, dampingFraction: 0.82), value: isFocused)
+        .slumberMacOSCardSurface(theme: previewTheme, cornerRadius: 22, isFocused: isFocused || isSelected)
+        .scaleEffect(isFocused ? 1.008 : 1.0)
+        .animation(.easeOut(duration: 1.0 / 6.0), value: isFocused)
         .contentShape(shape)
         .onHover { hovering in
             if hovering { focusedItem = focusTarget }
         }
         .onTapGesture {
             focusedItem = focusTarget
-            withAnimation(.easeInOut(duration: 0.32)) {
+            withAnimation(.easeInOut(duration: 0.35)) {
                 settings.selectedPalette = palette
             }
         }
     }
 
     private var windowSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             sectionTitle("Pantalla y escala", systemImage: "display")
 
-            settingsRow(
-                title: "Modo de interfaz (MacBook / TV)",
-                subtitle: "\(displayModeManager.activeScreenName) · \(displayModeManager.activeScreenDetail)",
-                systemImage: activeDisplayMode.systemImage,
-                focusTarget: .cycleDisplayMode,
-                action: {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                        settings.displayModePreference = settings.displayModePreference.next
+            VStack(spacing: 2) {
+                settingsRow(
+                    title: "Modo de interfaz (MacBook / TV)",
+                    subtitle: "\(displayModeManager.activeScreenName) · \(displayModeManager.activeScreenDetail)",
+                    systemImage: activeDisplayMode.systemImage,
+                    focusTarget: .cycleDisplayMode,
+                    action: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                            settings.displayModePreference = settings.displayModePreference.next
+                        }
                     }
+                ) {
+                    actionCapsule(
+                        title: settings.displayModePreference.displayLabel(detectedMode: displayModeManager.detectedMode),
+                        isFocused: focusedItem == .cycleDisplayMode
+                    )
                 }
-            ) {
-                Text(settings.displayModePreference.displayLabel(detectedMode: displayModeManager.detectedMode))
-                    .font(.system(size: 12.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(
-                        focusedItem == .cycleDisplayMode ? theme.activeBadgeForeground : theme.textPrimary
-                    )
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(
-                        focusedItem == .cycleDisplayMode ? theme.activeBadgeBackground : theme.surfacePill,
-                        in: Capsule()
-                    )
-            }
-            .id(SettingsFocusItem.cycleDisplayMode)
+                .id(SettingsFocusItem.cycleDisplayMode)
 
-            settingsRow(
-                title: "Iniciar Slumber a pantalla completa",
-                subtitle: "Abre el Hub directamente en modo consola al arrancar",
-                systemImage: "arrow.up.left.and.arrow.down.right",
-                focusTarget: .toggleLaunchFullScreen,
-                action: {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                        settings.launchInFullScreen.toggle()
+                SlumberHairlineDivider(theme: theme)
+
+                settingsRow(
+                    title: "Iniciar Slumber a pantalla completa",
+                    subtitle: "Abre el Hub directamente en modo consola al arrancar",
+                    systemImage: "arrow.up.left.and.arrow.down.right",
+                    focusTarget: .toggleLaunchFullScreen,
+                    action: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                            settings.launchInFullScreen.toggle()
+                        }
                     }
+                ) {
+                    consoleTogglePill(isOn: settings.launchInFullScreen)
                 }
-            ) {
-                consoleTogglePill(isOn: settings.launchInFullScreen)
-            }
-            .id(SettingsFocusItem.toggleLaunchFullScreen)
+                .id(SettingsFocusItem.toggleLaunchFullScreen)
 
-            settingsRow(
-                title: "Forzar pantalla completa al abrir apps",
-                subtitle: "Pasa automáticamente a pantalla completa Infuse, Plex HTPC y tus apps (también con View (-) + Y)",
-                systemImage: "rectangle.inset.filled.and.person.filled",
-                focusTarget: .toggleForceExternalFullScreen,
-                action: {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                        settings.forceExternalAppsFullScreen.toggle()
+                SlumberHairlineDivider(theme: theme)
+
+                settingsRow(
+                    title: "Forzar pantalla completa al abrir apps",
+                    subtitle: "Pasa automáticamente a pantalla completa Infuse, Plex HTPC y tus apps (también con View (-) + Y)",
+                    systemImage: "rectangle.inset.filled.and.person.filled",
+                    focusTarget: .toggleForceExternalFullScreen,
+                    action: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                            settings.forceExternalAppsFullScreen.toggle()
+                        }
                     }
+                ) {
+                    consoleTogglePill(isOn: settings.forceExternalAppsFullScreen)
                 }
-            ) {
-                consoleTogglePill(isOn: settings.forceExternalAppsFullScreen)
-            }
-            .id(SettingsFocusItem.toggleForceExternalFullScreen)
+                .id(SettingsFocusItem.toggleForceExternalFullScreen)
 
-            settingsRow(
-                title: isFullScreen ? "Salir de pantalla completa" : "Entrar en pantalla completa",
-                subtitle: isFullScreen ? "Slumber está en pantalla completa nativa de macOS" : "Slumber está en modo ventana",
-                systemImage: isFullScreen ? "arrow.down.right.and.arrow.up.left" : "viewfinder",
-                focusTarget: .toggleFullScreenNow,
-                action: onToggleFullScreen
-            ) {
-                Text(isFullScreen ? "Salir" : "Activar")
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
-                    .foregroundStyle(
-                        focusedItem == .toggleFullScreenNow ? theme.activeBadgeForeground : theme.textPrimary
+                SlumberHairlineDivider(theme: theme)
+
+                settingsRow(
+                    title: isFullScreen ? "Salir de pantalla completa" : "Entrar en pantalla completa",
+                    subtitle: isFullScreen ? "Slumber está en pantalla completa nativa de macOS" : "Slumber está en modo ventana",
+                    systemImage: isFullScreen ? "arrow.down.right.and.arrow.up.left" : "viewfinder",
+                    focusTarget: .toggleFullScreenNow,
+                    action: onToggleFullScreen
+                ) {
+                    actionCapsule(
+                        title: isFullScreen ? "Salir" : "Activar",
+                        isFocused: focusedItem == .toggleFullScreenNow
                     )
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(
-                        focusedItem == .toggleFullScreenNow ? theme.activeBadgeBackground : theme.surfacePill,
-                        in: Capsule()
-                    )
+                }
+                .id(SettingsFocusItem.toggleFullScreenNow)
             }
-            .id(SettingsFocusItem.toggleFullScreenNow)
+            .padding(6)
+            .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)
         }
     }
 
     private var controllerSection: some View {
-        let batteryText = gamepadManager.activeControllerBattery.map { " · Batería \($0.percentage)%" } ?? ""
-        let controllerSubtitle: String = if gamepadManager.connectedControllers.isEmpty {
-            "Visor 3D, perfiles por modelo, zona muerta, puntero y botón Home · Sin mando conectado"
+        let connected = gamepadManager.connectedControllers
+        let controllerSubtitle: String
+        if connected.isEmpty {
+            controllerSubtitle = "Visor 3D, perfiles por modelo, zona muerta, puntero y botón Home · Sin mando conectado"
         } else {
-            "Conectado: \(gamepadManager.activeControllerName)\(batteryText) · Perfil \(profileStore.activeProfile.deadzone.displayName)"
+            let summary = connected.map { c in
+                if let b = c.battery { return "\(c.shortName) (\(b.percentage)%)" }
+                if c.isWired { return "\(c.shortName) (cable)" }
+                return c.shortName
+            }.joined(separator: " · ")
+            controllerSubtitle = "Conectados (\(connected.count)): \(summary) · Perfil \(profileStore.activeProfile.deadzone.displayName)"
         }
 
         let accessibilitySubtitle = accessibilityControl.isAccessibilityGranted
             ? "Concedido · Pantalla completa forzada, atajo View (-) + Y y mando + puntero de rescate en Infuse activos"
             : "Pendiente · Necesario para forzar pantalla completa en Infuse/apps externas y controlar Infuse con mando"
 
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 10) {
             sectionTitle("Sistema y mandos", systemImage: "gearshape.2.fill")
 
-            settingsRow(
-                title: "Permiso de Accesibilidad de macOS",
-                subtitle: accessibilitySubtitle,
-                systemImage: accessibilityControl.isAccessibilityGranted ? "checkmark.shield.fill" : "hand.raised.fill",
-                focusTarget: .requestAccessibility,
-                action: {
-                    accessibilityControl.requestAccessibilityPermission()
+            VStack(spacing: 2) {
+                settingsRow(
+                    title: "Permiso de Accesibilidad de macOS",
+                    subtitle: accessibilitySubtitle,
+                    systemImage: accessibilityControl.isAccessibilityGranted ? "checkmark.shield.fill" : "hand.raised.fill",
+                    focusTarget: .requestAccessibility,
+                    action: {
+                        accessibilityControl.requestAccessibilityPermission()
+                    }
+                ) {
+                    actionCapsule(
+                        title: accessibilityControl.isAccessibilityGranted ? "Concedido" : "Activar",
+                        isFocused: accessibilityControl.isAccessibilityGranted || focusedItem == .requestAccessibility
+                    )
                 }
-            ) {
-                Text(accessibilityControl.isAccessibilityGranted ? "Concedido" : "Activar")
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                .id(SettingsFocusItem.requestAccessibility)
+
+                SlumberHairlineDivider(theme: theme)
+
+                settingsRow(
+                    title: "Ajustes de Mandos y Visor 3D",
+                    subtitle: controllerSubtitle,
+                    systemImage: "gamecontroller.fill",
+                    focusTarget: .openControllerSettings,
+                    action: onOpenControllerSettings
+                ) {
+                    HStack(spacing: 6) {
+                        Text("Configurar")
+                            .font(.system(size: 12, weight: .semibold, design: .default))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
                     .foregroundStyle(
-                        (accessibilityControl.isAccessibilityGranted || focusedItem == .requestAccessibility)
-                            ? theme.activeBadgeForeground
-                            : theme.textPrimary
+                        focusedItem == .openControllerSettings ? theme.activeBadgeForeground : theme.textPrimary
                     )
                     .padding(.horizontal, 14)
                     .padding(.vertical, 7)
-                    .background(
-                        (accessibilityControl.isAccessibilityGranted || focusedItem == .requestAccessibility)
-                            ? theme.activeBadgeBackground
-                            : theme.surfacePill,
-                        in: Capsule()
-                    )
-            }
-            .id(SettingsFocusItem.requestAccessibility)
-
-            settingsRow(
-                title: "Ajustes de Mandos y Visor 3D",
-                subtitle: controllerSubtitle,
-                systemImage: "gamecontroller.fill",
-                focusTarget: .openControllerSettings,
-                action: onOpenControllerSettings
-            ) {
-                HStack(spacing: 6) {
-                    Text("Configurar")
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .bold))
+                    .slumberMacOSPillSurface(theme: theme, isEmphasized: focusedItem == .openControllerSettings)
                 }
-                .foregroundStyle(
-                    focusedItem == .openControllerSettings ? theme.activeBadgeForeground : theme.textPrimary
-                )
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(
-                    focusedItem == .openControllerSettings ? theme.activeBadgeBackground : theme.surfacePill,
-                    in: Capsule()
-                )
+                .id(SettingsFocusItem.openControllerSettings)
             }
-            .id(SettingsFocusItem.openControllerSettings)
+            .padding(6)
+            .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)
         }
     }
 
@@ -438,165 +426,183 @@ struct SettingsView: View {
             "\(status.path) · Válido para apps .dmg/.zip (incl. disco externo APFS). Infuse (App Store) y juegos de Steam gestionan su propia ruta."
         }
 
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 10) {
             sectionTitle("Almacenamiento e instalación de paquetes", systemImage: "externaldrive.fill")
 
-            settingsRow(
-                title: "Carpeta de instalación de apps",
-                subtitle: statusHint,
-                systemImage: status.isExternalVolume ? "externaldrive.connected.to.line.below.fill" : "folder.fill",
-                focusTarget: .chooseInstallDirectory,
-                action: {
-                    if let result = packageManager.chooseInstallDirectoryWithPanel() {
-                        if result.accepted {
-                            settings.customPackageInstallDirectoryPath = result.selectedPath
-                        }
-                        onShowToast(result.message)
-                    }
-                }
-            ) {
-                actionCapsule(
-                    title: status.badgeLabel,
-                    isFocused: focusedItem == .chooseInstallDirectory
-                )
-            }
-            .id(SettingsFocusItem.chooseInstallDirectory)
-
-            if settings.customPackageInstallDirectoryPath != nil {
+            VStack(spacing: 2) {
                 settingsRow(
-                    title: "Usar carpeta predeterminada (/Applications)",
-                    subtitle: "Vuelve a instalar los nuevos paquetes en la carpeta Aplicaciones del Mac",
-                    systemImage: "arrow.uturn.backward.circle.fill",
-                    focusTarget: .resetInstallDirectory,
+                    title: "Carpeta de instalación de apps",
+                    subtitle: statusHint,
+                    systemImage: status.isExternalVolume ? "externaldrive.connected.to.line.below.fill" : "folder.fill",
+                    focusTarget: .chooseInstallDirectory,
                     action: {
-                        settings.customPackageInstallDirectoryPath = nil
-                        if focusedItem == .resetInstallDirectory {
-                            focusedItem = .chooseInstallDirectory
+                        if let result = packageManager.chooseInstallDirectoryWithPanel() {
+                            if result.accepted {
+                                settings.customPackageInstallDirectoryPath = result.selectedPath
+                            }
+                            onShowToast(result.message)
                         }
-                        onShowToast("Carpeta de instalación restablecida a /Applications.")
                     }
                 ) {
                     actionCapsule(
-                        title: "Restablecer",
-                        isFocused: focusedItem == .resetInstallDirectory
+                        title: status.badgeLabel,
+                        isFocused: focusedItem == .chooseInstallDirectory
                     )
                 }
-                .id(SettingsFocusItem.resetInstallDirectory)
+                .id(SettingsFocusItem.chooseInstallDirectory)
+
+                if settings.customPackageInstallDirectoryPath != nil {
+                    SlumberHairlineDivider(theme: theme)
+
+                    settingsRow(
+                        title: "Usar carpeta predeterminada (/Applications)",
+                        subtitle: "Vuelve a instalar los nuevos paquetes en la carpeta Aplicaciones del Mac",
+                        systemImage: "arrow.uturn.backward.circle.fill",
+                        focusTarget: .resetInstallDirectory,
+                        action: {
+                            settings.customPackageInstallDirectoryPath = nil
+                            if focusedItem == .resetInstallDirectory {
+                                focusedItem = .chooseInstallDirectory
+                            }
+                            onShowToast("Carpeta de instalación restablecida a /Applications.")
+                        }
+                    ) {
+                        actionCapsule(
+                            title: "Restablecer",
+                            isFocused: focusedItem == .resetInstallDirectory
+                        )
+                    }
+                    .id(SettingsFocusItem.resetInstallDirectory)
+                }
             }
+            .padding(6)
+            .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)
         }
     }
 
     private var cloudSyncSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             sectionTitle("Copia completa (JSON) y futura nube", systemImage: "externaldrive.badge.icloud")
 
-            settingsRow(
-                title: "Guardar configuración en iCloud Drive",
-                subtitle: profileStore.lastSyncSummary,
-                systemImage: "icloud.and.arrow.up.fill",
-                focusTarget: .syncToICloud,
-                action: {
-                    let message = profileStore.exportToICloudDrive(
-                        settings: settings,
-                        customApps: packageManager.customApps
-                    )
-                    onShowToast(message)
-                }
-            ) {
-                actionCapsule(
-                    title: profileStore.isICloudDriveAvailable ? "Guardar" : "No disp.",
-                    isFocused: focusedItem == .syncToICloud
-                )
-            }
-            .id(SettingsFocusItem.syncToICloud)
-
-            settingsRow(
-                title: "Restaurar desde iCloud Drive",
-                subtitle: "Importa paletas, preferencias, perfiles de mando y apps propias desde iCloud Drive/Slumber",
-                systemImage: "icloud.and.arrow.down.fill",
-                focusTarget: .importFromICloud,
-                action: {
-                    let message = profileStore.importFromICloudDrive(
-                        into: settings,
-                        packageManager: packageManager
-                    )
-                    onShowToast(message)
-                }
-            ) {
-                actionCapsule(
-                    title: "Restaurar",
-                    isFocused: focusedItem == .importFromICloud
-                )
-            }
-            .id(SettingsFocusItem.importFromICloud)
-
-            settingsRow(
-                title: "Exportar toda la configuración (JSON)",
-                subtitle: "Incluye paletas, pantalla, YouTube, carpeta de instalación, botón Home, giroscopio, perfiles de mando, macros y apps propias (schema v2)",
-                systemImage: "square.and.arrow.up.fill",
-                focusTarget: .exportManualJSON,
-                action: {
-                    if let message = profileStore.exportJSONWithSavePanel(
-                        settings: settings,
-                        customApps: packageManager.customApps
-                    ) {
+            VStack(spacing: 2) {
+                settingsRow(
+                    title: "Guardar configuración en iCloud Drive",
+                    subtitle: profileStore.lastSyncSummary,
+                    systemImage: "icloud.and.arrow.up.fill",
+                    focusTarget: .syncToICloud,
+                    action: {
+                        let message = profileStore.exportToICloudDrive(
+                            settings: settings,
+                            customApps: packageManager.customApps
+                        )
                         onShowToast(message)
                     }
+                ) {
+                    actionCapsule(
+                        title: profileStore.isICloudDriveAvailable ? "Guardar" : "No disp.",
+                        isFocused: focusedItem == .syncToICloud
+                    )
                 }
-            ) {
-                actionCapsule(
-                    title: "Exportar",
-                    isFocused: focusedItem == .exportManualJSON
-                )
-            }
-            .id(SettingsFocusItem.exportManualJSON)
+                .id(SettingsFocusItem.syncToICloud)
 
-            settingsRow(
-                title: "Importar configuración completa (JSON)",
-                subtitle: "Restaura un archivo slumber-config.json (compatible con copias v1 y v2; la nube automática llegará más adelante)",
-                systemImage: "square.and.arrow.down.fill",
-                focusTarget: .importManualJSON,
-                action: {
-                    if let message = profileStore.importJSONWithOpenPanel(
-                        into: settings,
-                        packageManager: packageManager
-                    ) {
+                SlumberHairlineDivider(theme: theme)
+
+                settingsRow(
+                    title: "Restaurar desde iCloud Drive",
+                    subtitle: "Importa paletas, preferencias, orden del Dock, carátulas, perfiles de mando y apps propias desde iCloud Drive/Slumber",
+                    systemImage: "icloud.and.arrow.down.fill",
+                    focusTarget: .importFromICloud,
+                    action: {
+                        let message = profileStore.importFromICloudDrive(
+                            into: settings,
+                            packageManager: packageManager
+                        )
                         onShowToast(message)
                     }
+                ) {
+                    actionCapsule(
+                        title: "Restaurar",
+                        isFocused: focusedItem == .importFromICloud
+                    )
                 }
-            ) {
-                actionCapsule(
-                    title: "Importar",
-                    isFocused: focusedItem == .importManualJSON
-                )
-            }
-            .id(SettingsFocusItem.importManualJSON)
+                .id(SettingsFocusItem.importFromICloud)
 
-            settingsRow(
-                title: "Abrir carpeta Slumber en iCloud Drive",
-                subtitle: "Muestra la carpeta de sincronización en Finder",
-                systemImage: "folder.fill",
-                focusTarget: .revealICloudFolder,
-                action: {
-                    profileStore.revealICloudFolderInFinder()
+                SlumberHairlineDivider(theme: theme)
+
+                settingsRow(
+                    title: "Exportar toda la configuración (JSON)",
+                    subtitle: "Incluye paletas, pantalla, orden y pines del Dock, carátulas claras/oscuras, YouTube, perfiles de mando, macros y apps propias (schema v4)",
+                    systemImage: "square.and.arrow.up.fill",
+                    focusTarget: .exportManualJSON,
+                    action: {
+                        if let message = profileStore.exportJSONWithSavePanel(
+                            settings: settings,
+                            customApps: packageManager.customApps
+                        ) {
+                            onShowToast(message)
+                        }
+                    }
+                ) {
+                    actionCapsule(
+                        title: "Exportar",
+                        isFocused: focusedItem == .exportManualJSON
+                    )
                 }
-            ) {
-                actionCapsule(
-                    title: "Finder",
-                    isFocused: focusedItem == .revealICloudFolder
-                )
+                .id(SettingsFocusItem.exportManualJSON)
+
+                SlumberHairlineDivider(theme: theme)
+
+                settingsRow(
+                    title: "Importar configuración completa (JSON)",
+                    subtitle: "Restaura un archivo slumber-config.json (compatible con copias v1–v4; la nube automática llegará más adelante)",
+                    systemImage: "square.and.arrow.down.fill",
+                    focusTarget: .importManualJSON,
+                    action: {
+                        if let message = profileStore.importJSONWithOpenPanel(
+                            into: settings,
+                            packageManager: packageManager
+                        ) {
+                            onShowToast(message)
+                        }
+                    }
+                ) {
+                    actionCapsule(
+                        title: "Importar",
+                        isFocused: focusedItem == .importManualJSON
+                    )
+                }
+                .id(SettingsFocusItem.importManualJSON)
+
+                SlumberHairlineDivider(theme: theme)
+
+                settingsRow(
+                    title: "Abrir carpeta Slumber en iCloud Drive",
+                    subtitle: "Muestra la carpeta de sincronización en Finder",
+                    systemImage: "folder.fill",
+                    focusTarget: .revealICloudFolder,
+                    action: {
+                        profileStore.revealICloudFolderInFinder()
+                    }
+                ) {
+                    actionCapsule(
+                        title: "Finder",
+                        isFocused: focusedItem == .revealICloudFolder
+                    )
+                }
+                .id(SettingsFocusItem.revealICloudFolder)
             }
-            .id(SettingsFocusItem.revealICloudFolder)
+            .padding(6)
+            .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)
         }
     }
 
     private func actionCapsule(title: String, isFocused: Bool) -> some View {
         Text(title)
-            .font(.system(size: 12.5, weight: .bold, design: .rounded))
+            .font(.system(size: 12, weight: .semibold, design: .default))
             .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
-            .background(isFocused ? theme.activeBadgeBackground : theme.surfacePill, in: Capsule())
+            .slumberMacOSPillSurface(theme: theme, isEmphasized: isFocused)
     }
 
     private func settingsRow<Trailing: View>(
@@ -611,23 +617,18 @@ struct SettingsView: View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
 
         return HStack(spacing: 16) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isFocused ? theme.activeBadgeBackground : theme.surfacePill)
-                    .frame(width: 42, height: 42)
-
-                Image(systemName: systemImage)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
-            }
+            Image(systemName: systemImage)
+                .font(.system(size: 16.5, weight: .semibold))
+                .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+                .slumberMacOSIconBadge(theme: theme, size: 40, cornerRadius: 11, isFocused: isFocused)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .font(.system(size: 16, weight: .semibold, design: .default))
                     .foregroundStyle(theme.textPrimary)
 
                 Text(subtitle)
-                    .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                    .font(.system(size: 12.5, weight: .medium, design: .default))
                     .foregroundStyle(theme.textSecondary)
             }
 
@@ -635,35 +636,10 @@ struct SettingsView: View {
 
             trailing()
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
-        .background(
-            LinearGradient(
-                colors: isFocused
-                    ? [theme.surfaceCardFocusedTop, theme.surfaceCardFocusedBottom]
-                    : [theme.surfaceCardTop, theme.surfaceCardBottom],
-                startPoint: .leading,
-                endPoint: .trailing
-            ),
-            in: shape
-        )
-        .overlay(
-            shape.strokeBorder(
-                LinearGradient(
-                    colors: isFocused ? theme.focusRingColors : [theme.borderSubtle, theme.borderSubtle],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: isFocused ? 2.2 : 1
-            )
-        )
-        .shadow(
-            color: isFocused ? theme.focusGlow : .clear,
-            radius: isFocused ? 14 : 0,
-            y: isFocused ? 5 : 0
-        )
-        .scaleEffect(isFocused ? 1.008 : 1.0)
-        .animation(.spring(response: 0.24, dampingFraction: 0.84), value: isFocused)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .slumberMacOSGroupedRow(theme: theme, cornerRadius: 14, isFocused: isFocused)
+        .animation(.easeOut(duration: 1.0 / 6.0), value: isFocused)
         .contentShape(shape)
         .onHover { hovering in
             if hovering { focusedItem = focusTarget }
@@ -677,7 +653,7 @@ struct SettingsView: View {
     private func consoleTogglePill(isOn: Bool) -> some View {
         HStack(spacing: 8) {
             Text(isOn ? "Activado" : "Desactivado")
-                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                .font(.system(size: 12.5, weight: .semibold, design: .default))
                 .foregroundStyle(isOn ? theme.textPrimary : theme.textMuted)
 
             ZStack(alignment: isOn ? .trailing : .leading) {
@@ -704,7 +680,7 @@ struct SettingsView: View {
                 .foregroundStyle(theme.accentSecondary)
 
             Text(title)
-                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .font(.system(size: 13, weight: .bold, design: .default))
                 .tracking(1.1)
                 .textCase(.uppercase)
                 .foregroundStyle(theme.textSecondary)
@@ -720,7 +696,6 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
-        .background(theme.surfacePanel, in: Capsule())
-        .overlay(Capsule().strokeBorder(theme.borderSubtle, lineWidth: 1))
+        .slumberMacOSPillSurface(theme: theme, fill: theme.surfacePanel)
     }
 }

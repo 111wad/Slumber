@@ -22,6 +22,7 @@ struct PackagesView: View {
     let theme: SlumberTheme
     @Binding var focusedItem: PackagesFocusItem
     let onBack: () -> Void
+    @Environment(\.slumberTopSafeInset) private var topSafeInset
 
     var body: some View {
         ZStack {
@@ -30,7 +31,7 @@ struct PackagesView: View {
             VStack(spacing: 0) {
                 header
                     .padding(.horizontal, 52)
-                    .padding(.top, 28)
+                    .padding(.top, max(28, topSafeInset + 8))
                     .padding(.bottom, 16)
 
                 if packageManager.isBusy {
@@ -45,13 +46,15 @@ struct PackagesView: View {
 
                 ScrollViewReader { proxy in
                     ScrollView(.vertical, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 24) {
+                        VStack(alignment: .leading, spacing: 26) {
                             updatesSection
                             optimizedPackagesSection
                             customAppsSection
                         }
-                        .padding(.horizontal, 52)
+                        .frame(maxWidth: 980, alignment: .leading)
+                        .padding(.horizontal, 44)
                         .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity)
                     }
                     .onChange(of: focusedItem) { _, target in
                         withAnimation(.easeOut(duration: 0.2)) {
@@ -90,23 +93,23 @@ struct PackagesView: View {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 14, weight: .bold))
                     Text("Volver al Hub")
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .font(.system(size: 14, weight: .semibold, design: .default))
                 }
                 .foregroundStyle(theme.textPrimary)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
-                .background(theme.surfacePill, in: Capsule())
-                .overlay(Capsule().strokeBorder(theme.borderSubtle, lineWidth: 1))
+                .slumberMacOSPillSurface(theme: theme)
             }
             .buttonStyle(.plain)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Gestor de Paquetes")
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(theme.titleFont(size: 30, weight: .medium))
+                    .tracking(-0.6)
                     .foregroundStyle(theme.textPrimary)
 
                 Text("Instala apps optimizadas para Slumber (con aviso de peso), busca actualizaciones y añade tus propias apps")
-                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .font(.system(size: 13, weight: .medium, design: .default))
                     .foregroundStyle(theme.textSecondary)
             }
 
@@ -122,7 +125,7 @@ struct PackagesView: View {
                     .tint(theme.accentPrimary)
 
                 Text(packageManager.busyStatusText)
-                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                    .font(.system(size: 13.5, weight: .semibold, design: .default))
                     .foregroundStyle(theme.textPrimary)
 
                 Spacer()
@@ -147,11 +150,7 @@ struct PackagesView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
-        .background(theme.surfacePanel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(theme.borderElevated, lineWidth: 1)
-        )
+        .slumberMacOSCalloutSurface(theme: theme, cornerRadius: 16)
     }
 
     private func statusMessageBanner(_ text: String) -> some View {
@@ -159,51 +158,53 @@ struct PackagesView: View {
             Image(systemName: "info.circle.fill")
                 .foregroundStyle(theme.accentPrimary)
             Text(text)
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .font(.system(size: 13, weight: .medium, design: .default))
                 .foregroundStyle(theme.textPrimary)
             Spacer()
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 11)
-        .background(theme.surfacePill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(theme.borderSubtle, lineWidth: 1)
-        )
+        .slumberMacOSCalloutSurface(theme: theme, cornerRadius: 14)
     }
 
     // MARK: - Sections
 
     private var updatesSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             sectionTitle("Actualizaciones y detección", systemImage: "arrow.triangle.2.circlepath.circle.fill")
 
-            packageRow(
-                title: packageManager.isCheckingUpdates ? "Buscando actualizaciones…" : "Buscar actualizaciones",
-                subtitle: "Comprueba rápidamente si hay versiones nuevas para tus apps instaladas (Plex HTPC, Plex Server, VacuumTube, Spotifast e Infuse)",
-                systemImage: "sparkles",
-                badge: packageManager.availableUpdates.isEmpty
-                    ? (packageManager.isCheckingUpdates ? "Buscando" : "Comprobar")
-                    : "\(packageManager.availableUpdates.count) disp.",
-                focusTarget: .checkUpdates
-            ) {
-                Task { await packageManager.checkForUpdates() }
-            }
-            .id(PackagesFocusItem.checkUpdates)
-
-            packageRow(
-                title: "Detectar apps compatibles",
-                subtitle: "Abre la ventana de comprobación instantánea (sin escanear tu disco): YouTube, Spotify/Spotifast, Infuse, Plex HTPC y Steam",
-                systemImage: "sparkle.magnifyingglass",
-                badge: "Escanear",
-                focusTarget: .scanSupportedApps
-            ) {
-                withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
-                    launcher.refreshInstalledApps()
-                    packageManager.presentDetectionModal(trigger: .manual)
+            VStack(spacing: 2) {
+                packageRow(
+                    title: packageManager.isCheckingUpdates ? "Buscando actualizaciones…" : "Buscar actualizaciones",
+                    subtitle: "Comprueba rápidamente si hay versiones nuevas para tus apps instaladas (Plex HTPC, Plex Server, VacuumTube, Spotifast e Infuse)",
+                    systemImage: "sparkles",
+                    badge: packageManager.availableUpdates.isEmpty
+                        ? (packageManager.isCheckingUpdates ? "Buscando" : "Comprobar")
+                        : "\(packageManager.availableUpdates.count) disp.",
+                    focusTarget: .checkUpdates
+                ) {
+                    Task { await packageManager.checkForUpdates() }
                 }
+                .id(PackagesFocusItem.checkUpdates)
+
+                SlumberHairlineDivider(theme: theme)
+
+                packageRow(
+                    title: "Detectar apps compatibles",
+                    subtitle: "Abre la ventana de comprobación instantánea (sin escanear tu disco): YouTube, Spotify/Spotifast, Infuse, Plex HTPC y Steam",
+                    systemImage: "sparkle.magnifyingglass",
+                    badge: "Escanear",
+                    focusTarget: .scanSupportedApps
+                ) {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                        launcher.refreshInstalledApps()
+                        packageManager.presentDetectionModal(trigger: .manual)
+                    }
+                }
+                .id(PackagesFocusItem.scanSupportedApps)
             }
-            .id(PackagesFocusItem.scanSupportedApps)
+            .padding(6)
+            .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)
         }
     }
 
@@ -268,9 +269,10 @@ struct PackagesView: View {
             "Descargar"
         }
 
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 10) {
             sectionTitle("Paquetes optimizados para Slumber", systemImage: "shippingbox.fill")
 
+            VStack(spacing: 2) {
             packageRow(
                 title: "Plex HTPC",
                 subtitle: plexHTPCSubtitle,
@@ -401,13 +403,17 @@ struct PackagesView: View {
                 Task { await packageManager.preparePackage(.steam) }
             }
             .id(PackagesFocusItem.steamPackage)
+            }
+            .padding(6)
+            .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)
         }
     }
 
     private var customAppsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             sectionTitle("Tus aplicaciones personalizadas", systemImage: "plus.app.fill")
 
+            VStack(spacing: 2) {
             packageRow(
                 title: "Añadir una app del Mac al Hub",
                 subtitle: "Elige cualquier .app de /Applications para abrirla desde Slumber a pantalla completa",
@@ -432,7 +438,7 @@ struct PackagesView: View {
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(customApp.name)
-                                .font(.system(size: 14.5, weight: .semibold, design: .rounded))
+                                .font(.system(size: 14.5, weight: .semibold, design: .default))
                                 .foregroundStyle(theme.textPrimary)
                             Text(customApp.appPath)
                                 .font(.system(size: 11.5, weight: .medium, design: .monospaced))
@@ -445,7 +451,7 @@ struct PackagesView: View {
                             packageManager.removeCustomApp(id: customApp.id)
                         } label: {
                             Text("Quitar")
-                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                                .font(.system(size: 12, weight: .bold, design: .default))
                                 .foregroundStyle(theme.textSecondary)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
@@ -456,12 +462,12 @@ struct PackagesView: View {
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
                     .background(theme.surfacePanel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(theme.borderSubtle, lineWidth: 1)
-                    )
+                        .slumberMacOSGroupedRow(theme: theme, cornerRadius: 12, isFocused: false)
                 }
             }
+            }
+            .padding(6)
+            .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)
         }
     }
 
@@ -506,59 +512,34 @@ struct PackagesView: View {
                         .foregroundStyle(.white)
                 }
             } else {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(isFocused ? theme.activeBadgeBackground : theme.surfacePill)
-                        .frame(width: 44, height: 44)
-                    Image(systemName: systemImage)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
-                }
+                Image(systemName: systemImage)
+                    .font(.system(size: 16.5, weight: .semibold))
+                    .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+                    .slumberMacOSIconBadge(theme: theme, size: 42, cornerRadius: 11, isFocused: isFocused)
             }
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .font(.system(size: 15.5, weight: .semibold, design: .default))
                     .foregroundStyle(theme.textPrimary)
                 Text(subtitle)
-                    .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                    .font(.system(size: 12.5, weight: .regular, design: .default))
                     .foregroundStyle(theme.textSecondary)
             }
 
             Spacer()
 
             Text(badge)
-                .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                .font(.system(size: 12, weight: .semibold, design: .default))
                 .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
-                .background(isFocused ? theme.activeBadgeBackground : theme.surfacePill, in: Capsule())
+                .slumberMacOSPillSurface(theme: theme, isEmphasized: isFocused)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
-        .background(
-            LinearGradient(
-                colors: isFocused
-                    ? [theme.surfaceCardFocusedTop, theme.surfaceCardFocusedBottom]
-                    : [theme.surfaceCardTop, theme.surfaceCardBottom],
-                startPoint: .leading,
-                endPoint: .trailing
-            ),
-            in: shape
-        )
-        .overlay(
-            shape.strokeBorder(
-                LinearGradient(
-                    colors: isFocused ? theme.focusRingColors : [theme.borderSubtle, theme.borderSubtle],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: isFocused ? 2.2 : 1
-            )
-        )
-        .shadow(color: isFocused ? theme.focusGlow : .clear, radius: isFocused ? 14 : 0, y: isFocused ? 4 : 0)
-        .scaleEffect(isFocused ? 1.008 : 1.0)
-        .animation(.spring(response: 0.24, dampingFraction: 0.84), value: isFocused)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .slumberMacOSGroupedRow(theme: theme, cornerRadius: 14, isFocused: isFocused)
+        .animation(.easeOut(duration: 1.0 / 6.0), value: isFocused)
         .contentShape(shape)
         .onHover { hovering in
             if hovering { focusedItem = focusTarget }
@@ -575,7 +556,7 @@ struct PackagesView: View {
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(theme.accentSecondary)
             Text(title)
-                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .font(.system(size: 13, weight: .bold, design: .default))
                 .tracking(1.1)
                 .textCase(.uppercase)
                 .foregroundStyle(theme.textSecondary)
@@ -591,7 +572,6 @@ struct PackagesView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
-        .background(theme.surfacePanel, in: Capsule())
-        .overlay(Capsule().strokeBorder(theme.borderSubtle, lineWidth: 1))
+        .slumberMacOSPillSurface(theme: theme, fill: theme.surfacePanel)
     }
 }

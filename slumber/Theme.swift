@@ -29,135 +29,185 @@ struct CardAccentStyle: Sendable {
 }
 
 enum SlumberPalette: String, CaseIterable, Identifiable, Sendable {
+    case macosGraphite = "macos_graphite"
     case carbonSalvia = "carbon_salvia"
+    case carbonTartan = "carbon_tartan"
+    case carbonPatchwork = "carbon_patchwork"
     case indigoSol = "indigo_sol"
+    case clusterLabs = "cluster_labs"
+    case oceanicGlass = "oceanic_glass"
 
     var id: String { rawValue }
 
+    var isAnimated: Bool {
+        switch self {
+        case .indigoSol, .clusterLabs, .oceanicGlass: true
+        default: false
+        }
+    }
+
+    var isLight: Bool {
+        self == .clusterLabs || self == .oceanicGlass
+    }
+
+    var usesLightCovers: Bool {
+        self == .clusterLabs || self == .oceanicGlass
+    }
+
+    var styleBadge: String {
+        switch self {
+        case .clusterLabs: "Claro · Animado"
+        case .indigoSol: "Animado · Metal"
+        case .oceanicGlass: "Claro · Animado"
+        case .carbonTartan: "Verde 1 · Estático"
+        case .carbonPatchwork: "Verde 2 · Estático"
+        case .macosGraphite: "Predeterminado"
+        default: "Estático"
+        }
+    }
+
     var displayName: String {
         switch self {
-        case .carbonSalvia:
-            "Carbón & Salvia"
-        case .indigoSol:
-            "Índigo & Sol"
+        case .macosGraphite: "macOS 27 Grafito"
+        case .carbonSalvia: "Carbón & Salvia"
+        case .carbonTartan: "Tartán Salvia (Verde 1)"
+        case .carbonPatchwork: "Patchwork Salvia (Verde 2)"
+        case .indigoSol: "Índigo & Lava"
+        case .clusterLabs: "Cluster Labs"
+        case .oceanicGlass: "Oceanic Cristal"
         }
     }
 
     var subtitle: String {
         switch self {
-        case .carbonSalvia:
-            "Serena, mate y orgánica · Cine de salón sin deslumbramiento"
-        case .indigoSol:
-            "Índigo nocturno vibrante · Horizonte solar con crema dominante"
+        case .macosGraphite: "Cristal grafito oscuro nativo, bordes especulares y acento ámbar"
+        case .carbonSalvia: "Serena, mate y orgánica · Cine de salón sin deslumbramiento"
+        case .carbonTartan: "Cuadros escoceses oscuros en carbón, salvia y rayas crema tejidas en diagonal (Verde 1)"
+        case .carbonPatchwork: "Collage textil irregular de pata de gallo, espiga y cuadros salvia y crema (Verde 2)"
+        case .indigoSol: "Mapa topográfico de lava papercut en capas · Shader Metal nativo 60/120 Hz"
+        case .clusterLabs: "Claro papel roto · Ondas wireframe azul cobalto, serif y carátulas claras"
+        case .oceanicGlass: "Cintas 3D de cristal azul translúcido · Carátulas claras con reflejos"
         }
     }
 
     var swatches: [PaletteSwatch] {
         switch self {
-        case .carbonSalvia:
+        case .carbonSalvia, .carbonTartan, .carbonPatchwork:
             [
-                PaletteSwatch(id: "1A232B", name: "Carbón azulado", hex: "#1A232B", value: 0x1A232B),
-                PaletteSwatch(id: "58645A", name: "Verde pizarra", hex: "#58645A", value: 0x58645A),
-                PaletteSwatch(id: "83876E", name: "Verde musgo", hex: "#83876E", value: 0x83876E),
-                PaletteSwatch(id: "95977B", name: "Verde oliva", hex: "#95977B", value: 0x95977B),
-                PaletteSwatch(id: "C8C1A2", name: "Beige arena", hex: "#C8C1A2", value: 0xC8C1A2),
+                PaletteSwatch(id: "1A232B", name: "Carbón", hex: "#1A232B", value: 0x1A232B),
+                PaletteSwatch(id: "58645A", name: "Pizarra", hex: "#58645A", value: 0x58645A),
+                PaletteSwatch(id: "83876E", name: "Musgo", hex: "#83876E", value: 0x83876E),
+                PaletteSwatch(id: "95977B", name: "Oliva", hex: "#95977B", value: 0x95977B),
+                PaletteSwatch(id: "C8C1A2", name: "Arena", hex: "#C8C1A2", value: 0xC8C1A2),
             ]
         case .indigoSol:
             [
-                PaletteSwatch(id: "220F4A", name: "Índigo noche", hex: "#220F4A", value: 0x220F4A),
-                PaletteSwatch(id: "1F2980", name: "Azul cobalto", hex: "#1F2980", value: 0x1F2980),
-                PaletteSwatch(id: "630B82", name: "Morado intenso", hex: "#630B82", value: 0x630B82),
-                PaletteSwatch(id: "D1087D", name: "Magenta vibrante", hex: "#D1087D", value: 0xD1087D),
-                PaletteSwatch(id: "FA7274", name: "Rosa coral", hex: "#FA7274", value: 0xFA7274),
-                PaletteSwatch(id: "FC9F3A", name: "Naranja mandarina", hex: "#FC9F3A", value: 0xFC9F3A),
-                PaletteSwatch(id: "FCD147", name: "Amarillo dorado", hex: "#FCD147", value: 0xFCD147),
-                PaletteSwatch(id: "FEF698", name: "Amarillo crema", hex: "#FEF698", value: 0xFEF698),
+                PaletteSwatch(id: "220F4A", name: "Índigo", hex: "#220F4A", value: 0x220F4A),
+                PaletteSwatch(id: "1F2980", name: "Cobalto", hex: "#1F2980", value: 0x1F2980),
+                PaletteSwatch(id: "630B82", name: "Morado", hex: "#630B82", value: 0x630B82),
+                PaletteSwatch(id: "D1087D", name: "Magenta", hex: "#D1087D", value: 0xD1087D),
+                PaletteSwatch(id: "FA7274", name: "Coral", hex: "#FA7274", value: 0xFA7274),
+                PaletteSwatch(id: "FC9F3A", name: "Mandarina", hex: "#FC9F3A", value: 0xFC9F3A),
+                PaletteSwatch(id: "FCD147", name: "Dorado", hex: "#FCD147", value: 0xFCD147),
+                PaletteSwatch(id: "FEF698", name: "Crema", hex: "#FEF698", value: 0xFEF698),
+            ]
+        case .clusterLabs:
+            [
+                PaletteSwatch(id: "F2F2EE", name: "Papel", hex: "#F2F2EE", value: 0xF2F2EE),
+                PaletteSwatch(id: "FFFFFF", name: "Porcelana", hex: "#FFFFFF", value: 0xFFFFFF),
+                PaletteSwatch(id: "3B63F6", name: "Azul onda", hex: "#3B63F6", value: 0x3B63F6),
+                PaletteSwatch(id: "2952FF", name: "Cobalto", hex: "#2952FF", value: 0x2952FF),
+                PaletteSwatch(id: "132257", name: "Tinta", hex: "#132257", value: 0x132257),
+            ]
+        case .oceanicGlass:
+            [
+                PaletteSwatch(id: "244B8A", name: "Profundo", hex: "#244B8A", value: 0x244B8A),
+                PaletteSwatch(id: "2F5FA8", name: "Cobalto", hex: "#2F5FA8", value: 0x2F5FA8),
+                PaletteSwatch(id: "3B6CB7", name: "Cerúleo", hex: "#3B6CB7", value: 0x3B6CB7),
+                PaletteSwatch(id: "A8C9FF", name: "Cristal", hex: "#A8C9FF", value: 0xA8C9FF),
+                PaletteSwatch(id: "F5F9FF", name: "Blanco", hex: "#F5F9FF", value: 0xF5F9FF),
+            ]
+        case .macosGraphite:
+            [
+                PaletteSwatch(id: "18181A", name: "Ónix", hex: "#18181A", value: 0x18181A),
+                PaletteSwatch(id: "242426", name: "Grafito", hex: "#242426", value: 0x242426),
+                PaletteSwatch(id: "38383A", name: "Acero", hex: "#38383A", value: 0x38383A),
+                PaletteSwatch(id: "E5A32E", name: "Ámbar", hex: "#E5A32E", value: 0xE5A32E),
+                PaletteSwatch(id: "F4F4F5", name: "Marfil", hex: "#F4F4F5", value: 0xF4F4F5),
             ]
         }
     }
 
     var theme: SlumberTheme {
         switch self {
-        case .carbonSalvia:
+        case .carbonSalvia, .carbonTartan, .carbonPatchwork:
             SlumberTheme(
                 palette: self,
+                isLight: false,
+                usesLightCovers: false,
+                titleDesign: .default,
+                bodyDesign: .default,
+                dockSurface: Color(hex: 0x131A20, opacity: self == .carbonSalvia ? 0.62 : 0.78),
+                backdropScrim: Color.black.opacity(self == .carbonSalvia ? 0.06 : 0.08),
                 backgroundBase: Color(hex: 0x1A232B),
                 backgroundLayerTop: Color(hex: 0x58645A, opacity: 0.24),
                 backgroundLayerMid: Color(hex: 0x83876E, opacity: 0.14),
                 backgroundLayerBottom: Color(hex: 0x58645A, opacity: 0.18),
-                surfaceCardTop: Color(hex: 0x58645A, opacity: 0.26),
-                surfaceCardBottom: Color(hex: 0x1A232B, opacity: 0.88),
-                surfaceCardFocusedTop: Color(hex: 0x58645A, opacity: 0.56),
-                surfaceCardFocusedBottom: Color(hex: 0x1A232B, opacity: 0.94),
-                surfacePanel: Color(hex: 0x58645A, opacity: 0.22),
-                surfacePill: Color(hex: 0x58645A, opacity: 0.34),
-                borderSubtle: Color(hex: 0x83876E, opacity: 0.32),
-                borderElevated: Color(hex: 0x95977B, opacity: 0.50),
+                surfaceCardTop: Color(hex: 0x243038, opacity: self == .carbonSalvia ? 0.78 : 0.86),
+                surfaceCardBottom: Color(hex: 0x161E24, opacity: 0.92),
+                surfaceCardFocusedTop: Color(hex: 0x3B4842, opacity: 0.90),
+                surfaceCardFocusedBottom: Color(hex: 0x1A232B, opacity: 0.96),
+                surfacePanel: Color(hex: 0x1B242B, opacity: self == .carbonSalvia ? 0.68 : 0.82),
+                surfacePill: Color(hex: 0x273238, opacity: 0.80),
+                borderSubtle: Color(hex: 0x83876E, opacity: 0.34),
+                borderElevated: Color(hex: 0x95977B, opacity: 0.56),
                 focusRingColors: [
                     Color(hex: 0xC8C1A2),
                     Color(hex: 0x95977B),
                     Color(hex: 0xC8C1A2),
                 ],
                 focusGlow: Color(hex: 0xC8C1A2, opacity: 0.34),
-                textPrimary: Color(hex: 0xC8C1A2),
-                textSecondary: Color(hex: 0x95977B),
-                textMuted: Color(hex: 0x83876E),
+                textPrimary: Color(hex: 0xE6E1CE),
+                textSecondary: Color(hex: 0xB3B29B),
+                textMuted: Color(hex: 0x8C8E7A),
                 accentPrimary: Color(hex: 0xC8C1A2),
                 accentSecondary: Color(hex: 0x95977B),
                 accentWarm: Color(hex: 0x83876E),
                 activeBadgeBackground: Color(hex: 0xC8C1A2),
-                activeBadgeForeground: Color(hex: 0x1A232B),
+                activeBadgeForeground: Color(hex: 0x161E24),
                 connectedIndicator: Color(hex: 0xC8C1A2),
                 disconnectedIndicator: Color(hex: 0x83876E),
                 cardAccents: [
-                    CardAccentStyle(
-                        primary: Color(hex: 0xC8C1A2),
-                        secondary: Color(hex: 0x95977B),
-                        glow: Color(hex: 0xC8C1A2, opacity: 0.22)
-                    ),
-                    CardAccentStyle(
-                        primary: Color(hex: 0x95977B),
-                        secondary: Color(hex: 0x58645A),
-                        glow: Color(hex: 0x95977B, opacity: 0.24)
-                    ),
-                    CardAccentStyle(
-                        primary: Color(hex: 0xC8C1A2),
-                        secondary: Color(hex: 0x83876E),
-                        glow: Color(hex: 0x83876E, opacity: 0.26)
-                    ),
-                    CardAccentStyle(
-                        primary: Color(hex: 0x83876E),
-                        secondary: Color(hex: 0x58645A),
-                        glow: Color(hex: 0x58645A, opacity: 0.32)
-                    ),
-                    CardAccentStyle(
-                        primary: Color(hex: 0x95977B),
-                        secondary: Color(hex: 0x83876E),
-                        glow: Color(hex: 0x95977B, opacity: 0.24)
-                    ),
-                    CardAccentStyle(
-                        primary: Color(hex: 0xC8C1A2),
-                        secondary: Color(hex: 0x58645A),
-                        glow: Color(hex: 0xC8C1A2, opacity: 0.20)
-                    ),
+                    CardAccentStyle(primary: Color(hex: 0xC8C1A2), secondary: Color(hex: 0x95977B), glow: Color(hex: 0xC8C1A2, opacity: 0.24)),
+                    CardAccentStyle(primary: Color(hex: 0x95977B), secondary: Color(hex: 0x58645A), glow: Color(hex: 0x95977B, opacity: 0.24)),
+                    CardAccentStyle(primary: Color(hex: 0xC8C1A2), secondary: Color(hex: 0x83876E), glow: Color(hex: 0x83876E, opacity: 0.26)),
+                    CardAccentStyle(primary: Color(hex: 0x83876E), secondary: Color(hex: 0x58645A), glow: Color(hex: 0x58645A, opacity: 0.32)),
+                    CardAccentStyle(primary: Color(hex: 0x95977B), secondary: Color(hex: 0x83876E), glow: Color(hex: 0x95977B, opacity: 0.24)),
+                    CardAccentStyle(primary: Color(hex: 0xC8C1A2), secondary: Color(hex: 0x58645A), glow: Color(hex: 0xC8C1A2, opacity: 0.20)),
                 ]
             )
 
         case .indigoSol:
             SlumberTheme(
                 palette: self,
-                backgroundBase: Color(hex: 0x220F4A),
+                isLight: false,
+                usesLightCovers: false,
+                titleDesign: .default,
+                bodyDesign: .default,
+                dockSurface: Color(hex: 0x160933, opacity: 0.78),
+                backdropScrim: Color(hex: 0x120729, opacity: 0.28),
+                backgroundBase: Color(hex: 0x1D0B42),
                 backgroundLayerTop: Color(hex: 0x1F2980, opacity: 0.42),
                 backgroundLayerMid: Color(hex: 0x630B82, opacity: 0.34),
                 backgroundLayerBottom: Color(hex: 0xD1087D, opacity: 0.20),
-                surfaceCardTop: Color(hex: 0x1F2980, opacity: 0.46),
-                surfaceCardBottom: Color(hex: 0x220F4A, opacity: 0.90),
-                surfaceCardFocusedTop: Color(hex: 0x630B82, opacity: 0.68),
-                surfaceCardFocusedBottom: Color(hex: 0x1F2980, opacity: 0.92),
-                surfacePanel: Color(hex: 0x1F2980, opacity: 0.34),
-                surfacePill: Color(hex: 0x630B82, opacity: 0.46),
-                borderSubtle: Color(hex: 0xD1087D, opacity: 0.30),
-                borderElevated: Color(hex: 0xFA7274, opacity: 0.55),
+                surfaceCardTop: Color(hex: 0x201552, opacity: 0.84),
+                surfaceCardBottom: Color(hex: 0x160A33, opacity: 0.94),
+                surfaceCardFocusedTop: Color(hex: 0x4E1270, opacity: 0.90),
+                surfaceCardFocusedBottom: Color(hex: 0x1B1454, opacity: 0.96),
+                surfacePanel: Color(hex: 0x180B38, opacity: 0.90),
+                surfacePill: Color(hex: 0x291254, opacity: 0.84),
+                borderSubtle: Color(hex: 0xFA7274, opacity: 0.28),
+                borderElevated: Color(hex: 0xFCD147, opacity: 0.56),
                 focusRingColors: [
                     Color(hex: 0xFEF698),
                     Color(hex: 0xFCD147),
@@ -166,48 +216,165 @@ enum SlumberPalette: String, CaseIterable, Identifiable, Sendable {
                     Color(hex: 0xD1087D),
                     Color(hex: 0xFEF698),
                 ],
-                focusGlow: Color(hex: 0xFEF698, opacity: 0.40),
-                textPrimary: Color(hex: 0xFEF698),
-                textSecondary: Color(hex: 0xFCD147, opacity: 0.88),
-                textMuted: Color(hex: 0xFA7274, opacity: 0.82),
+                focusGlow: Color(hex: 0xFEF698, opacity: 0.44),
+                textPrimary: Color(hex: 0xFFF8D6),
+                textSecondary: Color(hex: 0xFDE08D, opacity: 0.90),
+                textMuted: Color(hex: 0xF9A8B8, opacity: 0.82),
                 accentPrimary: Color(hex: 0xFEF698),
                 accentSecondary: Color(hex: 0xFC9F3A),
                 accentWarm: Color(hex: 0xD1087D),
                 activeBadgeBackground: Color(hex: 0xFEF698),
-                activeBadgeForeground: Color(hex: 0x220F4A),
+                activeBadgeForeground: Color(hex: 0x1D0B42),
                 connectedIndicator: Color(hex: 0xFCD147),
-                disconnectedIndicator: Color(hex: 0xFA7274, opacity: 0.65),
+                disconnectedIndicator: Color(hex: 0xFA7274, opacity: 0.72),
                 cardAccents: [
-                    CardAccentStyle(
-                        primary: Color(hex: 0xFC9F3A),
-                        secondary: Color(hex: 0xD1087D),
-                        glow: Color(hex: 0xFC9F3A, opacity: 0.30)
-                    ),
-                    CardAccentStyle(
-                        primary: Color(hex: 0xFCD147),
-                        secondary: Color(hex: 0xFC9F3A),
-                        glow: Color(hex: 0xFCD147, opacity: 0.28)
-                    ),
-                    CardAccentStyle(
-                        primary: Color(hex: 0xFA7274),
-                        secondary: Color(hex: 0xD1087D),
-                        glow: Color(hex: 0xFA7274, opacity: 0.30)
-                    ),
-                    CardAccentStyle(
-                        primary: Color(hex: 0xD1087D),
-                        secondary: Color(hex: 0x1F2980),
-                        glow: Color(hex: 0xD1087D, opacity: 0.32)
-                    ),
-                    CardAccentStyle(
-                        primary: Color(hex: 0xFEF698),
-                        secondary: Color(hex: 0xFA7274),
-                        glow: Color(hex: 0xFEF698, opacity: 0.26)
-                    ),
-                    CardAccentStyle(
-                        primary: Color(hex: 0x630B82),
-                        secondary: Color(hex: 0xD1087D),
-                        glow: Color(hex: 0x630B82, opacity: 0.36)
-                    ),
+                    CardAccentStyle(primary: Color(hex: 0xFC9F3A), secondary: Color(hex: 0xD1087D), glow: Color(hex: 0xFC9F3A, opacity: 0.34)),
+                    CardAccentStyle(primary: Color(hex: 0xFCD147), secondary: Color(hex: 0xFC9F3A), glow: Color(hex: 0xFCD147, opacity: 0.32)),
+                    CardAccentStyle(primary: Color(hex: 0xFA7274), secondary: Color(hex: 0xD1087D), glow: Color(hex: 0xFA7274, opacity: 0.32)),
+                    CardAccentStyle(primary: Color(hex: 0xD1087D), secondary: Color(hex: 0x1F2980), glow: Color(hex: 0xD1087D, opacity: 0.36)),
+                    CardAccentStyle(primary: Color(hex: 0xFEF698), secondary: Color(hex: 0xFA7274), glow: Color(hex: 0xFEF698, opacity: 0.30)),
+                    CardAccentStyle(primary: Color(hex: 0x9333EA), secondary: Color(hex: 0xD1087D), glow: Color(hex: 0x9333EA, opacity: 0.36)),
+                ]
+            )
+
+        case .clusterLabs:
+            SlumberTheme(
+                palette: self,
+                isLight: true,
+                usesLightCovers: true,
+                titleDesign: .serif,
+                bodyDesign: .default,
+                dockSurface: Color.white.opacity(0.68),
+                backdropScrim: Color(hex: 0xF2F2EE, opacity: 0.14),
+                backgroundBase: Color(hex: 0xF2F2EE),
+                backgroundLayerTop: Color(hex: 0x3B63F6, opacity: 0.10),
+                backgroundLayerMid: Color(hex: 0x2952FF, opacity: 0.08),
+                backgroundLayerBottom: Color(hex: 0x2952FF, opacity: 0.12),
+                surfaceCardTop: Color.white.opacity(0.84),
+                surfaceCardBottom: Color(hex: 0xF7F7F3, opacity: 0.92),
+                surfaceCardFocusedTop: Color.white.opacity(0.98),
+                surfaceCardFocusedBottom: Color(hex: 0xEEF2FF, opacity: 0.98),
+                surfacePanel: Color.white.opacity(0.84),
+                surfacePill: Color.white.opacity(0.90),
+                borderSubtle: Color(hex: 0x2952FF, opacity: 0.18),
+                borderElevated: Color(hex: 0x2952FF, opacity: 0.42),
+                focusRingColors: [
+                    Color(hex: 0x2952FF),
+                    Color(hex: 0x3B63F6),
+                    Color(hex: 0x1D42E8),
+                ],
+                focusGlow: Color(hex: 0x2952FF, opacity: 0.24),
+                textPrimary: Color(hex: 0x152566),
+                textSecondary: Color(hex: 0x354B9E),
+                textMuted: Color(hex: 0x5E70B2),
+                accentPrimary: Color(hex: 0x2952FF),
+                accentSecondary: Color(hex: 0x3B63F6),
+                accentWarm: Color(hex: 0x1D42E8),
+                activeBadgeBackground: Color(hex: 0x2952FF),
+                activeBadgeForeground: Color.white,
+                connectedIndicator: Color(hex: 0x15803D),
+                disconnectedIndicator: Color(hex: 0xB91C1C),
+                cardAccents: [
+                    CardAccentStyle(primary: Color(hex: 0x2952FF), secondary: Color(hex: 0x3B63F6), glow: Color(hex: 0x2952FF, opacity: 0.20)),
+                    CardAccentStyle(primary: Color(hex: 0x3B63F6), secondary: Color(hex: 0x1D42E8), glow: Color(hex: 0x3B63F6, opacity: 0.18)),
+                    CardAccentStyle(primary: Color(hex: 0x1D42E8), secondary: Color(hex: 0x2952FF), glow: Color(hex: 0x1D42E8, opacity: 0.20)),
+                    CardAccentStyle(primary: Color(hex: 0x2952FF), secondary: Color(hex: 0x60A5FA), glow: Color(hex: 0x2952FF, opacity: 0.18)),
+                    CardAccentStyle(primary: Color(hex: 0x3B63F6), secondary: Color(hex: 0x2952FF), glow: Color(hex: 0x3B63F6, opacity: 0.18)),
+                    CardAccentStyle(primary: Color(hex: 0x1E3A8A), secondary: Color(hex: 0x3B63F6), glow: Color(hex: 0x1E3A8A, opacity: 0.18)),
+                ]
+            )
+
+        case .oceanicGlass:
+            SlumberTheme(
+                palette: self,
+                isLight: true,
+                usesLightCovers: true,
+                titleDesign: .default,
+                bodyDesign: .default,
+                dockSurface: Color.white.opacity(0.76),
+                backdropScrim: Color(hex: 0xEFF6FF, opacity: 0.10),
+                backgroundBase: Color(hex: 0xEAF3FF),
+                backgroundLayerTop: Color(hex: 0x7BA9F2, opacity: 0.20),
+                backgroundLayerMid: Color(hex: 0x3B6CB7, opacity: 0.12),
+                backgroundLayerBottom: Color(hex: 0xD9E9FF, opacity: 0.60),
+                surfaceCardTop: Color.white.opacity(0.86),
+                surfaceCardBottom: Color(hex: 0xF4F8FF, opacity: 0.96),
+                surfaceCardFocusedTop: Color.white.opacity(0.98),
+                surfaceCardFocusedBottom: Color(hex: 0xE2EEFF, opacity: 0.98),
+                surfacePanel: Color.white.opacity(0.84),
+                surfacePill: Color(hex: 0xD9E9FF, opacity: 0.84),
+                borderSubtle: Color(hex: 0x2F5FA8, opacity: 0.20),
+                borderElevated: Color(hex: 0x2F5FA8, opacity: 0.48),
+                focusRingColors: [
+                    Color(hex: 0x2F5FA8),
+                    Color(hex: 0x7BA9F2),
+                    Color(hex: 0x244B8A),
+                ],
+                focusGlow: Color(hex: 0x7BA9F2, opacity: 0.34),
+                textPrimary: Color(hex: 0x17345E),
+                textSecondary: Color(hex: 0x35577F),
+                textMuted: Color(hex: 0x58789E),
+                accentPrimary: Color(hex: 0x2F5FA8),
+                accentSecondary: Color(hex: 0x3B6CB7),
+                accentWarm: Color(hex: 0x244B8A),
+                activeBadgeBackground: Color(hex: 0x2F5FA8),
+                activeBadgeForeground: Color.white,
+                connectedIndicator: Color(hex: 0x15803D),
+                disconnectedIndicator: Color(hex: 0xB91C1C),
+                cardAccents: [
+                    CardAccentStyle(primary: Color(hex: 0x2F5FA8), secondary: Color(hex: 0x93C5FD), glow: Color(hex: 0x93C5FD, opacity: 0.28)),
+                    CardAccentStyle(primary: Color(hex: 0x3869B4), secondary: Color(hex: 0x60A5FA), glow: Color(hex: 0x60A5FA, opacity: 0.24)),
+                    CardAccentStyle(primary: Color(hex: 0x244B8A), secondary: Color(hex: 0xBFDBFE), glow: Color(hex: 0xBFDBFE, opacity: 0.22)),
+                    CardAccentStyle(primary: Color(hex: 0x3B6CB7), secondary: Color(hex: 0x93C5FD), glow: Color(hex: 0x3B6CB7, opacity: 0.22)),
+                    CardAccentStyle(primary: Color(hex: 0x2F5FA8), secondary: Color(hex: 0x7DD3FC), glow: Color(hex: 0x7DD3FC, opacity: 0.22)),
+                    CardAccentStyle(primary: Color(hex: 0x244B8A), secondary: Color(hex: 0xA8C9FF), glow: Color(hex: 0xA8C9FF, opacity: 0.24)),
+                ]
+            )
+
+        case .macosGraphite:
+            SlumberTheme(
+                palette: self,
+                isLight: false,
+                usesLightCovers: false,
+                titleDesign: .default,
+                bodyDesign: .default,
+                dockSurface: Color(hex: 0x141416, opacity: 0.72),
+                backdropScrim: Color.clear,
+                backgroundBase: Color(hex: 0x1A1A1C),
+                backgroundLayerTop: Color.white.opacity(0.05),
+                backgroundLayerMid: Color(hex: 0x2C2C2E, opacity: 0.30),
+                backgroundLayerBottom: Color(hex: 0xE5A32E, opacity: 0.08),
+                surfaceCardTop: Color(hex: 0x242426, opacity: 0.90),
+                surfaceCardBottom: Color(hex: 0x1B1B1D, opacity: 0.96),
+                surfaceCardFocusedTop: Color(hex: 0x323235, opacity: 0.96),
+                surfaceCardFocusedBottom: Color(hex: 0x222224, opacity: 0.98),
+                surfacePanel: Color(hex: 0x1E1E20, opacity: 0.88),
+                surfacePill: Color(hex: 0x2C2C2E, opacity: 0.92),
+                borderSubtle: Color.white.opacity(0.10),
+                borderElevated: Color.white.opacity(0.22),
+                focusRingColors: [
+                    Color(hex: 0xF5B041),
+                    Color(hex: 0xE5A32E),
+                    Color(hex: 0xFDE68A),
+                ],
+                focusGlow: Color(hex: 0xE5A32E, opacity: 0.28),
+                textPrimary: Color(hex: 0xF4F4F5),
+                textSecondary: Color(hex: 0xA1A1AA),
+                textMuted: Color(hex: 0x71717A),
+                accentPrimary: Color(hex: 0xF5B041),
+                accentSecondary: Color(hex: 0xE5A32E),
+                accentWarm: Color(hex: 0xFBBF24),
+                activeBadgeBackground: Color(hex: 0xF4F4F5),
+                activeBadgeForeground: Color(hex: 0x141416),
+                connectedIndicator: Color(hex: 0x4ADE80),
+                disconnectedIndicator: Color(hex: 0xF87171),
+                cardAccents: [
+                    CardAccentStyle(primary: Color(hex: 0xF5B041), secondary: Color(hex: 0xE5A32E), glow: Color(hex: 0xE5A32E, opacity: 0.22)),
+                    CardAccentStyle(primary: Color(hex: 0xF4F4F5), secondary: Color(hex: 0xA1A1AA), glow: Color.white.opacity(0.16)),
+                    CardAccentStyle(primary: Color(hex: 0xE5A32E), secondary: Color(hex: 0xD97706), glow: Color(hex: 0xE5A32E, opacity: 0.22)),
+                    CardAccentStyle(primary: Color(hex: 0xFBBF24), secondary: Color(hex: 0xE5A32E), glow: Color(hex: 0xFBBF24, opacity: 0.20)),
+                    CardAccentStyle(primary: Color(hex: 0xE4E4E7), secondary: Color(hex: 0x71717A), glow: Color.white.opacity(0.14)),
+                    CardAccentStyle(primary: Color(hex: 0xF5B041), secondary: Color(hex: 0xF4F4F5), glow: Color(hex: 0xF5B041, opacity: 0.20)),
                 ]
             )
         }
@@ -216,6 +383,12 @@ enum SlumberPalette: String, CaseIterable, Identifiable, Sendable {
 
 struct SlumberTheme: Sendable {
     let palette: SlumberPalette
+    let isLight: Bool
+    let usesLightCovers: Bool
+    let titleDesign: Font.Design
+    let bodyDesign: Font.Design
+    let dockSurface: Color
+    let backdropScrim: Color
 
     let backgroundBase: Color
     let backgroundLayerTop: Color
@@ -249,6 +422,14 @@ struct SlumberTheme: Sendable {
     let disconnectedIndicator: Color
 
     let cardAccents: [CardAccentStyle]
+
+    func titleFont(size: CGFloat, weight: Font.Weight = .semibold) -> Font {
+        .system(size: size, weight: weight, design: titleDesign)
+    }
+
+    func bodyFont(size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        .system(size: size, weight: weight, design: bodyDesign)
+    }
 
     func accent(for index: Int) -> CardAccentStyle {
         guard !cardAccents.isEmpty else {
@@ -318,6 +499,9 @@ enum SpotifyAudioReceiverPreference: String, CaseIterable, Identifiable, Sendabl
 @Observable
 final class AppSettingsStore {
     private static let paletteKey = "slumber.selectedPalette"
+    private static let animatedBackdropsKey = "slumber.animatedBackdropsEnabled"
+    private static let hubItemOrderKey = "slumber.hubItemOrder"
+    private static let pinnedHubItemIDsKey = "slumber.pinnedHubItemIDs"
     private static let launchFullScreenKey = "slumber.launchInFullScreen"
     private static let captureHomeButtonKey = "slumber.captureHomeButton"
     private static let youtubeAdBlockerKey = "slumber.youtubeAdBlockerEnabled"
@@ -334,6 +518,27 @@ final class AppSettingsStore {
     var selectedPalette: SlumberPalette {
         didSet {
             UserDefaults.standard.set(selectedPalette.rawValue, forKey: Self.paletteKey)
+        }
+    }
+
+    /// Activa el movimiento suave en temas con ondas/cintas animadas (se pausa automáticamente en segundo plano).
+    var animatedBackdropsEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(animatedBackdropsEnabled, forKey: Self.animatedBackdropsKey)
+        }
+    }
+
+    /// Orden personalizado de IDs en el Hub (los primeros `columnCount` elementos forman el dock de favoritos).
+    var hubItemOrder: [String] {
+        didSet {
+            UserDefaults.standard.set(hubItemOrder, forKey: Self.hubItemOrderKey)
+        }
+    }
+
+    /// IDs fijados explícitamente en el Dock superior (siempre ocupan las primeras plazas en este orden).
+    var pinnedHubItemIDs: [String] {
+        didSet {
+            UserDefaults.standard.set(pinnedHubItemIDs, forKey: Self.pinnedHubItemIDsKey)
         }
     }
 
@@ -453,12 +658,28 @@ final class AppSettingsStore {
     }
 
     init() {
-        if let raw = UserDefaults.standard.string(forKey: Self.paletteKey),
-           let saved = SlumberPalette(rawValue: raw) {
-            self.selectedPalette = saved
+        if let raw = UserDefaults.standard.string(forKey: Self.paletteKey) {
+            if raw == "carbon_tweed" {
+                self.selectedPalette = .carbonPatchwork
+            } else if raw == "carbon_tartan" || raw == "apple_tv_tweed" {
+                self.selectedPalette = .carbonTartan
+            } else if let saved = SlumberPalette(rawValue: raw) {
+                self.selectedPalette = saved
+            } else {
+                self.selectedPalette = .macosGraphite
+            }
         } else {
-            self.selectedPalette = .carbonSalvia
+            self.selectedPalette = .macosGraphite
         }
+
+        if UserDefaults.standard.object(forKey: Self.animatedBackdropsKey) != nil {
+            self.animatedBackdropsEnabled = UserDefaults.standard.bool(forKey: Self.animatedBackdropsKey)
+        } else {
+            self.animatedBackdropsEnabled = true
+        }
+
+        self.hubItemOrder = UserDefaults.standard.stringArray(forKey: Self.hubItemOrderKey) ?? []
+        self.pinnedHubItemIDs = UserDefaults.standard.stringArray(forKey: Self.pinnedHubItemIDsKey) ?? []
 
         if UserDefaults.standard.object(forKey: Self.launchFullScreenKey) != nil {
             self.launchInFullScreen = UserDefaults.standard.bool(forKey: Self.launchFullScreenKey)
@@ -520,6 +741,133 @@ final class AppSettingsStore {
     }
 
     func togglePalette() {
-        selectedPalette = selectedPalette == .carbonSalvia ? .indigoSol : .carbonSalvia
+        let all = SlumberPalette.allCases
+        guard let idx = all.firstIndex(of: selectedPalette) else {
+            selectedPalette = .macosGraphite
+            return
+        }
+        selectedPalette = all[(idx + 1) % all.count]
+    }
+
+    // MARK: - Orden del Hub y favoritos fijados en el dock
+
+    nonisolated struct DockPinResult: Sendable {
+        let newIndex: Int
+        let isPinned: Bool
+        let displacedTitle: String?
+    }
+
+    func orderedHubItems(from raw: [HubAppItem]) -> [HubAppItem] {
+        guard !pinnedHubItemIDs.isEmpty || !hubItemOrder.isEmpty else { return raw }
+        let byID = Dictionary(uniqueKeysWithValues: raw.map { ($0.id, $0) })
+        var result: [HubAppItem] = []
+        var seen: Set<String> = []
+        if hubItemOrder.isEmpty {
+            for id in pinnedHubItemIDs {
+                if let item = byID[id], seen.insert(id).inserted {
+                    result.append(item)
+                }
+            }
+        } else {
+            for id in hubItemOrder {
+                if let item = byID[id], seen.insert(id).inserted {
+                    result.append(item)
+                }
+            }
+        }
+        for item in raw where seen.insert(item.id).inserted {
+            result.append(item)
+        }
+        return result
+    }
+
+    func isPinnedInDock(_ itemID: String) -> Bool {
+        pinnedHubItemIDs.contains(itemID)
+    }
+
+    @discardableResult
+    func togglePinInDock(_ itemID: String, orderedItems: [HubAppItem], dockCount: Int) -> DockPinResult? {
+        let validIDs = Set(orderedItems.map(\.id))
+        guard validIDs.contains(itemID) else { return nil }
+        let titleByID = Dictionary(uniqueKeysWithValues: orderedItems.map { ($0.id, $0.title) })
+        let cap = min(max(1, dockCount), orderedItems.count)
+
+        var pinned = pinnedHubItemIDs.filter { validIDs.contains($0) }
+        if pinned.count > cap {
+            pinned = Array(pinned.prefix(cap))
+        }
+        var unpinned = orderedItems.map(\.id).filter { !pinned.contains($0) }
+        var displacedTitle: String?
+
+        let targetIdx: Int
+        let nowPinned: Bool
+
+        if let existingPinIdx = pinned.firstIndex(of: itemID) {
+            pinned.remove(at: existingPinIdx)
+            // Al quitarla del Dock, colocarla justo debajo de la fila superior para que el cambio sea inmediato y visible.
+            let insertAt = min(max(0, cap - pinned.count), unpinned.count)
+            unpinned.insert(itemID, at: insertAt)
+            targetIdx = pinned.count + insertAt
+            nowPinned = false
+        } else {
+            unpinned.removeAll { $0 == itemID }
+            if pinned.count >= cap, let displaced = pinned.popLast() {
+                unpinned.insert(displaced, at: 0)
+                displacedTitle = titleByID[displaced]
+            }
+            pinned.append(itemID)
+            targetIdx = pinned.count - 1
+            nowPinned = true
+        }
+
+        pinnedHubItemIDs = pinned
+        hubItemOrder = pinned + unpinned
+        return DockPinResult(newIndex: targetIdx, isPinned: nowPinned, displacedTitle: displacedTitle)
+    }
+
+    @discardableResult
+    func moveHubItemToIndex(_ itemID: String, to requestedIndex: Int, orderedItems: [HubAppItem], dockCount: Int) -> Int? {
+        var ids = orderedItems.map(\.id)
+        guard let currentIdx = ids.firstIndex(of: itemID) else { return nil }
+        let targetIdx = max(0, min(ids.count - 1, requestedIndex))
+        guard targetIdx != currentIdx else { return currentIdx }
+        ids.remove(at: currentIdx)
+        ids.insert(itemID, at: targetIdx)
+
+        let cap = min(max(1, dockCount), ids.count)
+        var pinnedSet = Set(pinnedHubItemIDs)
+        if targetIdx < cap {
+            pinnedSet.insert(itemID)
+        } else {
+            pinnedSet.remove(itemID)
+        }
+        pinnedHubItemIDs = Array(ids.prefix(cap).filter { pinnedSet.contains($0) })
+        hubItemOrder = ids
+        return targetIdx
+    }
+
+    func restoreHubOrder(order: [String], pinned: [String]) {
+        pinnedHubItemIDs = pinned
+        hubItemOrder = order
+    }
+
+    @discardableResult
+    func moveHubItem(_ itemID: String, by delta: Int, orderedItems: [HubAppItem], dockCount: Int) -> Int? {
+        guard delta != 0 else { return nil }
+        var ids = orderedItems.map(\.id)
+        guard let currentIdx = ids.firstIndex(of: itemID) else { return nil }
+        let targetIdx = max(0, min(ids.count - 1, currentIdx + delta))
+        guard targetIdx != currentIdx else { return currentIdx }
+        ids.remove(at: currentIdx)
+        ids.insert(itemID, at: targetIdx)
+
+        let cap = min(max(1, dockCount), ids.count)
+        let currentPinnedSet = Set(pinnedHubItemIDs)
+        if !currentPinnedSet.isEmpty {
+            let reorderedPinned = ids.prefix(cap).filter { currentPinnedSet.contains($0) }
+            pinnedHubItemIDs = Array(reorderedPinned)
+        }
+        hubItemOrder = ids
+        return targetIdx
     }
 }

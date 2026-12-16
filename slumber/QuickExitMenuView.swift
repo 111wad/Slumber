@@ -70,7 +70,7 @@ struct QuickExitMenuView: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.62)
+            Color.black.opacity(theme.isLight ? 0.30 : 0.62)
                 .ignoresSafeArea()
                 .onTapGesture(perform: onDismiss)
 
@@ -83,39 +83,21 @@ struct QuickExitMenuView: View {
             }
             .padding(26)
             .frame(width: 560)
-            .background(
-                LinearGradient(
-                    colors: [theme.surfaceCardFocusedTop, theme.backgroundBase],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                in: RoundedRectangle(cornerRadius: 28, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: theme.focusRingColors,
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 2
-                    )
-            )
-            .shadow(color: theme.focusGlow, radius: 28, y: 10)
+            .slumberMacOSPanelSurface(theme: theme, cornerRadius: 24)
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(theme.isLight ? .light : .dark)
     }
 
     private var mainMenuView: some View {
         VStack(spacing: 16) {
             VStack(spacing: 5) {
                 Text(state.title)
-                    .font(.system(size: 23, weight: .bold, design: .rounded))
+                    .font(theme.titleFont(size: 22, weight: .semibold))
+                    .tracking(-0.4)
                     .foregroundStyle(theme.textPrimary)
 
                 Text(state.subtitle)
-                    .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                    .font(.system(size: 12.5, weight: .medium, design: .default))
                     .foregroundStyle(theme.textSecondary)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
@@ -124,8 +106,8 @@ struct QuickExitMenuView: View {
                     .padding(.top, 4)
             }
 
-            VStack(spacing: 9) {
-                ForEach(state.options, id: \.self) { option in
+            VStack(spacing: 2) {
+                ForEach(Array(state.options.enumerated()), id: \.element) { idx, option in
                     switch option {
                     case .spotifyWidget:
                         spotifyWidgetRow
@@ -138,8 +120,13 @@ struct QuickExitMenuView: View {
                     default:
                         actionRow(for: option)
                     }
+                    if idx < state.options.count - 1 {
+                        SlumberHairlineDivider(theme: theme)
+                    }
                 }
             }
+            .padding(6)
+            .slumberMacOSGroupSurface(theme: theme, cornerRadius: 16)
 
             HStack(spacing: 14) {
                 if state.selectedOption == .spotifyWidget {
@@ -166,52 +153,177 @@ struct QuickExitMenuView: View {
     }
 
     private var statusBadgesRow: some View {
-        let isConnected = !gamepadManager.connectedControllers.isEmpty
-        return HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "gamecontroller.fill")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(isConnected ? theme.accentPrimary : theme.textMuted)
+        let controllers = gamepadManager.connectedControllers
+        let activeAudio = audioOutput.activePersonalAudioDevice
+        let ultraCompact = controllers.count >= 3
+        let lowColor = theme.isLight ? Color(hex: 0xB91C1C) : Color(hex: 0xF87171)
 
-                if isConnected, let battery = gamepadManager.activeControllerBattery {
-                    let batteryColor: Color = battery.isLow
-                        ? Color(hex: 0xF87171)
-                        : (battery.isCharging ? Color(hex: 0x4ADE80) : theme.accentPrimary)
-                    Image(systemName: battery.symbolName)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(batteryColor)
-                    Text("\(battery.percentage)%")
-                        .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                        .foregroundStyle(battery.isLow ? Color(hex: 0xFCA5A5) : theme.textPrimary)
-                } else {
-                    Text(isConnected ? "Mando" : "Sin mando")
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .foregroundStyle(theme.textSecondary)
+        return Group {
+            if controllers.count >= 2 {
+                VStack(spacing: 6) {
+                    HStack(spacing: 7) {
+                        ForEach(controllers) { controller in
+                            quickControllerBadge(
+                                controller,
+                                showName: true,
+                                ultraCompact: ultraCompact,
+                                lowColor: lowColor
+                            )
+                        }
+                    }
+                    HStack(spacing: 7) {
+                        if let activeAudio {
+                            quickAudioBadge(activeAudio, lowColor: lowColor)
+                        }
+                        quickNetworkBadge
+                    }
+                }
+            } else {
+                HStack(spacing: 7) {
+                    if controllers.isEmpty {
+                        HStack(spacing: 6) {
+                            Image(systemName: "gamecontroller.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(theme.textMuted)
+                            Text("Sin mando")
+                                .font(.system(size: 11, weight: .medium, design: .default))
+                                .foregroundStyle(theme.textSecondary)
+                        }
+                        .fixedSize()
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .slumberMacOSPillSurface(theme: theme)
+                    } else {
+                        ForEach(controllers) { controller in
+                            quickControllerBadge(
+                                controller,
+                                showName: controller.battery == nil,
+                                ultraCompact: false,
+                                lowColor: lowColor
+                            )
+                        }
+                    }
+
+                    if let activeAudio {
+                        quickAudioBadge(activeAudio, lowColor: lowColor)
+                    }
+
+                    quickNetworkBadge
                 }
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 5)
-            .background(theme.surfacePill, in: Capsule())
-            .overlay(Capsule().strokeBorder(theme.borderSubtle, lineWidth: 1))
+        }
+        .frame(maxWidth: .infinity)
+    }
 
-            HStack(spacing: 6) {
-                Image(systemName: networkMonitor.symbolName)
-                    .font(.system(size: 11.5, weight: .bold))
-                    .foregroundStyle(networkMonitor.quality.color)
-                    .shadow(color: networkMonitor.quality.color.opacity(0.4), radius: 3)
-
-                Text(networkMonitor.speedLabel)
-                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+    private func quickControllerBadge(
+        _ controller: ConnectedGamepadInfo,
+        showName: Bool,
+        ultraCompact: Bool,
+        lowColor: Color
+    ) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: "gamecontroller.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(theme.accentPrimary)
+            if showName || controller.battery == nil {
+                Text(ultraCompact ? controller.ultraShortName : controller.shortName)
+                    .font(.system(size: 11, weight: .medium, design: .default))
                     .foregroundStyle(theme.textPrimary)
                     .lineLimit(1)
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 5)
-            .background(theme.surfacePill, in: Capsule())
-            .overlay(Capsule().strokeBorder(networkMonitor.quality.color.opacity(0.35), lineWidth: 1))
-            .onTapGesture {
-                networkMonitor.refreshMetrics(forceSpeedTest: true)
+            if let battery = controller.battery {
+                let batteryColor: Color = battery.isLow
+                    ? lowColor
+                    : (battery.isCharging ? theme.connectedIndicator : theme.accentPrimary)
+                Image(systemName: battery.symbolName)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(batteryColor)
+                Text("\(battery.percentage)%")
+                    .font(.system(size: 11, weight: .semibold, design: .default))
+                    .monospacedDigit()
+                    .foregroundStyle(battery.isLow ? lowColor : theme.textPrimary)
+            } else if controller.isWired {
+                Image(systemName: "cable.connector")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(theme.textSecondary)
             }
+        }
+        .fixedSize()
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .slumberMacOSPillSurface(theme: theme)
+        .help(controller.isWired && controller.battery == nil ? "\(controller.name) · Por cable" : controller.name)
+    }
+
+    private func quickAudioBadge(_ device: AudioOutputDevice, lowColor: Color) -> some View {
+        let isLow = device.battery?.isLow ?? false
+        let tip: String = if let b = device.battery, !b.detailLabel.isEmpty {
+            "\(device.name) · \(b.detailLabel)"
+        } else if device.isWired {
+            "\(device.name) · Por cable"
+        } else {
+            device.name
+        }
+        return HStack(spacing: 5) {
+            Image(systemName: device.systemImage)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(theme.accentPrimary)
+            if device.battery == nil && !device.isWired {
+                Text(device.shortLabel)
+                    .font(.system(size: 11, weight: .medium, design: .default))
+                    .foregroundStyle(theme.textPrimary)
+                    .lineLimit(1)
+            }
+            if let battery = device.battery {
+                if let pct = battery.summaryPercent {
+                    Image(systemName: battery.symbolName)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(isLow ? lowColor : theme.connectedIndicator)
+                    Text("\(pct)%")
+                        .font(.system(size: 11, weight: .semibold, design: .default))
+                        .monospacedDigit()
+                        .foregroundStyle(isLow ? lowColor : theme.textPrimary)
+                }
+                if let casePct = battery.casePercent, casePct > 0 {
+                    Text("· Caja \(casePct)%")
+                        .font(.system(size: 10.5, weight: .medium, design: .default))
+                        .monospacedDigit()
+                        .foregroundStyle(theme.textSecondary)
+                }
+            } else if device.isWired {
+                Image(systemName: "cable.connector")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(theme.textSecondary)
+            }
+        }
+        .fixedSize()
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .slumberMacOSPillSurface(theme: theme, borderColor: isLow ? lowColor.opacity(0.45) : nil)
+        .help(tip)
+        .onTapGesture {
+            audioOutput.refreshDevices(forceBatteryRefresh: true)
+        }
+    }
+
+    private var quickNetworkBadge: some View {
+        HStack(spacing: 6) {
+            Image(systemName: networkMonitor.symbolName)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(networkMonitor.quality.color)
+
+            Text(networkMonitor.speedLabel)
+                .font(.system(size: 11, weight: .semibold, design: .default))
+                .monospacedDigit()
+                .foregroundStyle(theme.textPrimary)
+                .lineLimit(1)
+        }
+        .fixedSize()
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .slumberMacOSPillSurface(theme: theme, borderColor: networkMonitor.quality.color.opacity(0.32))
+        .onTapGesture {
+            networkMonitor.refreshMetrics(forceSpeedTest: true)
         }
     }
 
@@ -230,7 +342,7 @@ struct QuickExitMenuView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track?.name ?? "Spotify")
-                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .font(.system(size: 14, weight: .bold, design: .default))
                         .foregroundStyle(theme.textPrimary)
                         .lineLimit(1)
                     let subtitleParts: [String] = [
@@ -238,12 +350,12 @@ struct QuickExitMenuView: View {
                         playback?.device?.name,
                     ].compactMap { $0 }
                     Text(subtitleParts.isEmpty ? "Pulsa A para reproducir" : subtitleParts.joined(separator: " · "))
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                        .font(.system(size: 11.5, weight: .medium, design: .default))
                         .foregroundStyle(theme.textSecondary)
                         .lineLimit(1)
                     if isFocused, let error = spotifyService.errorMessage, !error.isEmpty {
                         Text(error)
-                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                            .font(.system(size: 10.5, weight: .semibold, design: .default))
                             .foregroundStyle(Color(hex: 0xFCA5A5))
                             .lineLimit(1)
                     }
@@ -291,7 +403,12 @@ struct QuickExitMenuView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(isFocused ? theme.surfaceCardFocusedBottom : Color(hex: 0x102117).opacity(0.65), in: shape)
+        .background(
+            isFocused
+                ? theme.surfaceCardFocusedBottom
+                : (theme.isLight ? Color(hex: 0x1DB954).opacity(0.12) : Color(hex: 0x102117).opacity(0.65)),
+            in: shape
+        )
         .overlay(
             shape.strokeBorder(
                 LinearGradient(
@@ -387,13 +504,14 @@ struct QuickExitMenuView: View {
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 8) {
                     Text(title)
-                        .font(.system(size: 14.5, weight: .bold, design: .rounded))
+                        .font(.system(size: 14.5, weight: .semibold, design: .default))
                         .foregroundStyle(theme.textPrimary)
 
                     Spacer()
 
                     Text(valueLabel)
-                        .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+                        .font(.system(size: 12.5, weight: .semibold, design: .default))
+                        .monospacedDigit()
                         .foregroundStyle(isDimmed ? theme.textMuted : (isFocused ? theme.accentPrimary : theme.textSecondary))
                         .contentTransition(.numericText())
                 }
@@ -401,34 +519,34 @@ struct QuickExitMenuView: View {
                 if fraction != nil {
                     GeometryReader { geo in
                         let width = max(1, geo.size.width)
-                        let fillWidth = clamped <= 0.005 ? 0 : max(isFocused ? 14 : 6, width * clamped)
+                        let fillWidth = clamped <= 0.005 ? 0 : max(isFocused ? 12 : 6, width * clamped)
 
                         ZStack(alignment: .leading) {
                             Capsule()
                                 .fill(theme.surfacePill)
-                                .frame(height: 9)
+                                .frame(height: 6)
 
                             Capsule()
                                 .fill(
                                     LinearGradient(
                                         colors: isDimmed
                                             ? [theme.textMuted.opacity(0.6), theme.textMuted.opacity(0.6)]
-                                            : (isFocused ? theme.focusRingColors : [theme.accentPrimary.opacity(0.85), theme.accentSecondary.opacity(0.85)]),
+                                            : [theme.accentSecondary, theme.accentPrimary],
                                         startPoint: .leading,
                                         endPoint: .trailing
                                     )
                                 )
-                                .frame(width: min(width, fillWidth), height: 9)
+                                .frame(width: min(width, fillWidth), height: 6)
 
                             Circle()
-                                .fill(theme.activeBadgeForeground)
-                                .frame(width: isFocused ? 16 : 12, height: isFocused ? 16 : 12)
+                                .fill(theme.activeBadgeBackground)
+                                .frame(width: isFocused ? 14 : 10, height: isFocused ? 14 : 10)
                                 .overlay(
                                     Circle()
-                                        .strokeBorder(theme.accentPrimary, lineWidth: isFocused ? 3 : 2)
+                                        .strokeBorder(Color.black.opacity(0.28), lineWidth: 0.8)
                                 )
-                                .shadow(color: isFocused ? theme.focusGlow : .clear, radius: 6)
-                                .offset(x: max(0, min(width - (isFocused ? 16 : 12), width * clamped - (isFocused ? 8 : 6))))
+                                .shadow(color: Color.black.opacity(0.28), radius: 3, y: 1)
+                                .offset(x: max(0, min(width - (isFocused ? 14 : 10), width * clamped - (isFocused ? 7 : 5))))
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
@@ -444,27 +562,16 @@ struct QuickExitMenuView: View {
                     .frame(height: 18)
                 } else {
                     Text("Usa ← → para enviar teclas del sistema o el mando de la pantalla")
-                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                        .font(.system(size: 11, weight: .medium, design: .default))
                         .foregroundStyle(theme.textMuted)
                         .lineLimit(1)
                 }
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(isFocused ? theme.surfaceCardFocusedBottom : theme.surfaceCardTop, in: shape)
-        .overlay(
-            shape.strokeBorder(
-                LinearGradient(
-                    colors: isFocused ? theme.focusRingColors : [theme.borderSubtle, theme.borderSubtle],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: isFocused ? 2 : 1
-            )
-        )
-        .scaleEffect(isFocused ? 1.015 : 1.0)
-        .animation(.spring(response: 0.2, dampingFraction: 0.84), value: isFocused)
+        .slumberMacOSGroupedRow(theme: theme, cornerRadius: 12, isFocused: isFocused)
+        .animation(.easeOut(duration: 1.0 / 6.0), value: isFocused)
         .contentShape(shape)
         .onHover { hovering in
             if hovering { state.selectedOption = option }
@@ -473,17 +580,13 @@ struct QuickExitMenuView: View {
 
     private func sliderIconBadge(icon: String, isFocused: Bool, isDimmed: Bool) -> some View {
         Image(systemName: icon)
-            .font(.system(size: 15, weight: .bold))
+            .font(.system(size: 14.5, weight: .semibold))
             .foregroundStyle(
                 isFocused
                     ? theme.activeBadgeForeground
                     : (isDimmed ? theme.textMuted : theme.accentPrimary)
             )
-            .frame(width: 34, height: 34)
-            .background(
-                isFocused ? theme.activeBadgeBackground : theme.surfacePill,
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-            )
+            .slumberMacOSIconBadge(theme: theme, size: 34, cornerRadius: 10, isFocused: isFocused)
     }
 
     private var audioOutputEntryRow: some View {
@@ -493,52 +596,53 @@ struct QuickExitMenuView: View {
 
         return HStack(spacing: 14) {
             Image(systemName: active?.systemImage ?? "speaker.wave.2.fill")
-                .font(.system(size: 16, weight: .bold))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.accentPrimary)
-                .frame(width: 34, height: 34)
-                .background(
-                    isFocused ? theme.activeBadgeBackground : theme.surfacePill,
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                )
+                .slumberMacOSIconBadge(theme: theme, size: 34, cornerRadius: 10, isFocused: isFocused)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Cambiar salida de audio")
-                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .font(.system(size: 14.5, weight: .semibold, design: .default))
                     .foregroundStyle(theme.textPrimary)
                 Text("Actual: \(active?.name ?? "Predeterminada")")
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .font(.system(size: 12, weight: .regular, design: .default))
                     .foregroundStyle(theme.textSecondary)
                     .lineLimit(1)
             }
 
             Spacer(minLength: 8)
 
+            if let battery = active?.battery, let pct = battery.summaryPercent {
+                let lowColor = theme.isLight ? Color(hex: 0xB91C1C) : Color(hex: 0xF87171)
+                HStack(spacing: 4) {
+                    Image(systemName: battery.symbolName)
+                        .font(.system(size: 11.5, weight: .semibold))
+                    Text("\(pct)%")
+                        .font(.system(size: 11, weight: .semibold, design: .default))
+                        .monospacedDigit()
+                }
+                .foregroundStyle(battery.isLow ? lowColor : theme.connectedIndicator)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .slumberMacOSPillSurface(theme: theme)
+                .help(battery.detailLabel)
+            }
+
             HStack(spacing: 6) {
                 Text("Ver lista (\(audioOutput.outputDevices.count))")
-                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                    .font(.system(size: 11.5, weight: .semibold, design: .default))
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.system(size: 10.5, weight: .semibold))
             }
             .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(isFocused ? theme.activeBadgeBackground : theme.surfacePill, in: Capsule())
+            .slumberMacOSPillSurface(theme: theme, isEmphasized: isFocused)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 11)
-        .background(isFocused ? theme.surfaceCardFocusedBottom : theme.surfaceCardTop, in: shape)
-        .overlay(
-            shape.strokeBorder(
-                LinearGradient(
-                    colors: isFocused ? theme.focusRingColors : [theme.borderSubtle, theme.borderSubtle],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: isFocused ? 2 : 1
-            )
-        )
-        .scaleEffect(isFocused ? 1.015 : 1.0)
-        .animation(.spring(response: 0.2, dampingFraction: 0.84), value: isFocused)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .slumberMacOSGroupedRow(theme: theme, cornerRadius: 12, isFocused: isFocused)
+        .animation(.easeOut(duration: 1.0 / 6.0), value: isFocused)
         .contentShape(shape)
         .onHover { hovering in
             if hovering { state.selectedOption = .audioOutput }
@@ -564,10 +668,11 @@ struct QuickExitMenuView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Salida de audio")
-                        .font(.system(size: 21, weight: .bold, design: .rounded))
+                        .font(theme.titleFont(size: 21, weight: .semibold))
+                        .tracking(-0.35)
                         .foregroundStyle(theme.textPrimary)
                     Text("Selecciona el dispositivo de salida en macOS")
-                        .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                        .font(.system(size: 12.5, weight: .regular, design: .default))
                         .foregroundStyle(theme.textSecondary)
                 }
 
@@ -584,50 +689,65 @@ struct QuickExitMenuView: View {
 
                             HStack(spacing: 12) {
                                 Image(systemName: device.systemImage)
-                                    .font(.system(size: 15, weight: .bold))
+                                    .font(.system(size: 14.5, weight: .semibold))
                                     .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.accentPrimary)
-                                    .frame(width: 32, height: 32)
-                                    .background(
-                                        isFocused ? theme.activeBadgeBackground : theme.surfacePill,
-                                        in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    )
+                                    .slumberMacOSIconBadge(theme: theme, size: 32, cornerRadius: 9, isFocused: isFocused)
 
                                 Text(device.name)
-                                    .font(.system(size: 14.5, weight: .bold, design: .rounded))
+                                    .font(.system(size: 14, weight: .semibold, design: .default))
                                     .foregroundStyle(theme.textPrimary)
                                     .lineLimit(1)
 
                                 Spacer()
 
+                                if let battery = device.battery, (battery.summaryPercent != nil || (battery.casePercent ?? 0) > 0) {
+                                    let lowColor = theme.isLight ? Color(hex: 0xB91C1C) : Color(hex: 0xF87171)
+                                    HStack(spacing: 5) {
+                                        if let percent = battery.summaryPercent {
+                                            Image(systemName: battery.symbolName)
+                                                .font(.system(size: 12, weight: .semibold))
+                                            Text("\(percent)%")
+                                                .font(.system(size: 11.5, weight: .semibold, design: .default))
+                                                .monospacedDigit()
+                                        }
+                                        if let casePercent = battery.casePercent, casePercent > 0 {
+                                            Text("· Caja \(casePercent)%")
+                                                .font(.system(size: 10.5, weight: .medium, design: .default))
+                                                .monospacedDigit()
+                                                .foregroundStyle(theme.textSecondary)
+                                        }
+                                    }
+                                    .foregroundStyle(battery.isLow ? lowColor : theme.connectedIndicator)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .slumberMacOSPillSurface(theme: theme, borderColor: battery.isLow ? lowColor.opacity(0.45) : nil)
+                                    .help(battery.detailLabel.isEmpty ? "Batería de \(device.name)" : "Batería de \(device.name): \(battery.detailLabel)")
+                                } else if device.isWired && device.isPersonalAudio {
+                                    Image(systemName: "cable.connector")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(theme.textSecondary)
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 5)
+                                        .slumberMacOSPillSurface(theme: theme)
+                                        .help("Conectado por cable")
+                                }
+
                                 if isActive {
                                     HStack(spacing: 5) {
                                         Image(systemName: "checkmark.circle.fill")
-                                            .font(.system(size: 13, weight: .bold))
+                                            .font(.system(size: 12.5, weight: .semibold))
                                         Text("Activa")
-                                            .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                            .font(.system(size: 11.5, weight: .semibold, design: .default))
                                     }
                                     .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.connectedIndicator)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4)
-                                    .background(
-                                        isFocused ? theme.activeBadgeBackground : theme.surfacePill,
-                                        in: Capsule()
-                                    )
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 5)
+                                    .slumberMacOSPillSurface(theme: theme, isEmphasized: isFocused)
                                 }
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 11)
-                            .background(isFocused ? theme.surfaceCardFocusedBottom : theme.surfaceCardTop, in: shape)
-                            .overlay(
-                                shape.strokeBorder(
-                                    LinearGradient(
-                                        colors: isFocused ? theme.focusRingColors : [theme.borderSubtle, theme.borderSubtle],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    ),
-                                    lineWidth: isFocused ? 2 : 1
-                                )
-                            )
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .slumberMacOSGroupedRow(theme: theme, cornerRadius: 12, isFocused: isFocused)
                             .contentShape(shape)
                             .id(index)
                             .onHover { hovering in
@@ -639,10 +759,9 @@ struct QuickExitMenuView: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 4)
+                    .padding(6)
+                    .slumberMacOSGroupSurface(theme: theme, cornerRadius: 16)
                 }
-                .padding(.horizontal, -6)
                 .frame(maxHeight: 300)
                 .onChange(of: state.selectedAudioIndex) { _, target in
                     withAnimation(.easeOut(duration: 0.14)) {
@@ -678,22 +797,22 @@ struct QuickExitMenuView: View {
 
         return HStack(spacing: 14) {
             Image(systemName: icon)
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(size: 14.5, weight: .semibold))
                 .foregroundStyle(
                     isFocused
                         ? theme.activeBadgeForeground
                         : (isDestructive ? Color(hex: 0xF87171) : theme.textPrimary)
                 )
-                .frame(width: 34, height: 34)
-                .background(
-                    isFocused
-                        ? (isDestructive ? Color(hex: 0xEF4444) : theme.activeBadgeBackground)
-                        : theme.surfacePill,
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .slumberMacOSIconBadge(
+                    theme: theme,
+                    size: 34,
+                    cornerRadius: 10,
+                    isFocused: isFocused,
+                    accentTint: (isFocused && isDestructive) ? Color(hex: 0xEF4444) : nil
                 )
 
             Text(label)
-                .font(.system(size: 15, weight: .bold, design: .rounded))
+                .font(.system(size: 14.5, weight: .semibold, design: .default))
                 .foregroundStyle(
                     isDestructive && !isFocused ? Color(hex: 0xFCA5A5) : theme.textPrimary
                 )
@@ -706,21 +825,10 @@ struct QuickExitMenuView: View {
                     .foregroundStyle(theme.accentPrimary)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 11)
-        .background(isFocused ? theme.surfaceCardFocusedBottom : theme.surfaceCardTop, in: shape)
-        .overlay(
-            shape.strokeBorder(
-                LinearGradient(
-                    colors: isFocused ? theme.focusRingColors : [theme.borderSubtle, theme.borderSubtle],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: isFocused ? 2 : 1
-            )
-        )
-        .scaleEffect(isFocused ? 1.015 : 1.0)
-        .animation(.spring(response: 0.2, dampingFraction: 0.84), value: isFocused)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .slumberMacOSGroupedRow(theme: theme, cornerRadius: 12, isFocused: isFocused)
+        .animation(.easeOut(duration: 1.0 / 6.0), value: isFocused)
         .contentShape(shape)
         .onHover { hovering in
             if hovering { state.selectedOption = option }

@@ -111,7 +111,7 @@ struct AppDetectionModalView: View {
                     }
 
                 Text("Ninguna app se instala sin tu permiso. Esta ventana solo vuelve a salir tras una actualización de Slumber.")
-                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                    .font(.system(size: 11.5, weight: .medium, design: .default))
                     .foregroundStyle(theme.textMuted)
 
                 HStack(spacing: 12) {
@@ -120,20 +120,13 @@ struct AppDetectionModalView: View {
                     Button(action: onOpenPackages) {
                         let isFocused = focusedIndex == openPackagesIndex
                         Text("Abrir Paquetes")
-                            .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                            .font(.system(size: 13.5, weight: .bold, design: .default))
                             .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
                             .padding(.horizontal, 18)
                             .padding(.vertical, 10)
                             .background(isFocused ? theme.activeBadgeBackground : theme.surfacePill, in: Capsule())
                             .overlay(
-                                Capsule().strokeBorder(
-                                    LinearGradient(
-                                        colors: isFocused ? theme.focusRingColors : [theme.borderSubtle, theme.borderSubtle],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    ),
-                                    lineWidth: isFocused ? 2 : 1
-                                )
+                                Capsule().strokeBorder(isFocused ? theme.borderElevated : theme.borderSubtle, lineWidth: isFocused ? 1.5 : 1)
                             )
                     }
                     .buttonStyle(.plain)
@@ -142,7 +135,7 @@ struct AppDetectionModalView: View {
                     Button(action: onContinue) {
                         let isFocused = focusedIndex == continueIndex
                         Text("Continuar al Hub")
-                            .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                            .font(.system(size: 13.5, weight: .bold, design: .default))
                             .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
                             .padding(.horizontal, 20)
                             .padding(.vertical, 10)
@@ -150,17 +143,7 @@ struct AppDetectionModalView: View {
                                 isFocused ? theme.activeBadgeBackground : theme.accentPrimary.opacity(0.22),
                                 in: Capsule()
                             )
-                            .overlay(
-                                Capsule().strokeBorder(
-                                    LinearGradient(
-                                        colors: isFocused ? theme.focusRingColors : [theme.accentPrimary.opacity(0.6), theme.borderElevated],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    ),
-                                    lineWidth: isFocused ? 2.2 : 1
-                                )
-                            )
-                            .shadow(color: isFocused ? theme.focusGlow : .clear, radius: isFocused ? 12 : 0)
+                            .overlay(Capsule().strokeBorder(isFocused ? theme.borderElevated : theme.accentPrimary.opacity(0.6), lineWidth: isFocused ? 1.5 : 1))
                     }
                     .buttonStyle(.plain)
                     .onHover { if $0 { focusedIndex = continueIndex } }
@@ -175,26 +158,7 @@ struct AppDetectionModalView: View {
             }
             .padding(26)
             .frame(width: min(740, max(540, proxy.size.width - 80)))
-            .background(
-                LinearGradient(
-                    colors: [theme.surfaceCardFocusedTop, theme.backgroundBase],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                in: RoundedRectangle(cornerRadius: 28, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: theme.focusRingColors,
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 2
-                    )
-            )
-            .shadow(color: theme.focusGlow, radius: 28, y: 12)
+            .slumberMacOSPanelSurface(theme: theme, cornerRadius: 24)
 
             if let confirmation = packageManager.pendingConfirmation {
                 PackageConfirmationModal(
@@ -229,10 +193,10 @@ struct AppDetectionModalView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(headerTitle)
-                    .font(.system(size: 23, weight: .bold, design: .rounded))
+                    .font(.system(size: 23, weight: .bold, design: .default))
                     .foregroundStyle(theme.textPrimary)
                 Text(headerSubtitle)
-                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .font(.system(size: 13, weight: .medium, design: .default))
                     .foregroundStyle(theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -248,7 +212,7 @@ struct AppDetectionModalView: View {
                     .controlSize(.small)
                     .tint(theme.accentPrimary)
                 Text(packageManager.busyStatusText.isEmpty ? "Preparando…" : packageManager.busyStatusText)
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                    .font(.system(size: 12.5, weight: .semibold, design: .default))
                     .foregroundStyle(theme.textPrimary)
                     .lineLimit(1)
                 Spacer()
@@ -289,7 +253,7 @@ struct AppDetectionModalView: View {
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(theme.accentSecondary)
                 Text(title)
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .font(.system(size: 12, weight: .bold, design: .default))
                     .tracking(0.8)
                     .textCase(.uppercase)
                     .foregroundStyle(theme.textSecondary)
@@ -297,7 +261,7 @@ struct AppDetectionModalView: View {
 
             if let note {
                 Text(note)
-                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                    .font(.system(size: 11.5, weight: .medium, design: .default))
                     .foregroundStyle(theme.textMuted)
             }
 
@@ -337,11 +301,11 @@ struct AppDetectionModalView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 7) {
                     Text(entry.name)
-                        .font(.system(size: 14.5, weight: .bold, design: .rounded))
+                        .font(.system(size: 14.5, weight: .bold, design: .default))
                         .foregroundStyle(theme.textPrimary)
                     if entry.isRecommended {
                         Text("Recomendado")
-                            .font(.system(size: 10, weight: .heavy, design: .rounded))
+                            .font(.system(size: 10, weight: .heavy, design: .default))
                             .foregroundStyle(theme.activeBadgeForeground)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
@@ -349,7 +313,7 @@ struct AppDetectionModalView: View {
                     }
                 }
                 Text(entry.detail)
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .font(.system(size: 12, weight: .medium, design: .default))
                     .foregroundStyle(theme.textSecondary)
                     .lineLimit(1)
             }
@@ -357,7 +321,7 @@ struct AppDetectionModalView: View {
             Spacer(minLength: 8)
 
             Text(badgeText)
-                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .font(.system(size: 12, weight: .bold, design: .default))
                 .foregroundStyle(
                     isFocused
                         ? theme.activeBadgeForeground
@@ -378,18 +342,9 @@ struct AppDetectionModalView: View {
             isFocused ? theme.surfaceCardFocusedBottom : theme.backgroundBase.opacity(0.42),
             in: shape
         )
-        .overlay(
-            shape.strokeBorder(
-                LinearGradient(
-                    colors: isFocused ? theme.focusRingColors : [theme.borderSubtle, theme.borderSubtle],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: isFocused ? 2 : 1
-            )
-        )
+        .overlay(shape.strokeBorder(isFocused ? theme.borderElevated : theme.borderSubtle, lineWidth: isFocused ? 1.5 : 1))
         .scaleEffect(isFocused ? 1.008 : 1.0)
-        .animation(.spring(response: 0.2, dampingFraction: 0.84), value: isFocused)
+        .animation(.easeOut(duration: 1.0 / 6.0), value: isFocused)
         .contentShape(shape)
         .onHover { if $0 { focusedIndex = index } }
         .onTapGesture {
@@ -420,10 +375,10 @@ struct QuitSlumberModalView: View {
 
                 VStack(spacing: 6) {
                     Text("¿Cerrar Slumber?")
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .font(.system(size: 22, weight: .bold, design: .default))
                         .foregroundStyle(theme.textPrimary)
                     Text("Saldrás de Slumber y volverás al escritorio de macOS.")
-                        .font(.system(size: 13.5, weight: .medium, design: .rounded))
+                        .font(.system(size: 13.5, weight: .medium, design: .default))
                         .foregroundStyle(theme.textSecondary)
                         .multilineTextAlignment(.center)
                 }
@@ -431,43 +386,24 @@ struct QuitSlumberModalView: View {
                 HStack(spacing: 12) {
                     Button(action: onCancel) {
                         Text("Cancelar")
-                            .font(.system(size: 14, weight: .bold, design: .rounded))
+                            .font(.system(size: 14, weight: .bold, design: .default))
                             .foregroundStyle(!selectedQuit ? theme.activeBadgeForeground : theme.textPrimary)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 11)
                             .background(!selectedQuit ? theme.activeBadgeBackground : theme.surfacePill, in: Capsule())
-                            .overlay(
-                                Capsule().strokeBorder(
-                                    LinearGradient(
-                                        colors: !selectedQuit ? theme.focusRingColors : [theme.borderSubtle, theme.borderSubtle],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    ),
-                                    lineWidth: !selectedQuit ? 2 : 1
-                                )
-                            )
+                            .overlay(Capsule().strokeBorder(!selectedQuit ? theme.borderElevated : theme.borderSubtle, lineWidth: !selectedQuit ? 1.5 : 1))
                     }
                     .buttonStyle(.plain)
                     .onHover { if $0 { selectedQuit = false } }
 
                     Button(action: onConfirmQuit) {
                         Text("Cerrar Slumber")
-                            .font(.system(size: 14, weight: .bold, design: .rounded))
+                            .font(.system(size: 14, weight: .bold, design: .default))
                             .foregroundStyle(Color.white)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 11)
                             .background(selectedQuit ? Color(hex: 0xDC2626) : Color(hex: 0xDC2626).opacity(0.45), in: Capsule())
-                            .overlay(
-                                Capsule().strokeBorder(
-                                    LinearGradient(
-                                        colors: selectedQuit ? theme.focusRingColors : [Color(hex: 0xF87171).opacity(0.4), theme.borderSubtle],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    ),
-                                    lineWidth: selectedQuit ? 2.2 : 1
-                                )
-                            )
-                            .shadow(color: selectedQuit ? Color(hex: 0xEF4444).opacity(0.5) : .clear, radius: selectedQuit ? 12 : 0)
+                            .overlay(Capsule().strokeBorder(selectedQuit ? theme.borderElevated : Color(hex: 0xF87171).opacity(0.4), lineWidth: selectedQuit ? 1.5 : 1))
                     }
                     .buttonStyle(.plain)
                     .onHover { if $0 { selectedQuit = true } }
@@ -482,26 +418,7 @@ struct QuitSlumberModalView: View {
             }
             .padding(28)
             .frame(width: 440)
-            .background(
-                LinearGradient(
-                    colors: [theme.surfaceCardFocusedTop, theme.backgroundBase],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                in: RoundedRectangle(cornerRadius: 28, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: theme.focusRingColors,
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 2
-                    )
-            )
-            .shadow(color: theme.focusGlow, radius: 26, y: 10)
+            .slumberMacOSPanelSurface(theme: theme, cornerRadius: 24)
         }
     }
 }

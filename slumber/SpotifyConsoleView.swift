@@ -588,7 +588,7 @@ struct SpotifyConsoleView: View {
                         Image(systemName: "chevron.left")
                         Text("Volver al Hub")
                     }
-                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                    .font(.system(size: 13.5, weight: .semibold, design: .default))
                     .foregroundStyle(theme.textPrimary)
                     .padding(.horizontal, 15)
                     .padding(.vertical, 9)
@@ -616,10 +616,10 @@ struct SpotifyConsoleView: View {
                     }
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Conectar Spotify Consola")
-                            .font(.system(size: 24, weight: .bold, design: .rounded))
+                            .font(.system(size: 24, weight: .bold, design: .default))
                             .foregroundStyle(theme.textPrimary)
                         Text("Requiere Spotify Premium · OAuth PKCE local · No modifica tu app de Spotify ni Spotifast")
-                            .font(.system(size: 13, weight: .medium, design: .rounded))
+                            .font(.system(size: 13, weight: .medium, design: .default))
                             .foregroundStyle(theme.textSecondary)
                     }
                 }
@@ -630,7 +630,7 @@ struct SpotifyConsoleView: View {
                             NSWorkspace.shared.open(SpotifyService.developerDashboardURL)
                         } label: {
                             Label("Abrir Dashboard", systemImage: "safari.fill")
-                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                                .font(.system(size: 12, weight: .bold, design: .default))
                                 .foregroundStyle(theme.activeBadgeForeground)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
@@ -661,7 +661,7 @@ struct SpotifyConsoleView: View {
 
                     VStack(alignment: .leading, spacing: 6) {
                         Text("3. Pega tu Client ID (se guarda en tus ajustes; los tokens van al Llavero de macOS):")
-                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            .font(.system(size: 13, weight: .semibold, design: .default))
                             .foregroundStyle(theme.textPrimary)
 
                         TextField("Ej. 9f3c2a1b4d5e6f708192a3b4c5d6e7f8", text: $settings.spotifyClientID)
@@ -685,10 +685,10 @@ struct SpotifyConsoleView: View {
                         .foregroundStyle(Self.spotifyGreen)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Motor de audio en este Mac")
-                            .font(.system(size: 13, weight: .bold, design: .rounded))
+                            .font(.system(size: 13, weight: .bold, design: .default))
                             .foregroundStyle(theme.textPrimary)
                         Text("Se inicia oculto en segundo plano si no hay otro dispositivo Spotify Connect activo")
-                            .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                            .font(.system(size: 11.5, weight: .medium, design: .default))
                             .foregroundStyle(theme.textMuted)
                     }
                     Spacer()
@@ -696,7 +696,7 @@ struct SpotifyConsoleView: View {
                         settings.spotifyAudioReceiver = settings.spotifyAudioReceiver?.next ?? .spotifast
                     } label: {
                         Text(receiverLabel)
-                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .font(.system(size: 12, weight: .bold, design: .default))
                             .foregroundStyle(theme.textPrimary)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
@@ -711,11 +711,11 @@ struct SpotifyConsoleView: View {
 
                 if let error = service.errorMessage {
                     Text(error)
-                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .font(.system(size: 12.5, weight: .semibold, design: .default))
                         .foregroundStyle(Color(hex: 0xFCA5A5))
                 } else if let status = service.statusMessage {
                     Text(status)
-                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .font(.system(size: 12.5, weight: .semibold, design: .default))
                         .foregroundStyle(Self.spotifyGreen)
                 }
 
@@ -726,7 +726,7 @@ struct SpotifyConsoleView: View {
                             service.cancelSignIn()
                         }
                         .buttonStyle(.plain)
-                        .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                        .font(.system(size: 13.5, weight: .bold, design: .default))
                         .foregroundStyle(theme.textSecondary)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
@@ -744,7 +744,7 @@ struct SpotifyConsoleView: View {
                             }
                             Text(service.isAuthenticating ? "Esperando autorización…" : "Conectar con Spotify")
                         }
-                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .font(.system(size: 14, weight: .bold, design: .default))
                         .foregroundStyle(.black)
                         .padding(.horizontal, 22)
                         .padding(.vertical, 11)
@@ -770,7 +770,7 @@ struct SpotifyConsoleView: View {
     private func stepRow<Trailing: View>(_ number: String, _ text: String, @ViewBuilder trailing: () -> Trailing) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("\(number). \(text)")
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .font(.system(size: 13, weight: .semibold, design: .default))
                 .foregroundStyle(theme.textPrimary)
             trailing()
         }
@@ -791,11 +791,11 @@ struct SpotifyConsoleView: View {
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Spotify")
-                        .font(.system(size: 18, weight: .bold, design: .rounded))
+                        .font(theme.titleFont(size: 18, weight: .bold))
                         .foregroundStyle(theme.textPrimary)
                     if let user = service.userProfile {
                         Text(user.displayName)
-                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                            .font(.system(size: 11, weight: .medium, design: .default))
                             .foregroundStyle(theme.textMuted)
                             .lineLimit(1)
                     }
@@ -825,7 +825,7 @@ struct SpotifyConsoleView: View {
                             )
                             .frame(width: 22)
                         Text(tab.title)
-                            .font(.system(size: 14.5, weight: .bold, design: .rounded))
+                            .font(.system(size: 14.5, weight: .bold, design: .default))
                             .foregroundStyle(isFocused ? .black : theme.textPrimary)
                         Spacer()
                     }
@@ -852,7 +852,7 @@ struct SpotifyConsoleView: View {
                     Image(systemName: "slider.horizontal.3")
                     Text("Menú rápido")
                 }
-                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                .font(.system(size: 12.5, weight: .semibold, design: .default))
                 .foregroundStyle(theme.textSecondary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -865,7 +865,7 @@ struct SpotifyConsoleView: View {
                     Image(systemName: "chevron.left")
                     Text("Volver al Hub")
                 }
-                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                .font(.system(size: 12.5, weight: .semibold, design: .default))
                 .foregroundStyle(theme.textPrimary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -876,7 +876,7 @@ struct SpotifyConsoleView: View {
         .padding(.vertical, 26)
         .padding(.horizontal, 18)
         .frame(width: isTV ? 250 : 224)
-        .background(Color.black.opacity(0.22))
+        .background(theme.isLight ? Color.black.opacity(0.05) : Color.black.opacity(0.22))
     }
 
     // MARK: - Main Content Area
@@ -914,7 +914,7 @@ struct SpotifyConsoleView: View {
             Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                 .foregroundStyle(isError ? Color(hex: 0xF87171) : Self.spotifyGreen)
             Text(text)
-                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                .font(.system(size: 12.5, weight: .semibold, design: .default))
                 .foregroundStyle(theme.textPrimary)
             Spacer()
         }
@@ -936,7 +936,7 @@ struct SpotifyConsoleView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     HStack {
                         Text("Inicio")
-                            .font(.system(size: 28, weight: .bold, design: .rounded))
+                            .font(.system(size: 28, weight: .bold, design: .default))
                             .foregroundStyle(theme.textPrimary)
                         Spacer()
                         if service.isLoadingLibrary {
@@ -978,7 +978,7 @@ struct SpotifyConsoleView: View {
 
                     if featured.isEmpty && recents.isEmpty && !service.isLoadingLibrary {
                         Text("Tu biblioteca está vacía o aún cargando. Pulsa Menú o recarga.")
-                            .font(.system(size: 14, weight: .medium, design: .rounded))
+                            .font(.system(size: 14, weight: .medium, design: .default))
                             .foregroundStyle(theme.textSecondary)
                     }
                 }
@@ -1001,12 +1001,12 @@ struct SpotifyConsoleView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
                     Text(title)
-                        .font(.system(size: 28, weight: .bold, design: .rounded))
+                        .font(.system(size: 28, weight: .bold, design: .default))
                         .foregroundStyle(theme.textPrimary)
 
                     if items.isEmpty {
                         Text(service.isLoadingLibrary ? "Cargando…" : emptyText)
-                            .font(.system(size: 14, weight: .medium, design: .rounded))
+                            .font(.system(size: 14, weight: .medium, design: .default))
                             .foregroundStyle(theme.textSecondary)
                     } else {
                         LazyVGrid(
@@ -1042,12 +1042,12 @@ struct SpotifyConsoleView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(title)
-                        .font(.system(size: 28, weight: .bold, design: .rounded))
+                        .font(.system(size: 28, weight: .bold, design: .default))
                         .foregroundStyle(theme.textPrimary)
 
                     if tracks.isEmpty {
                         Text(service.isLoadingLibrary ? "Cargando…" : emptyText)
-                            .font(.system(size: 14, weight: .medium, design: .rounded))
+                            .font(.system(size: 14, weight: .medium, design: .default))
                             .foregroundStyle(theme.textSecondary)
                     } else {
                         LazyVStack(spacing: 8) {
@@ -1098,15 +1098,15 @@ struct SpotifyConsoleView: View {
 
                         VStack(alignment: .leading, spacing: 8) {
                             Text(collection.isAlbum ? "ÁLBUM" : "PLAYLIST")
-                                .font(.system(size: 11.5, weight: .heavy, design: .rounded))
+                                .font(.system(size: 11.5, weight: .heavy, design: .default))
                                 .tracking(1.2)
                                 .foregroundStyle(Self.spotifyGreen)
                             Text(collection.name)
-                                .font(.system(size: isTV ? 30 : 25, weight: .bold, design: .rounded))
+                                .font(.system(size: isTV ? 30 : 25, weight: .bold, design: .default))
                                 .foregroundStyle(theme.textPrimary)
                                 .lineLimit(2)
                             Text(collection.subtitle)
-                                .font(.system(size: 13.5, weight: .medium, design: .rounded))
+                                .font(.system(size: 13.5, weight: .medium, design: .default))
                                 .foregroundStyle(theme.textSecondary)
 
                             HStack(spacing: 12) {
@@ -1129,7 +1129,7 @@ struct SpotifyConsoleView: View {
                         ProgressView("Cargando pistas…").tint(Self.spotifyGreen)
                     } else if let note = service.selectedCollectionNote {
                         Text(note)
-                            .font(.system(size: 13, weight: .medium, design: .rounded))
+                            .font(.system(size: 13, weight: .medium, design: .default))
                             .foregroundStyle(theme.textSecondary)
                             .padding(14)
                             .background(theme.surfacePanel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -1165,7 +1165,7 @@ struct SpotifyConsoleView: View {
     private func detailButton(title: String, icon: String, isFocused: Bool, emphasized: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon)
-                .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                .font(.system(size: 13.5, weight: .bold, design: .default))
                 .foregroundStyle((isFocused || emphasized) ? .black : theme.textPrimary)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 10)
@@ -1187,7 +1187,7 @@ struct SpotifyConsoleView: View {
                     .foregroundStyle(Self.spotifyGreen)
                 TextField("Buscar canciones, álbumes o playlists…", text: $service.searchQuery)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .font(.system(size: 16, weight: .semibold, design: .default))
                     .foregroundStyle(theme.textPrimary)
                     .focused($searchFieldFocused)
                     .onSubmit {
@@ -1204,7 +1204,7 @@ struct SpotifyConsoleView: View {
                         Task { await service.performSearch() }
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                    .font(.system(size: 12.5, weight: .bold, design: .default))
                     .foregroundStyle(.black)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 7)
@@ -1230,7 +1230,7 @@ struct SpotifyConsoleView: View {
                                 ui.pressVirtualKey(key, service: service)
                             } label: {
                                 Text(key == "ESP" ? "Espacio" : key)
-                                    .font(.system(size: key.count > 2 ? 11.5 : 13.5, weight: .bold, design: .rounded))
+                                    .font(.system(size: key.count > 2 ? 11.5 : 13.5, weight: .bold, design: .default))
                                     .foregroundStyle(isFocused || isAction ? .black : theme.textPrimary)
                                     .frame(maxWidth: .infinity)
                                     .frame(height: 36)
@@ -1298,11 +1298,11 @@ struct SpotifyConsoleView: View {
         return ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Dispositivos Spotify Connect")
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(.system(size: 28, weight: .bold, design: .default))
                     .foregroundStyle(theme.textPrimary)
 
                 Text("Elige dónde suena la música (Spotifast, Spotify en este Mac, móvil, altavoces o TV).")
-                    .font(.system(size: 13.5, weight: .medium, design: .rounded))
+                    .font(.system(size: 13.5, weight: .medium, design: .default))
                     .foregroundStyle(theme.textSecondary)
 
                 actionDeviceRow(
@@ -1334,7 +1334,7 @@ struct SpotifyConsoleView: View {
 
                 if service.devices.isEmpty {
                     Text("No se detectan dispositivos Spotify Connect activos ahora mismo.")
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                        .font(.system(size: 13, weight: .medium, design: .default))
                         .foregroundStyle(theme.textMuted)
                         .padding(.vertical, 6)
                 } else {
@@ -1392,7 +1392,7 @@ struct SpotifyConsoleView: View {
                         ui.focusZone = service.selectedCollection != nil ? .detail : .content
                     } label: {
                         Label("Biblioteca (B)", systemImage: "chevron.left")
-                            .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                            .font(.system(size: 13.5, weight: .semibold, design: .default))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 15)
                             .padding(.vertical, 8)
@@ -1404,7 +1404,7 @@ struct SpotifyConsoleView: View {
 
                     if let error = service.errorMessage {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .font(.system(size: 12, weight: .semibold, design: .default))
                             .foregroundStyle(Color(hex: 0xFCA5A5))
                             .lineLimit(1)
                             .padding(.horizontal, 12)
@@ -1414,7 +1414,7 @@ struct SpotifyConsoleView: View {
 
                     if let device = playback?.device {
                         Label(device.name, systemImage: device.systemImage)
-                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                            .font(.system(size: 12.5, weight: .semibold, design: .default))
                             .foregroundStyle(Self.spotifyGreen)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
@@ -1438,17 +1438,17 @@ struct SpotifyConsoleView: View {
 
                             VStack(spacing: 5) {
                                 Text(track?.name ?? "Nada reproduciéndose")
-                                    .font(.system(size: isTV ? 30 : 25, weight: .bold, design: .rounded))
+                                    .font(.system(size: isTV ? 30 : 25, weight: .bold, design: .default))
                                     .foregroundStyle(.white)
                                     .multilineTextAlignment(.center)
                                     .lineLimit(2)
                                 Text(track?.artistsText ?? "")
-                                    .font(.system(size: isTV ? 18 : 15.5, weight: .semibold, design: .rounded))
+                                    .font(.system(size: isTV ? 18 : 15.5, weight: .semibold, design: .default))
                                     .foregroundStyle(.white.opacity(0.78))
                                     .lineLimit(1)
                                 if let album = track?.albumName, !album.isEmpty {
                                     Text(album)
-                                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                                        .font(.system(size: 13, weight: .medium, design: .default))
                                         .foregroundStyle(.white.opacity(0.5))
                                         .lineLimit(1)
                                 }
@@ -1483,16 +1483,16 @@ struct SpotifyConsoleView: View {
 
                         VStack(spacing: 6) {
                             Text(track?.name ?? "Nada reproduciéndose")
-                                .font(.system(size: isTV ? 40 : 34, weight: .bold, design: .rounded))
+                                .font(.system(size: isTV ? 40 : 34, weight: .bold, design: .default))
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
                             Text(track?.artistsText ?? "")
-                                .font(.system(size: isTV ? 22 : 19, weight: .semibold, design: .rounded))
+                                .font(.system(size: isTV ? 22 : 19, weight: .semibold, design: .default))
                                 .foregroundStyle(.white.opacity(0.78))
                                 .lineLimit(1)
                             if let album = track?.albumName, !album.isEmpty {
                                 Text(album)
-                                    .font(.system(size: 14.5, weight: .medium, design: .rounded))
+                                    .font(.system(size: 14.5, weight: .medium, design: .default))
                                     .foregroundStyle(.white.opacity(0.5))
                                     .lineLimit(1)
                             }
@@ -1548,7 +1548,7 @@ struct SpotifyConsoleView: View {
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(Self.spotifyGreen)
                     Text("Cambiar dispositivo")
-                        .font(.system(size: 19, weight: .bold, design: .rounded))
+                        .font(.system(size: 19, weight: .bold, design: .default))
                         .foregroundStyle(.white)
                     Spacer()
                     if service.isWakingReceiver {
@@ -1558,7 +1558,7 @@ struct SpotifyConsoleView: View {
 
                 if service.devices.isEmpty {
                     Text("No se detectan dispositivos Spotify Connect activos.")
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                        .font(.system(size: 13, weight: .medium, design: .default))
                         .foregroundStyle(.white.opacity(0.65))
                         .padding(.vertical, 6)
                 } else {
@@ -1577,17 +1577,17 @@ struct SpotifyConsoleView: View {
                                             .frame(width: 24)
                                         VStack(alignment: .leading, spacing: 1) {
                                             Text(device.name)
-                                                .font(.system(size: 14, weight: .bold, design: .rounded))
+                                                .font(.system(size: 14, weight: .bold, design: .default))
                                                 .foregroundStyle(isFocused ? .black : .white)
                                                 .lineLimit(1)
                                             Text(device.type)
-                                                .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                                                .font(.system(size: 11.5, weight: .medium, design: .default))
                                                 .foregroundStyle(isFocused ? .black.opacity(0.7) : .white.opacity(0.6))
                                         }
                                         Spacer()
                                         if device.isActive {
                                             Text("Activo")
-                                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                                .font(.system(size: 11, weight: .bold, design: .default))
                                                 .foregroundStyle(isFocused ? .black : Self.spotifyGreen)
                                                 .padding(.horizontal, 9)
                                                 .padding(.vertical, 4)
@@ -1622,7 +1622,7 @@ struct SpotifyConsoleView: View {
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(wakeFocused ? .black : Self.spotifyGreen)
                         Text(service.isWakingReceiver ? "Iniciando receptor…" : "Iniciar \(receiverLabel) / Actualizar")
-                            .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                            .font(.system(size: 13.5, weight: .bold, design: .default))
                             .foregroundStyle(wakeFocused ? .black : .white)
                         Spacer()
                     }
@@ -1638,7 +1638,7 @@ struct SpotifyConsoleView: View {
 
                 if let status = service.statusMessage, !status.isEmpty {
                     Text(status)
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                        .font(.system(size: 11.5, weight: .medium, design: .default))
                         .foregroundStyle(.white.opacity(0.75))
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1737,11 +1737,11 @@ struct SpotifyConsoleView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track?.name ?? "")
-                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .font(.system(size: 14, weight: .bold, design: .default))
                         .foregroundStyle(theme.textPrimary)
                         .lineLimit(1)
                     Text("\(track?.artistsText ?? "")\(playback.device.map { " · \($0.name)" } ?? "")")
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .font(.system(size: 12, weight: .medium, design: .default))
                         .foregroundStyle(theme.textSecondary)
                         .lineLimit(1)
                 }
@@ -1762,7 +1762,7 @@ struct SpotifyConsoleView: View {
                     .foregroundStyle(Self.spotifyGreen)
 
                 Text("R3 · Expandir")
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .font(.system(size: 11, weight: .bold, design: .default))
                     .foregroundStyle(theme.textMuted)
             }
             .padding(.horizontal, 16)
@@ -1794,14 +1794,13 @@ struct SpotifyConsoleView: View {
 
     private func sectionLabel(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 12.5, weight: .bold, design: .rounded))
+            .font(.system(size: 12.5, weight: .bold, design: .default))
             .tracking(0.9)
             .textCase(.uppercase)
             .foregroundStyle(theme.textSecondary)
     }
 
     private func collectionCard(_ col: SpotifyCollection, isFocused: Bool, action: @escaping () -> Void) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         return Button(action: action) {
             VStack(alignment: .leading, spacing: 8) {
                 CachedSpotifyArtwork(
@@ -1814,44 +1813,33 @@ struct SpotifyConsoleView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
 
                 Text(col.name)
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .font(.system(size: 14, weight: .bold, design: .default))
                     .foregroundStyle(theme.textPrimary)
                     .lineLimit(1)
                 Text(col.subtitle)
-                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                    .font(.system(size: 11.5, weight: .medium, design: .default))
                     .foregroundStyle(theme.textSecondary)
                     .lineLimit(1)
             }
             .padding(10)
-            .background(isFocused ? theme.surfaceCardFocusedBottom : theme.surfacePanel, in: shape)
-            .overlay(
-                shape.strokeBorder(
-                    LinearGradient(
-                        colors: isFocused ? theme.focusRingColors : [theme.borderSubtle, theme.borderSubtle],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: isFocused ? 2.2 : 1
-                )
-            )
-            .scaleEffect(isFocused ? 1.04 : 1.0)
-            .animation(.spring(response: 0.22, dampingFraction: 0.8), value: isFocused)
+            .slumberMacOSCardSurface(theme: theme, cornerRadius: 18, isFocused: isFocused, fill: isFocused ? theme.surfaceCardFocusedBottom : theme.surfacePanel)
+            .scaleEffect(isFocused ? 1.008 : 1.0)
+            .animation(.easeOut(duration: 1.0 / 6.0), value: isFocused)
         }
         .buttonStyle(.plain)
     }
 
     private func collectionRow(_ col: SpotifyCollection, isFocused: Bool, action: @escaping () -> Void) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         return Button(action: action) {
             HStack(spacing: 12) {
                 artworkImage(col.thumbnailURL ?? col.artworkURL, size: 42, cornerRadius: 8)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(col.name)
-                        .font(.system(size: 14.5, weight: .bold, design: .rounded))
+                        .font(.system(size: 14.5, weight: .bold, design: .default))
                         .foregroundStyle(theme.textPrimary)
                         .lineLimit(1)
                     Text(col.subtitle)
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .font(.system(size: 12, weight: .medium, design: .default))
                         .foregroundStyle(theme.textSecondary)
                         .lineLimit(1)
                 }
@@ -1861,24 +1849,22 @@ struct SpotifyConsoleView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(isFocused ? theme.surfaceCardFocusedBottom : theme.surfacePanel, in: shape)
-            .overlay(shape.strokeBorder(isFocused ? theme.accentPrimary : theme.borderSubtle, lineWidth: isFocused ? 2 : 1))
+            .slumberMacOSCardSurface(theme: theme, cornerRadius: 14, isFocused: isFocused, fill: isFocused ? theme.surfaceCardFocusedBottom : theme.surfacePanel)
         }
         .buttonStyle(.plain)
     }
 
     private func trackRow(_ track: SpotifyTrack, isPlaying: Bool, isFocused: Bool, action: @escaping () -> Void) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
         return Button(action: action) {
             HStack(spacing: 12) {
                 artworkImage(track.thumbnailURL ?? track.artworkURL, size: 40, cornerRadius: 7)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.name)
-                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .font(.system(size: 14, weight: .bold, design: .default))
                         .foregroundStyle(isPlaying ? Self.spotifyGreen : theme.textPrimary)
                         .lineLimit(1)
                     Text("\(track.artistsText)\(track.albumName.isEmpty ? "" : " · \(track.albumName)")")
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .font(.system(size: 12, weight: .medium, design: .default))
                         .foregroundStyle(theme.textSecondary)
                         .lineLimit(1)
                 }
@@ -1894,8 +1880,7 @@ struct SpotifyConsoleView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .background(isFocused ? theme.surfaceCardFocusedBottom : theme.backgroundBase.opacity(0.35), in: shape)
-            .overlay(shape.strokeBorder(isFocused ? theme.accentPrimary : theme.borderSubtle, lineWidth: isFocused ? 2 : 1))
+            .slumberMacOSCardSurface(theme: theme, cornerRadius: 13, isFocused: isFocused, fill: isFocused ? theme.surfaceCardFocusedBottom : theme.backgroundBase.opacity(0.35))
             .opacity(track.isPlayable ? 1.0 : 0.45)
         }
         .buttonStyle(.plain)
@@ -1920,15 +1905,15 @@ struct SpotifyConsoleView: View {
                     .frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 14.5, weight: .bold, design: .rounded))
+                        .font(.system(size: 14.5, weight: .bold, design: .default))
                         .foregroundStyle(theme.textPrimary)
                     Text(subtitle)
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .font(.system(size: 12, weight: .medium, design: .default))
                         .foregroundStyle(theme.textSecondary)
                 }
                 Spacer()
                 Text(badge)
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .font(.system(size: 12, weight: .bold, design: .default))
                     .foregroundStyle(isFocused ? .black : (isActive ? Self.spotifyGreen : theme.textPrimary))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
@@ -2179,14 +2164,14 @@ struct SpotifySyncedLyricsView: View {
                     VStack(spacing: 12) {
                         ProgressView().tint(.white)
                         Text("Buscando letra…")
-                            .font(.system(size: isTV ? 17 : 15, weight: .semibold, design: .rounded))
+                            .font(.system(size: isTV ? 17 : 15, weight: .semibold, design: .default))
                             .foregroundStyle(.white.opacity(0.65))
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let lyrics {
                     if lyrics.isInstrumental {
                         Text("♪ Instrumental ♪")
-                            .font(.system(size: isTV ? 28 : 24, weight: .bold, design: .rounded))
+                            .font(.system(size: isTV ? 28 : 24, weight: .bold, design: .default))
                             .foregroundStyle(.white.opacity(0.72))
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else if lyrics.hasSynced {
@@ -2204,7 +2189,7 @@ struct SpotifySyncedLyricsView: View {
                             LazyVStack(alignment: .leading, spacing: isTV ? 16 : 13) {
                                 ForEach(Array(lyrics.plainLines.enumerated()), id: \.offset) { _, line in
                                     Text(line)
-                                        .font(.system(size: isTV ? 22 : 18.5, weight: .semibold, design: .rounded))
+                                        .font(.system(size: isTV ? 22 : 18.5, weight: .semibold, design: .default))
                                         .foregroundStyle(.white.opacity(0.84))
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
@@ -2225,7 +2210,7 @@ struct SpotifySyncedLyricsView: View {
 
             if lyrics?.hasAnyText == true {
                 Text("Letra vía LRCLIB")
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .font(.system(size: 11, weight: .semibold, design: .default))
                     .foregroundStyle(.white.opacity(0.38))
                     .padding(.leading, 10)
             }
@@ -2238,7 +2223,7 @@ struct SpotifySyncedLyricsView: View {
                 .font(.system(size: 30, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.35))
             Text("Letra no disponible en LRCLIB para esta canción")
-                .font(.system(size: isTV ? 17 : 15, weight: .semibold, design: .rounded))
+                .font(.system(size: isTV ? 17 : 15, weight: .semibold, design: .default))
                 .foregroundStyle(.white.opacity(0.6))
                 .multilineTextAlignment(.center)
         }
@@ -2281,7 +2266,7 @@ private struct SpotifySyncedLyricsList: View, Equatable {
                             .font(.system(
                                 size: isActive ? (isTV ? 26 : 22) : (isTV ? 20 : 17),
                                 weight: isActive ? .bold : .semibold,
-                                design: .rounded
+                                design: .default
                             ))
                             .foregroundStyle(.white.opacity(isActive ? 0.98 : (isPast ? 0.34 : 0.62)))
                             .scaleEffect(isActive ? 1.0 : 0.98, anchor: .leading)
