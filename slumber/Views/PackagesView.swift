@@ -1,0 +1,647 @@
+import AppKit
+import SwiftUI
+
+enum PackagesFocusItem: Equatable, Hashable, Sendable {
+    case checkUpdates
+    case scanSupportedApps
+    case plexHTPCPackage
+    case vacuumTubePackage
+    case youtubePackage
+    case braveTVPackage
+    case spotifyModulePackage
+    case spotifastPackage
+    case spotifyOfficialPackage
+    case infusePackage
+    case steamPackage
+    case addCustomApp
+}
+
+struct PackagesView: View {
+    let packageManager: PackageManagerService
+    let launcher: AppLauncherService
+    let theme: SlumberTheme
+    @Binding var focusedItem: PackagesFocusItem
+    let onBack: () -> Void
+    @Environment(\.slumberTopSafeInset) private var topSafeInset
+
+    var body: some View {
+        ZStack {
+            SlumberBackdrop(theme: theme)
+
+            VStack(spacing: 0) {
+                header
+                    .padding(.horizontal, 52)
+                    .padding(.top, max(28, topSafeInset + 8))
+                    .padding(.bottom, 16)
+
+                if packageManager.isBusy {
+                    progressBanner
+                        .padding(.horizontal, 52)
+                        .padding(.bottom, 12)
+                } else if let banner = packageManager.statusBanner {
+                    statusMessageBanner(banner)
+                        .padding(.horizontal, 52)
+                        .padding(.bottom, 12)
+                }
+
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 26) {
+                            updatesSection
+                            optimizedPackagesSection
+                            customAppsSection
+                        }
+                        .frame(maxWidth: 980, alignment: .leading)
+                        .padding(.horizontal, 44)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity)
+                    }
+                    .onChange(of: focusedItem) { _, target in
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo(target, anchor: .center)
+                        }
+                    }
+                }
+
+                Spacer(minLength: 8)
+
+                footerBar
+                    .padding(.horizontal, 52)
+                    .padding(.bottom, 24)
+            }
+
+            if let confirmation = packageManager.pendingConfirmation, !packageManager.isShowingDetectionModal {
+                PackageConfirmationModal(
+                    info: confirmation,
+                    theme: theme,
+                    onCancel: { packageManager.cancelPendingInstall() },
+                    onConfirm: { Task { await packageManager.confirmPendingInstall() } }
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+        }
+        .onAppear {
+            packageManager.refreshLocalStatus()
+            launcher.refreshInstalledApps()
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 16) {
+            Button(action: onBack) {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 14, weight: .bold))
+                    Text(tr("Back to Hub", "Volver al Hub"))
+                        .font(.system(size: 14, weight: .semibold, design: .default))
+                }
+                .foregroundStyle(theme.textPrimary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .slumberMacOSPillSurface(theme: theme)
+            }
+            .buttonStyle(.plain)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tr("Package Manager", "Gestor de Paquetes"))
+                    .font(theme.titleFont(size: 30, weight: .medium))
+                    .tracking(-0.6)
+                    .foregroundStyle(theme.textPrimary)
+
+                Text(
+                    tr(
+                        "Install apps optimized for Slumber (with download size warning), check for updates, and add your own Mac apps",
+                        "Instala apps optimizadas para Slumber (con aviso de peso), busca actualizaciones y añade tus propias apps"
+                    )
+                )
+                    .font(.system(size: 13, weight: .medium, design: .default))
+                    .foregroundStyle(theme.textSecondary)
+            }
+
+            Spacer()
+        }
+    }
+
+    private var progressBanner: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(theme.accentPrimary)
+
+                Text(packageManager.busyStatusText)
+                    .font(.system(size: 13.5, weight: .semibold, design: .default))
+                    .foregroundStyle(theme.textPrimary)
+
+                Spacer()
+
+                if let speed = packageManager.downloadSpeedText {
+                    Text(speed)
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(theme.textSecondary)
+                }
+
+                if let progress = packageManager.downloadProgress {
+                    Text("\(Int(progress * 100))%")
+                        .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+                        .foregroundStyle(theme.accentPrimary)
+                }
+            }
+
+            if let progress = packageManager.downloadProgress {
+                ProgressView(value: progress, total: 1.0)
+                    .tint(theme.accentPrimary)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .slumberMacOSCalloutSurface(theme: theme, cornerRadius: 16)
+    }
+
+    private func statusMessageBanner(_ text: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "info.circle.fill")
+                .foregroundStyle(theme.accentPrimary)
+            Text(text)
+                .font(.system(size: 13, weight: .medium, design: .default))
+                .foregroundStyle(theme.textPrimary)
+            Spacer()
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 11)
+        .slumberMacOSCalloutSurface(theme: theme, cornerRadius: 14)
+    }
+
+    // MARK: - Sections
+
+    private var updatesSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle(tr("Updates & Detection", "Actualizaciones y detección"), systemImage: "arrow.triangle.2.circlepath.circle.fill")
+
+            VStack(spacing: 2) {
+                packageRow(
+                    title: packageManager.isCheckingUpdates
+                        ? tr("Checking for updates…", "Buscando actualizaciones…")
+                        : tr("Check for Updates", "Buscar actualizaciones"),
+                    subtitle: tr(
+                        "Quickly checks for newer releases of your installed apps (Plex HTPC, Plex Server, VacuumTube, Spotifast, and Infuse)",
+                        "Comprueba rápidamente si hay versiones nuevas para tus apps instaladas (Plex HTPC, Plex Server, VacuumTube, Spotifast e Infuse)"
+                    ),
+                    systemImage: "sparkles",
+                    badge: packageManager.availableUpdates.isEmpty
+                        ? (packageManager.isCheckingUpdates ? tr("Checking", "Buscando") : tr("Check", "Comprobar"))
+                        : tr("\(packageManager.availableUpdates.count) avail.", "\(packageManager.availableUpdates.count) disp."),
+                    focusTarget: .checkUpdates
+                ) {
+                    Task { await packageManager.checkForUpdates() }
+                }
+                .id(PackagesFocusItem.checkUpdates)
+
+                SlumberHairlineDivider(theme: theme)
+
+                packageRow(
+                    title: tr("Detect Compatible Apps", "Detectar apps compatibles"),
+                    subtitle: tr(
+                        "Opens the instant detection overview (without scanning your drive): YouTube, Spotify/Spotifast, Infuse, Plex HTPC, and Steam",
+                        "Abre la ventana de comprobación instantánea (sin escanear tu disco): YouTube, Spotify/Spotifast, Infuse, Plex HTPC y Steam"
+                    ),
+                    systemImage: "sparkle.magnifyingglass",
+                    badge: tr("Scan", "Escanear"),
+                    focusTarget: .scanSupportedApps
+                ) {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                        launcher.refreshInstalledApps()
+                        packageManager.presentDetectionModal(trigger: .manual)
+                    }
+                }
+                .id(PackagesFocusItem.scanSupportedApps)
+            }
+            .padding(6)
+            .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)
+        }
+    }
+
+    private var optimizedPackagesSection: some View {
+        let plexHTPCBadge: String = if let update = packageManager.availableUpdates[.plexHTPC] {
+            tr("Update v\(update)", "Actualizar v\(update)")
+        } else if let version = packageManager.installedPlexHTPCVersion {
+            tr("Installed · v\(version)", "Instalado · v\(version)")
+        } else {
+            tr("Download", "Descargar")
+        }
+
+        let plexHTPCSubtitle: String = if let version = packageManager.installedPlexHTPCVersion {
+            tr(
+                "Detected in /Applications (v\(version)) · Plex Server options available via View (-) on Plex in the Hub",
+                "Detectado en /Applications (v\(version)) · Opciones de Plex Server disponibles con View (-) sobre Plex en el Hub"
+            )
+        } else {
+            tr(
+                "Official Plex TV client built for 100% gamepad navigation",
+                "Versión oficial de Plex diseñada para TV y manejo 100% con mando"
+            )
+        }
+
+        let vacuumBadge: String = if let update = packageManager.availableUpdates[.vacuumTube] {
+            tr("Update v\(update)", "Actualizar v\(update)")
+        } else if let version = packageManager.installedVacuumTubeVersion {
+            tr("Installed · v\(version)", "Instalado · v\(version)")
+        } else {
+            tr("Download", "Descargar")
+        }
+
+        let braveBadge: String = if let version = packageManager.installedBraveVersion {
+            tr("Detected · v\(version)", "Detectado · v\(version)")
+        } else {
+            tr("Download", "Descargar")
+        }
+
+        let spotifastBadge: String = if let update = packageManager.availableUpdates[.spotifast] {
+            tr("Update v\(update)", "Actualizar v\(update)")
+        } else if let version = packageManager.installedSpotifastVersion {
+            tr("Detected · v\(version)", "Detectado · v\(version)")
+        } else {
+            tr("Download", "Descargar")
+        }
+
+        let spotifyOfficialBadge: String = if let version = packageManager.installedSpotifyOfficialVersion {
+            tr("Detected · v\(version)", "Detectado · v\(version)")
+        } else {
+            tr("Official Site", "Web oficial")
+        }
+
+        let infuseBadge: String = if let update = packageManager.availableUpdates[.infuse] {
+            tr("Update v\(update)", "Actualizar v\(update)")
+        } else if let version = packageManager.installedInfuseVersion {
+            tr("Installed · v\(version)", "Instalado · v\(version)")
+        } else if launcher.isInstalled(.infuse) {
+            tr("Installed", "Instalado")
+        } else {
+            "App Store"
+        }
+
+        let steamBadge: String = if let version = packageManager.installedSteamVersion {
+            tr("Installed · v\(version)", "Instalado · v\(version)")
+        } else if launcher.isInstalled(.steamBigPicture) {
+            tr("Installed", "Instalado")
+        } else {
+            tr("Download", "Descargar")
+        }
+
+        return VStack(alignment: .leading, spacing: 10) {
+            sectionTitle(tr("Packages Optimized for Slumber", "Paquetes optimizados para Slumber"), systemImage: "shippingbox.fill")
+
+            VStack(spacing: 2) {
+            packageRow(
+                title: "Plex HTPC",
+                subtitle: plexHTPCSubtitle,
+                systemImage: "play.tv.fill",
+                iconImage: launcher.icon(forBundleIDs: [AppLauncherService.plexHTPCBundleID], appBundleName: "Plex HTPC.app"),
+                brandColor: Color(hex: 0xE5A00D),
+                badge: plexHTPCBadge,
+                focusTarget: .plexHTPCPackage
+            ) {
+                Task { await packageManager.preparePackage(.plexHTPC) }
+            }
+            .id(PackagesFocusItem.plexHTPCPackage)
+
+            packageRow(
+                title: tr("VacuumTube (Recommended · YouTube + AdBlock)", "VacuumTube (Recomendado · YouTube + AdBlock)"),
+                subtitle: packageManager.installedVacuumTubeVersion != nil
+                    ? tr(
+                        "Detected on your Mac · Recommended option for YouTube (switch engines via View (-) on YouTube)",
+                        "Detectado en tu Mac · Opción recomendada para YouTube (cambia de motor con View (-) sobre YouTube)"
+                    )
+                    : tr(
+                        "Not preinstalled · Recommended YouTube TV client for macOS ARM64 with AdBlock, SponsorBlock, and managed gamepad",
+                        "No viene preinstalado · Opción recomendada de YouTube TV para macOS ARM64 con AdBlock, SponsorBlock y mando gestionado"
+                    ),
+                systemImage: "play.tv.fill",
+                iconImage: launcher.vacuumTubeIcon(),
+                brandColor: Color(hex: 0xFF0033),
+                badge: vacuumBadge,
+                focusTarget: .vacuumTubePackage
+            ) {
+                Task { await packageManager.preparePackage(.vacuumTube) }
+            }
+            .id(PackagesFocusItem.vacuumTubePackage)
+
+            packageRow(
+                title: tr("Integrated YouTube + Native AdBlock (Optional)", "YouTube Integrado + AdBlock nativo (Opcional)"),
+                subtitle: packageManager.isIntegratedYouTubeInstalled
+                    ? tr(
+                        "WKWebView module enabled (0 MB extra) · Press to disable or switch engines via View (-) on YouTube",
+                        "Módulo WKWebView activado (0 MB extra) · Pulsa para desactivar o cambia de motor con View (-) en YouTube"
+                    )
+                    : tr(
+                        "Not preinstalled · Optional web module (0 MB extra) with WebKit ad blocking",
+                        "No instalado de fábrica · Módulo web opcional (0 MB extra) con bloqueo de anuncios WebKit"
+                    ),
+                systemImage: "play.rectangle.fill",
+                brandColor: Color(hex: 0xE62117),
+                badge: packageManager.isIntegratedYouTubeInstalled ? tr("Installed", "Instalado") : tr("Install (0 MB)", "Instalar (0 MB)"),
+                focusTarget: .youtubePackage
+            ) {
+                Task { await packageManager.preparePackage(.youtubeTV) }
+            }
+            .id(PackagesFocusItem.youtubePackage)
+
+            packageRow(
+                title: "Brave TV (Brave Browser + Shields)",
+                subtitle: packageManager.installedBraveVersion != nil
+                    ? tr(
+                        "Detected on your Mac · Launches in YouTube TV mode with Shields and an isolated profile",
+                        "Detectado en tu Mac · Se lanza en modo YouTube TV con Shields y perfil aislado"
+                    )
+                    : tr(
+                        "Not preinstalled · Install official Brave Browser ARM64 to run YouTube TV with Shields",
+                        "No viene preinstalado · Instala Brave Browser ARM64 oficial para usar YouTube TV con Shields"
+                    ),
+                systemImage: "shield.lefthalf.filled",
+                iconImage: launcher.icon(forBundleIDs: [AppLauncherService.braveBundleID], appBundleName: "Brave Browser.app"),
+                brandColor: Color(hex: 0xFB542B),
+                badge: braveBadge,
+                focusTarget: .braveTVPackage
+            ) {
+                Task { await packageManager.preparePackage(.braveTV) }
+            }
+            .id(PackagesFocusItem.braveTVPackage)
+
+            packageRow(
+                title: tr("Spotify Console (Recommended · Premium)", "Spotify Consola (Recomendado · Premium)"),
+                subtitle: packageManager.isSpotifyModuleInstalled
+                    ? tr(
+                        "Native 10-foot module enabled (0 MB extra) · Uses Spotifast, Spotify, or any Connect device without modifying them",
+                        "Módulo nativo 10-foot activado (0 MB extra) · Usa Spotifast, Spotify o cualquier dispositivo Connect sin modificarlos"
+                    )
+                    : tr(
+                        "Not preinstalled · Native gamepad-driven Spotify UI inside Slumber (0 MB extra)",
+                        "No instalado de fábrica · Interfaz nativa de Spotify navegable con mando dentro de Slumber (0 MB extra)"
+                    ),
+                systemImage: "waveform",
+                brandColor: Color(hex: 0x1DB954),
+                badge: packageManager.isSpotifyModuleInstalled ? tr("Installed", "Instalado") : tr("Install (0 MB)", "Instalar (0 MB)"),
+                focusTarget: .spotifyModulePackage
+            ) {
+                Task { await packageManager.preparePackage(.spotifyModule) }
+            }
+            .id(PackagesFocusItem.spotifyModulePackage)
+
+            packageRow(
+                title: tr("Spotifast (Spotify Audio Engine · Rust)", "Spotifast (Motor de audio Spotify · Rust)"),
+                subtitle: packageManager.installedSpotifastVersion != nil
+                    ? tr(
+                        "Detected on your Mac · Slumber can launch it in the background for Spotify Console",
+                        "Detectado en tu Mac · Slumber puede iniciarlo en segundo plano para Spotify Consola"
+                    )
+                    : tr(
+                        "Not preinstalled · Lightweight librespot-based client (requires Spotify Premium)",
+                        "No viene preinstalado · Cliente ligero basado en librespot (requiere Spotify Premium)"
+                    ),
+                systemImage: "hifispeaker.fill",
+                iconImage: launcher.icon(forBundleIDs: [AppLauncherService.spotifastBundleID], appBundleName: "Spotifast.app"),
+                brandColor: Color(hex: 0x16A34A),
+                badge: spotifastBadge,
+                focusTarget: .spotifastPackage
+            ) {
+                Task { await packageManager.preparePackage(.spotifast) }
+            }
+            .id(PackagesFocusItem.spotifastPackage)
+
+            packageRow(
+                title: tr("Official Spotify (macOS Audio Engine)", "Spotify oficial (Motor de audio macOS)"),
+                subtitle: packageManager.installedSpotifyOfficialVersion != nil
+                    ? tr(
+                        "Detected on your Mac · Slumber can run it hidden as a Spotify Connect receiver without patching it",
+                        "Detectado en tu Mac · Slumber puede usarlo oculto como receptor Spotify Connect sin parchearlo"
+                    )
+                    : tr(
+                        "Not preinstalled · Download from spotify.com",
+                        "No viene preinstalado · Descargar desde spotify.com"
+                    ),
+                systemImage: "music.note",
+                iconImage: launcher.icon(forBundleIDs: [AppLauncherService.spotifyBundleID], appBundleName: "Spotify.app"),
+                brandColor: Color(hex: 0x1DB954),
+                badge: spotifyOfficialBadge,
+                focusTarget: .spotifyOfficialPackage
+            ) {
+                Task { await packageManager.preparePackage(.spotifyOfficial) }
+            }
+            .id(PackagesFocusItem.spotifyOfficialPackage)
+
+            packageRow(
+                title: "Infuse",
+                subtitle: launcher.isInstalled(.infuse)
+                    ? tr(
+                        "Detected in /Applications without drive scan · Forced full screen + gamepad & rescue cursor",
+                        "Detectado en /Applications sin escanear disco · Pantalla completa forzada + mando y puntero de rescate"
+                    )
+                    : tr(
+                        "Not installed · Open official listing on the Mac App Store",
+                        "No instalado · Abrir ficha oficial en el Mac App Store"
+                    ),
+                systemImage: "film.stack.fill",
+                iconImage: launcher.icon(for: .infuse),
+                brandColor: Color(hex: 0xFF6B1A),
+                badge: infuseBadge,
+                focusTarget: .infusePackage
+            ) {
+                Task { await packageManager.preparePackage(.infuse) }
+            }
+            .id(PackagesFocusItem.infusePackage)
+
+            packageRow(
+                title: "Steam Big Picture",
+                subtitle: launcher.isInstalled(.steamBigPicture)
+                    ? tr(
+                        "Detected in /Applications · Direct Big Picture launch with strict passthrough",
+                        "Detectado en /Applications · Lanzamiento directo en Big Picture con passthrough estricto"
+                    )
+                    : tr(
+                        "Not installed · Download official Valve installer",
+                        "No instalado · Descargar instalador oficial de Valve"
+                    ),
+                systemImage: "gamecontroller.fill",
+                iconImage: launcher.icon(for: .steamBigPicture),
+                brandColor: Color(hex: 0x1B64B0),
+                badge: steamBadge,
+                focusTarget: .steamPackage
+            ) {
+                Task { await packageManager.preparePackage(.steam) }
+            }
+            .id(PackagesFocusItem.steamPackage)
+            }
+            .padding(6)
+            .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)
+        }
+    }
+
+    private var customAppsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle(tr("Your Custom Applications", "Tus aplicaciones personalizadas"), systemImage: "plus.app.fill")
+
+            VStack(spacing: 2) {
+            packageRow(
+                title: tr("Add a Mac App to the Hub", "Añadir una app del Mac al Hub"),
+                subtitle: tr(
+                    "Choose any .app in /Applications to launch it from Slumber in full screen",
+                    "Elige cualquier .app de /Applications para abrirla desde Slumber a pantalla completa"
+                ),
+                systemImage: "folder.badge.plus",
+                badge: tr("+ Add", "+ Añadir"),
+                focusTarget: .addCustomApp
+            ) {
+                packageManager.addCustomAppWithPanel()
+            }
+            .id(PackagesFocusItem.addCustomApp)
+
+            if !packageManager.customApps.isEmpty {
+                ForEach(packageManager.customApps) { customApp in
+                    HStack(spacing: 14) {
+                        if let icon = launcher.icon(forAppPath: customApp.appPath) {
+                            Image(nsImage: icon)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: 34, height: 34)
+                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(customApp.name)
+                                .font(.system(size: 14.5, weight: .semibold, design: .default))
+                                .foregroundStyle(theme.textPrimary)
+                            Text(customApp.appPath)
+                                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                                .foregroundStyle(theme.textMuted)
+                        }
+
+                        Spacer()
+
+                        Button {
+                            packageManager.removeCustomApp(id: customApp.id)
+                        } label: {
+                            Text(tr("Remove", "Quitar"))
+                                .font(.system(size: 12, weight: .bold, design: .default))
+                                .foregroundStyle(theme.textSecondary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(theme.surfacePill, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                    .background(theme.surfacePanel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .slumberMacOSGroupedRow(theme: theme, cornerRadius: 12, isFocused: false)
+                }
+            }
+            }
+            .padding(6)
+            .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)
+        }
+    }
+
+    // MARK: - Reusable Row Helper
+
+    private func packageRow(
+        title: String,
+        subtitle: String,
+        systemImage: String,
+        iconImage: NSImage? = nil,
+        brandColor: Color? = nil,
+        badge: String,
+        focusTarget: PackagesFocusItem,
+        action: @escaping () -> Void
+    ) -> some View {
+        let isFocused = focusedItem == focusTarget
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+
+        return HStack(spacing: 16) {
+            if let iconImage {
+                Image(nsImage: iconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 44, height: 44)
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .shadow(color: .black.opacity(0.35), radius: 5, y: 2)
+            } else if let brandColor {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [brandColor, brandColor.opacity(0.72)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: 44, height: 44)
+                        .shadow(color: brandColor.opacity(0.35), radius: 6, y: 2)
+                    Image(systemName: systemImage)
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+            } else {
+                Image(systemName: systemImage)
+                    .font(.system(size: 16.5, weight: .semibold))
+                    .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+                    .slumberMacOSIconBadge(theme: theme, size: 42, cornerRadius: 11, isFocused: isFocused)
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 15.5, weight: .semibold, design: .default))
+                    .foregroundStyle(theme.textPrimary)
+                Text(subtitle)
+                    .font(.system(size: 12.5, weight: .regular, design: .default))
+                    .foregroundStyle(theme.textSecondary)
+            }
+
+            Spacer()
+
+            Text(badge)
+                .font(.system(size: 12, weight: .semibold, design: .default))
+                .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .slumberMacOSPillSurface(theme: theme, isEmphasized: isFocused)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .slumberMacOSGroupedRow(theme: theme, cornerRadius: 14, isFocused: isFocused)
+        .animation(.easeOut(duration: 1.0 / 6.0), value: isFocused)
+        .contentShape(shape)
+        .onHover { hovering in
+            if hovering { focusedItem = focusTarget }
+        }
+        .onTapGesture {
+            focusedItem = focusTarget
+            action()
+        }
+    }
+
+    private func sectionTitle(_ title: String, systemImage: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: systemImage)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(theme.accentSecondary)
+            Text(title)
+                .font(.system(size: 13, weight: .bold, design: .default))
+                .tracking(1.1)
+                .textCase(.uppercase)
+                .foregroundStyle(theme.textSecondary)
+        }
+    }
+
+    private var footerBar: some View {
+        HStack(spacing: 22) {
+            ConsoleKeycapHint(key: "↑↓", label: tr("Navigate", "Navegar"), theme: theme)
+            ConsoleKeycapHint(key: "A", label: tr("Select", "Seleccionar"), theme: theme, emphasized: true)
+            ConsoleKeycapHint(key: "B", label: tr("Back to Hub", "Volver al Hub"), theme: theme)
+            Spacer()
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .slumberMacOSPillSurface(theme: theme, fill: theme.surfacePanel)
+    }
+}

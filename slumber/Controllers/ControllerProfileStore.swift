@@ -1,0 +1,1449 @@
+import AppKit
+import Foundation
+import Observation
+import UniformTypeIdentifiers
+
+enum StickDeadzonePreset: String, CaseIterable, Codable, Identifiable, Sendable {
+    case low = "low"
+    case balanced = "balanced"
+    case high = "high"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .low: tr("Low (38%)", "Baja (38%)")
+        case .balanced: tr("Balanced (52%)", "Equilibrada (52%)")
+        case .high: tr("High (66%)", "Alta (66%)")
+        }
+    }
+
+    var engageThreshold: Float {
+        switch self {
+        case .low: 0.38
+        case .balanced: 0.52
+        case .high: 0.66
+        }
+    }
+
+    var releaseThreshold: Float {
+        switch self {
+        case .low: 0.22
+        case .balanced: 0.30
+        case .high: 0.40
+        }
+    }
+
+    var next: StickDeadzonePreset {
+        switch self {
+        case .low: .balanced
+        case .balanced: .high
+        case .high: .low
+        }
+    }
+}
+
+enum RescueCursorSpeedPreset: String, CaseIterable, Codable, Identifiable, Sendable {
+    case slow = "slow"
+    case normal = "normal"
+    case fast = "fast"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .slow: tr("Precise (Slow)", "Preciso (Suave)")
+        case .normal: tr("Normal", "Normal")
+        case .fast: tr("Fast (Large TV)", "Ágil (TV grande)")
+        }
+    }
+
+    var pixelsPerTick: Double {
+        switch self {
+        case .slow: 12.0
+        case .normal: 17.5
+        case .fast: 24.5
+        }
+    }
+
+    var next: RescueCursorSpeedPreset {
+        switch self {
+        case .slow: .normal
+        case .normal: .fast
+        case .fast: .slow
+        }
+    }
+}
+
+nonisolated enum MappableControllerButton: String, CaseIterable, Codable, Identifiable, Hashable, Sendable {
+    // Hombros y gatillos
+    case lb
+    case lt
+    case l4
+    case rb
+    case rt
+    case r4
+    // Sticks (click) y palancas traseras
+    case l3
+    case r3
+    case pl
+    case pr
+    // Botones centrales
+    case view
+    case home
+    case menu
+    case square
+    // Botones frontales
+    case y
+    case x
+    case b
+    case a
+
+    var id: String { rawValue }
+
+    var badge: String {
+        switch self {
+        case .lb: "LB / L1"
+        case .lt: "LT / L2"
+        case .l4: "L4"
+        case .rb: "RB / R1"
+        case .rt: "RT / R2"
+        case .r4: "R4"
+        case .l3: "L3"
+        case .r3: "R3"
+        case .pl: "PL"
+        case .pr: "PR"
+        case .view: "View (-)"
+        case .home: "Home"
+        case .menu: tr("Menu (+)", "Menú (+)")
+        case .square: "Square"
+        case .y: "Y"
+        case .x: "X"
+        case .b: "B"
+        case .a: "A"
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .lb: tr("LB / L1 Shoulder Button", "Botón superior LB / L1")
+        case .lt: tr("Left Trigger LT / L2", "Gatillo izquierdo LT / L2")
+        case .l4: tr("Extra Left Shoulder Button L4", "Botón extra superior L4")
+        case .rb: tr("RB / R1 Shoulder Button", "Botón superior RB / R1")
+        case .rt: tr("Right Trigger RT / R2", "Gatillo derecho RT / R2")
+        case .r4: tr("Extra Right Shoulder Button R4", "Botón extra superior R4")
+        case .l3: tr("Left Stick Click (L3)", "Click stick izquierdo (L3)")
+        case .r3: tr("Right Stick Click (R3)", "Click stick derecho (R3)")
+        case .pl: tr("Left Back Paddle (PL)", "Palanca trasera izquierda (PL)")
+        case .pr: tr("Right Back Paddle (PR)", "Palanca trasera derecha (PR)")
+        case .view: tr("View Button (-)", "Botón View (-)")
+        case .home: tr("Home Button", "Botón Home")
+        case .menu: tr("Menu Button (+)", "Botón Menú (+)")
+        case .square: tr("Square / Share Button", "Botón Square / Compartir")
+        case .y: tr("Y / Triangle Button", "Botón Y / Triángulo")
+        case .x: tr("X / Square Button", "Botón X / Cuadrado")
+        case .b: tr("B / Circle Button", "Botón B / Círculo")
+        case .a: tr("A / Cross Button", "Botón A / Equis")
+        }
+    }
+
+    /// Clave del botón en `Gamepad3DCoordinator` para iluminarlo y hacerle mini zoom al seleccionarlo.
+    var model3DKey: String? {
+        switch self {
+        case .lb: "LB"
+        case .lt: "LT"
+        case .l4: "L4"
+        case .rb: "RB"
+        case .rt: "RT"
+        case .r4: "R4"
+        case .l3: "L3"
+        case .r3: "R3"
+        case .pl: "PL"
+        case .pr: "PR"
+        case .view: "View"
+        case .home: "Home"
+        case .menu: "Menu"
+        case .square: "Square"
+        case .y: "Y"
+        case .x: "X"
+        case .b: "B"
+        case .a: "A"
+        }
+    }
+
+    /// Aplica solo botones físicos sueltos (excluye combos) para la detección automática tipo Yuzu.
+    static let singlePhysicalButtons: [MappableControllerButton] = [
+        .l4, .r4, .pl, .pr, .l3, .r3,
+        .lb, .rb, .lt, .rt,
+        .a, .b, .x, .y,
+        .view, .menu, .home, .square,
+    ]
+}
+
+nonisolated enum MacroTriggerKey: String, CaseIterable, Codable, Identifiable, Hashable, Sendable {
+    case lb, rb, lt, rt, l4, r4, pl, pr, l3, r3
+    case a, b, x, y
+    case view, menu, home, square
+    case dpadUp, dpadDown, dpadLeft, dpadRight
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .lb: "LB"
+        case .rb: "RB"
+        case .lt: "LT"
+        case .rt: "RT"
+        case .l4: "L4"
+        case .r4: "R4"
+        case .pl: "PL"
+        case .pr: "PR"
+        case .l3: "L3"
+        case .r3: "R3"
+        case .a: "A"
+        case .b: "B"
+        case .x: "X"
+        case .y: "Y"
+        case .view: "View"
+        case .menu: tr("Menu", "Menú")
+        case .home: "Home"
+        case .square: "Square"
+        case .dpadUp: "↑"
+        case .dpadDown: "↓"
+        case .dpadLeft: "←"
+        case .dpadRight: "→"
+        }
+    }
+
+    var mappableButton: MappableControllerButton? {
+        MappableControllerButton(rawValue: rawValue)
+    }
+
+    var isDPad: Bool {
+        switch self {
+        case .dpadUp, .dpadDown, .dpadLeft, .dpadRight: true
+        default: false
+        }
+    }
+}
+
+struct ControllerMacro: Identifiable, Codable, Equatable, Hashable, Sendable {
+    var id: UUID = UUID()
+    var keys: [MacroTriggerKey]
+    var scopeKey: String = ControllerBindingScope.globalKey
+    var action: SystemControlAction
+    var requiresHold: Bool = false
+
+    var comboLabel: String {
+        keys.map(\.label).joined(separator: " + ")
+    }
+}
+
+nonisolated enum InfuseTrackComboSlot: String, CaseIterable, Identifiable, Sendable {
+    case audioUp
+    case audioDown
+    case subtitlesLeft
+    case subtitlesRight
+
+    var id: String { rawValue }
+
+    var macroID: UUID {
+        switch self {
+        case .audioUp: UUID(uuidString: "3d7e3f18-8d0d-4c94-8a5d-160f2c5bd601")!
+        case .audioDown: UUID(uuidString: "3d7e3f18-8d0d-4c94-8a5d-160f2c5bd602")!
+        case .subtitlesLeft: UUID(uuidString: "3d7e3f18-8d0d-4c94-8a5d-160f2c5bd603")!
+        case .subtitlesRight: UUID(uuidString: "3d7e3f18-8d0d-4c94-8a5d-160f2c5bd604")!
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .audioUp: tr("Next Audio Track", "Siguiente pista de audio")
+        case .audioDown: tr("Unassigned", "Acción abajo")
+        case .subtitlesLeft: tr("Toggle Subtitles", "Activar / desactivar subtítulos")
+        case .subtitlesRight: tr("Next Subtitle Track", "Siguiente pista de subtítulos")
+        }
+    }
+
+    var defaultKeys: [MacroTriggerKey] {
+        switch self {
+        case .audioUp: [.rt, .dpadUp]
+        case .audioDown: [.rt, .dpadDown]
+        case .subtitlesLeft: [.rt, .dpadLeft]
+        case .subtitlesRight: [.rt, .dpadRight]
+        }
+    }
+
+    var defaultAction: SystemControlAction? {
+        switch self {
+        case .audioUp: .infuseCycleAudio
+        case .audioDown: nil
+        case .subtitlesLeft: .infuseToggleSubtitles
+        case .subtitlesRight: .infuseCycleSubtitles
+        }
+    }
+
+    var defaultMacro: ControllerMacro {
+        ControllerMacro(
+            id: macroID,
+            keys: defaultKeys,
+            scopeKey: ControllerBindingScope.infuseKey,
+            action: defaultAction ?? .none
+        )
+    }
+
+    static let audioSlots: [InfuseTrackComboSlot] = [.audioUp, .audioDown]
+    static let subtitleSlots: [InfuseTrackComboSlot] = [.subtitlesLeft, .subtitlesRight]
+
+    static func isSlotMacro(_ macro: ControllerMacro) -> Bool {
+        allCases.contains { $0.macroID == macro.id }
+    }
+
+    static var defaultMacros: [ControllerMacro] {
+        allCases.compactMap { slot in
+            guard let action = slot.defaultAction else { return nil }
+            var macro = slot.defaultMacro
+            macro.action = action
+            return macro
+        }
+    }
+}
+
+nonisolated enum SystemControlCategory: String, CaseIterable, Identifiable, Sendable {
+    case youtube = "YouTube / VacuumTube"
+    case infuse = "Infuse"
+    case plex = "Plex HTPC"
+    case audio = "Audio"
+    case display = "Pantalla"
+    case app = "App y menú rápido"
+    case media = "Multimedia"
+    case system = "Sistema"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .youtube: "YouTube / VacuumTube"
+        case .infuse: "Infuse"
+        case .plex: "Plex HTPC"
+        case .audio: tr("Audio", "Audio")
+        case .display: tr("Display", "Pantalla")
+        case .app: tr("App & Quick Menu", "App y menú rápido")
+        case .media: tr("Media", "Multimedia")
+        case .system: tr("System", "Sistema")
+        }
+    }
+}
+
+extension SystemControlCategory {
+    /// Muestra la categoría propia de cada app (YouTube / Infuse / Plex HTPC) arriba solo al editar su perfil.
+    static func categories(forScopeKey scopeKey: String) -> [SystemControlCategory] {
+        let general: [SystemControlCategory] = [.audio, .display, .app, .media, .system]
+        switch scopeKey {
+        case ControllerBindingScope.youtubeKey: return [.youtube] + general
+        case ControllerBindingScope.infuseKey: return [.infuse] + general
+        case ControllerBindingScope.plexHTPCKey: return [.plex] + general
+        default: return general
+        }
+    }
+}
+
+nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiable, Hashable, Sendable {
+    case none
+    case youtubePlayPause
+    case youtubeToggleCaptions
+    case youtubeOpenSearch
+    case youtubeSpeedDown
+    case youtubeSpeedUp
+    case vacuumTubeOpenSettings
+    case youtubeCopyVideoURL
+    case infusePlayPause
+    case infuseBack
+    case infuseMouseClick
+    case infuseToggleSubtitles
+    case infuseCycleSubtitles
+    case infuseCycleAudio
+    case infuseAdvancedOptions
+    case infuseNextVideo
+    case infusePreviousVideo
+    case infuseNextChapter
+    case infusePreviousChapter
+    case infusePictureInPicture
+    case infuseFloatOnTop
+    case infuseToggleMultiSelect
+    case infuseSeekForward
+    case infuseSeekBackward
+    case infuseSpeedUp
+    case infuseSpeedDown
+    case infuseNormalSpeed
+    case infuseVolumeUp
+    case infuseVolumeDown
+    case infuseMute
+    case infuseToggleFullScreen
+    case infuseToggleGyroMouse
+    case plexPlayPause
+    case plexSearch
+    case plexInfo
+    case plexToggleSubtitles
+    case plexCycleSubtitles
+    case plexCycleAudio
+    case plexStop
+    case plexHome
+    case plexContextMenu
+    case plexPreviousChapter
+    case plexNextChapter
+    case plexAspectRatio
+    case plexMarkWatched
+    case volumeUp
+    case volumeDown
+    case volumeMute
+    case cycleAudioOutput
+    case brightnessUp
+    case brightnessDown
+    case toggleFullScreen
+    case toggleDisplayMode
+    case openQuickMenu
+    case openSettings
+    case openAppOptions
+    case reloadPage
+    case focusSlumber
+    case returnToHub
+    case quitCurrentApp
+    case mediaPlayPause
+    case mediaNext
+    case mediaPrevious
+    case switchPalette
+    case hideCursor
+    case sleepMac
+
+    var id: String { rawValue }
+
+    var category: SystemControlCategory? {
+        switch self {
+        case .none: nil
+        case .youtubePlayPause, .youtubeToggleCaptions, .youtubeOpenSearch, .youtubeSpeedDown, .youtubeSpeedUp, .vacuumTubeOpenSettings, .youtubeCopyVideoURL: .youtube
+        case .infusePlayPause, .infuseBack, .infuseMouseClick, .infuseToggleSubtitles, .infuseCycleSubtitles, .infuseCycleAudio, .infuseAdvancedOptions, .infuseNextVideo, .infusePreviousVideo, .infuseNextChapter, .infusePreviousChapter, .infusePictureInPicture, .infuseFloatOnTop, .infuseToggleMultiSelect, .infuseSeekForward, .infuseSeekBackward, .infuseSpeedUp, .infuseSpeedDown, .infuseNormalSpeed, .infuseVolumeUp, .infuseVolumeDown, .infuseMute, .infuseToggleFullScreen, .infuseToggleGyroMouse: .infuse
+        case .plexPlayPause, .plexSearch, .plexInfo, .plexToggleSubtitles, .plexCycleSubtitles, .plexCycleAudio, .plexStop, .plexHome, .plexContextMenu, .plexPreviousChapter, .plexNextChapter, .plexAspectRatio, .plexMarkWatched: .plex
+        case .volumeUp, .volumeDown, .volumeMute, .cycleAudioOutput: .audio
+        case .brightnessUp, .brightnessDown, .toggleFullScreen, .toggleDisplayMode: .display
+        case .openQuickMenu, .openSettings, .openAppOptions, .reloadPage, .focusSlumber, .returnToHub, .quitCurrentApp: .app
+        case .mediaPlayPause, .mediaNext, .mediaPrevious: .media
+        case .switchPalette, .hideCursor, .sleepMac: .system
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .none: tr("Unassigned", "Sin asignar")
+        case .youtubePlayPause: tr("Play / Pause (YouTube)", "Play / Pausa (YouTube)")
+        case .youtubeToggleCaptions: tr("Toggle Captions (CC)", "Activar / desactivar subtítulos (CC)")
+        case .youtubeOpenSearch: tr("Open Search", "Abrir búsqueda")
+        case .youtubeSpeedDown: tr("Decrease Speed (−0.25×)", "Bajar velocidad (−0,25×)")
+        case .youtubeSpeedUp: tr("Increase Speed (+0.25×)", "Subir velocidad (+0,25×)")
+        case .vacuumTubeOpenSettings: tr("Open VacuumTube Settings", "Abrir ajustes propios de VacuumTube")
+        case .youtubeCopyVideoURL: tr("Copy Video URL", "Copiar URL del vídeo")
+        case .infusePlayPause: tr("Play / Pause (Infuse)", "Play / Pausa (Infuse)")
+        case .infuseBack: tr("Back / Stop (Infuse)", "Atrás / Detener (Infuse)")
+        case .infuseMouseClick: tr("Left Click (Infuse)", "Clic izquierdo (Infuse)")
+        case .infuseToggleSubtitles: tr("Toggle Subtitles", "Activar / desactivar subtítulos")
+        case .infuseCycleSubtitles: tr("Next Subtitle Track", "Siguiente pista de subtítulos")
+        case .infuseCycleAudio: tr("Next Audio Track", "Siguiente pista de audio")
+        case .infuseAdvancedOptions: tr("Advanced Options (Audio, Subtitles, Video)", "Opciones avanzadas (audio, subtítulos, vídeo)")
+        case .infuseNextVideo: tr("Next Video / Episode", "Siguiente vídeo / episodio")
+        case .infusePreviousVideo: tr("Previous Video / Episode", "Vídeo / episodio anterior")
+        case .infuseNextChapter: tr("Next Chapter", "Siguiente capítulo")
+        case .infusePreviousChapter: tr("Previous Chapter", "Capítulo anterior")
+        case .infusePictureInPicture: tr("Picture in Picture (PiP)", "Imagen en imagen (PiP)")
+        case .infuseFloatOnTop: tr("Keep Infuse on Top", "Mantener siempre visible (Infuse)")
+        case .infuseToggleMultiSelect: tr("Toggle Multi-Select (Infuse)", "Alternar selección múltiple (Infuse)")
+        case .infuseSeekForward: tr("Seek Forward 10 Seconds", "Avanzar 10 segundos")
+        case .infuseSeekBackward: tr("Seek Back 10 Seconds", "Retroceder 10 segundos")
+        case .infuseSpeedUp: tr("Increase Playback Speed", "Aumentar velocidad")
+        case .infuseSpeedDown: tr("Decrease Playback Speed", "Reducir velocidad")
+        case .infuseNormalSpeed: tr("Normal Playback Speed", "Velocidad normal")
+        case .infuseVolumeUp: tr("Volume Up (Infuse)", "Subir volumen (Infuse)")
+        case .infuseVolumeDown: tr("Volume Down (Infuse)", "Bajar volumen (Infuse)")
+        case .infuseMute: tr("Mute Audio (Infuse)", "Silenciar audio (Infuse)")
+        case .infuseToggleFullScreen: tr("Toggle Full Screen (Infuse)", "Alternar pantalla completa (Infuse)")
+        case .infuseToggleGyroMouse: tr("Toggle Gyroscope Mouse (Infuse)", "Alternar ratón giroscópico (Infuse)")
+        case .plexPlayPause: tr("Play / Pause (Plex)", "Play / Pausa (Plex)")
+        case .plexSearch: tr("Open Plex Search", "Abrir búsqueda de Plex")
+        case .plexInfo: tr("Show Information", "Mostrar información")
+        case .plexToggleSubtitles: tr("Toggle Subtitles", "Activar / desactivar subtítulos")
+        case .plexCycleSubtitles: tr("Next Subtitle Track", "Siguiente pista de subtítulos")
+        case .plexCycleAudio: tr("Next Audio Track", "Siguiente pista de audio")
+        case .plexStop: tr("Stop Playback", "Detener reproducción")
+        case .plexHome: tr("Go to Plex Home", "Ir al inicio de Plex")
+        case .plexContextMenu: tr("Open Item Context Menu", "Menú contextual del elemento")
+        case .plexPreviousChapter: tr("Previous Chapter", "Capítulo anterior")
+        case .plexNextChapter: tr("Next Chapter", "Siguiente capítulo")
+        case .plexAspectRatio: tr("Change Aspect Ratio", "Cambiar relación de aspecto")
+        case .plexMarkWatched: tr("Toggle Watched Status", "Marcar como visto / no visto")
+        case .volumeUp: tr("Volume Up", "Subir volumen")
+        case .volumeDown: tr("Volume Down", "Bajar volumen")
+        case .volumeMute: tr("Mute Audio", "Mutear sonido")
+        case .cycleAudioOutput: tr("Choose Audio Output (List)", "Elegir salida de audio (lista)")
+        case .brightnessUp: tr("Brightness Up", "Subir brillo")
+        case .brightnessDown: tr("Brightness Down", "Bajar brillo")
+        case .toggleFullScreen: tr("Toggle App Full Screen", "Pantalla completa de la app")
+        case .toggleDisplayMode: tr("Toggle MacBook / TV Mode", "Alternar modo MacBook / TV")
+        case .openQuickMenu: tr("Open Quick Menu (Quit / Reload / Audio)", "Abrir menú rápido (salir / recargar / audio)")
+        case .openSettings: tr("Open Settings (Hub)", "Abrir Ajustes (en el Hub)")
+        case .openAppOptions: tr("Open Focused App Options (Hub)", "Opciones de la app enfocada (en el Hub)")
+        case .reloadPage: tr("Reload Page", "Recargar página")
+        case .focusSlumber: tr("Bring Slumber to Front", "Enfocar Slumber (traer al frente)")
+        case .returnToHub: tr("Return to Hub (Keep App Open)", "Volver al Hub (sin cerrar app)")
+        case .quitCurrentApp: tr("Quickly Quit Current App", "Cerrar aplicación rápidamente")
+        case .mediaPlayPause: tr("Play / Pause", "Play / Pausa")
+        case .mediaNext: tr("Next Track / Video", "Siguiente pista / vídeo")
+        case .mediaPrevious: tr("Previous Track / Video", "Pista / vídeo anterior")
+        case .switchPalette: tr("Change Color Theme", "Cambiar paleta de color")
+        case .hideCursor: tr("Hide Cursor", "Ocultar ratón")
+        case .sleepMac: tr("Put Mac to Sleep", "Poner Mac en reposo")
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .none: "—"
+        case .youtubePlayPause: tr("Play / Pause", "Play / Pausa")
+        case .youtubeToggleCaptions: tr("Captions", "Subtítulos")
+        case .youtubeOpenSearch: tr("Search", "Buscar")
+        case .youtubeSpeedDown: tr("Speed −", "Velocidad −")
+        case .youtubeSpeedUp: tr("Speed +", "Velocidad +")
+        case .vacuumTubeOpenSettings: tr("VT Settings", "Ajustes VT")
+        case .youtubeCopyVideoURL: tr("Copy URL", "Copiar URL")
+        case .infusePlayPause, .plexPlayPause: tr("Play / Pause", "Play / Pausa")
+        case .infuseBack: tr("Back / Esc", "Atrás / Esc")
+        case .infuseMouseClick: tr("Click", "Clic")
+        case .infuseToggleSubtitles, .plexToggleSubtitles: tr("Subtitles", "Subtítulos")
+        case .infuseCycleSubtitles, .plexCycleSubtitles: tr("Subtitle Track", "Pista subt.")
+        case .infuseCycleAudio, .plexCycleAudio: tr("Audio Track", "Pista audio")
+        case .infuseAdvancedOptions: tr("Advanced Options", "Opc. avanzadas")
+        case .infuseNextVideo: tr("Next Video", "Siguiente vídeo")
+        case .infusePreviousVideo: tr("Previous Video", "Vídeo anterior")
+        case .infuseNextChapter, .plexNextChapter: tr("Next Chapter", "Cap. siguiente")
+        case .infusePreviousChapter, .plexPreviousChapter: tr("Previous Chapter", "Cap. anterior")
+        case .infusePictureInPicture: "PiP"
+        case .infuseFloatOnTop: tr("Keep on Top", "Flotar encima")
+        case .infuseToggleMultiSelect: tr("Multi-Select", "Multiselección")
+        case .infuseSeekForward: tr("Forward 10 s", "Avanzar 10 s")
+        case .infuseSeekBackward: tr("Back 10 s", "Retroceder 10 s")
+        case .infuseSpeedUp: tr("Speed +", "Velocidad +")
+        case .infuseSpeedDown: tr("Speed −", "Velocidad −")
+        case .infuseNormalSpeed: tr("Speed 1×", "Velocidad 1×")
+        case .infuseVolumeUp: tr("Volume +", "Volumen +")
+        case .infuseVolumeDown: tr("Volume −", "Volumen −")
+        case .infuseMute: tr("Mute", "Silenciar")
+        case .infuseToggleFullScreen: tr("Full Screen", "Pant. completa")
+        case .infuseToggleGyroMouse: tr("Gyroscope Mouse", "Ratón giroscópico")
+        case .plexSearch: tr("Search", "Buscar")
+        case .plexInfo: "Info"
+        case .plexStop: tr("Stop", "Detener")
+        case .plexHome: tr("Plex Home", "Inicio Plex")
+        case .plexContextMenu: tr("Context Menu", "Menú contextual")
+        case .plexAspectRatio: tr("Aspect Ratio", "Aspecto")
+        case .plexMarkWatched: tr("Watched / Unwatched", "Visto / no visto")
+        case .volumeUp: tr("Volume +", "Volumen +")
+        case .volumeDown: tr("Volume −", "Volumen −")
+        case .volumeMute: tr("Mute", "Mutear")
+        case .cycleAudioOutput: tr("Audio Output", "Audio (lista)")
+        case .brightnessUp: tr("Brightness +", "Brillo +")
+        case .brightnessDown: tr("Brightness −", "Brillo −")
+        case .toggleFullScreen: tr("Full Screen", "Pant. completa")
+        case .toggleDisplayMode: "MacBook / TV"
+        case .openQuickMenu: tr("Quick Menu", "Menú rápido")
+        case .openSettings: tr("Settings", "Ajustes")
+        case .openAppOptions: tr("App Options", "Opciones app")
+        case .reloadPage: tr("Reload", "Recargar")
+        case .focusSlumber: tr("Focus Slumber", "Enfocar Slumber")
+        case .returnToHub: tr("Back to Hub", "Volver al Hub")
+        case .quitCurrentApp: tr("Quit App", "Cerrar app")
+        case .mediaPlayPause: tr("Play / Pause", "Play / Pausa")
+        case .mediaNext: tr("Next", "Siguiente")
+        case .mediaPrevious: tr("Previous", "Anterior")
+        case .switchPalette: tr("Theme", "Paleta")
+        case .hideCursor: tr("Hide Cursor", "Ocultar ratón")
+        case .sleepMac: tr("Sleep Mac", "Reposo Mac")
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .none: "minus.circle"
+        case .youtubePlayPause: "playpause.circle.fill"
+        case .youtubeToggleCaptions: "captions.bubble.fill"
+        case .youtubeOpenSearch: "magnifyingglass"
+        case .youtubeSpeedDown: "tortoise.fill"
+        case .youtubeSpeedUp: "hare.fill"
+        case .vacuumTubeOpenSettings: "slider.horizontal.3"
+        case .youtubeCopyVideoURL: "link"
+        case .infusePlayPause, .plexPlayPause: "playpause.circle.fill"
+        case .infuseBack: "arrow.uturn.backward"
+        case .infuseMouseClick: "cursorarrow.click"
+        case .infuseToggleSubtitles, .plexToggleSubtitles: "captions.bubble.fill"
+        case .infuseCycleSubtitles, .plexCycleSubtitles: "text.bubble.fill"
+        case .infuseCycleAudio, .plexCycleAudio: "waveform.circle.fill"
+        case .infuseAdvancedOptions: "slider.horizontal.3"
+        case .infuseNextVideo: "forward.end.fill"
+        case .infusePreviousVideo: "backward.end.fill"
+        case .infuseNextChapter, .plexNextChapter: "forward.frame.fill"
+        case .infusePreviousChapter, .plexPreviousChapter: "backward.frame.fill"
+        case .infusePictureInPicture: "pip.fill"
+        case .infuseFloatOnTop: "macwindow.on.rectangle"
+        case .infuseToggleMultiSelect: "checklist"
+        case .infuseSeekForward: "goforward.10"
+        case .infuseSeekBackward: "gobackward.10"
+        case .infuseSpeedUp: "hare.fill"
+        case .infuseSpeedDown: "tortoise.fill"
+        case .infuseNormalSpeed: "1.circle.fill"
+        case .infuseVolumeUp: "speaker.wave.3.fill"
+        case .infuseVolumeDown: "speaker.wave.1.fill"
+        case .infuseMute: "speaker.slash.fill"
+        case .infuseToggleFullScreen: "arrow.up.left.and.arrow.down.right"
+        case .infuseToggleGyroMouse: "gyroscope"
+        case .plexSearch: "magnifyingglass"
+        case .plexInfo: "info.circle.fill"
+        case .plexStop: "stop.circle.fill"
+        case .plexHome: "house.fill"
+        case .plexContextMenu: "ellipsis.circle.fill"
+        case .plexAspectRatio: "aspectratio.fill"
+        case .plexMarkWatched: "checkmark.circle.fill"
+        case .volumeUp: "speaker.wave.3.fill"
+        case .volumeDown: "speaker.wave.1.fill"
+        case .volumeMute: "speaker.slash.fill"
+        case .cycleAudioOutput: "hifispeaker.2.fill"
+        case .brightnessUp: "sun.max.fill"
+        case .brightnessDown: "sun.min.fill"
+        case .toggleFullScreen: "arrow.up.left.and.arrow.down.right"
+        case .toggleDisplayMode: "display"
+        case .openQuickMenu: "line.3.horizontal.circle.fill"
+        case .openSettings: "gearshape.fill"
+        case .openAppOptions: "ellipsis.circle.fill"
+        case .reloadPage: "arrow.clockwise"
+        case .focusSlumber: "macwindow.on.rectangle"
+        case .returnToHub: "moon.stars.fill"
+        case .quitCurrentApp: "xmark.circle.fill"
+        case .mediaPlayPause: "playpause.fill"
+        case .mediaNext: "forward.fill"
+        case .mediaPrevious: "backward.fill"
+        case .switchPalette: "paintpalette.fill"
+        case .hideCursor: "cursorarrow.slash"
+        case .sleepMac: "powersleep"
+        }
+    }
+
+    /// Permite mantener pulsado el botón para subir/bajar de forma continua.
+    var supportsHoldRepeat: Bool {
+        switch self {
+        case .volumeUp, .volumeDown, .brightnessUp, .brightnessDown, .infuseVolumeUp, .infuseVolumeDown: true
+        default: false
+        }
+    }
+
+    /// Acciones de volumen/brillo que siguen activas mientras el Menú rápido está abierto.
+    var isQuickLevelControl: Bool {
+        switch self {
+        case .volumeUp, .volumeDown, .volumeMute, .brightnessUp, .brightnessDown: true
+        default: false
+        }
+    }
+
+    /// Acciones que solo tienen sentido dentro de los menús de Slumber (no deben robar X/Y/View dentro de YouTube o Infuse).
+    var isSlumberMenuOnly: Bool {
+        switch self {
+        case .openSettings, .openAppOptions, .switchPalette, .toggleDisplayMode: true
+        default: false
+        }
+    }
+
+    /// Ámbito de app en el que esta acción tiene sentido (`nil` = disponible en cualquier ámbito).
+    /// Evita que, por ejemplo, un atajo de Infuse se dispare dentro de YouTube o de Plex HTPC.
+    var requiredScopeKey: String? {
+        switch category {
+        case .youtube: ControllerBindingScope.youtubeKey
+        case .infuse: ControllerBindingScope.infuseKey
+        case .plex: ControllerBindingScope.plexHTPCKey
+        default: nil
+        }
+    }
+
+    /// `true` si la acción puede ejecutarse en el ámbito indicado.
+    func isAvailable(inScopeKey scopeKey: String) -> Bool {
+        guard let required = requiredScopeKey else { return true }
+        return required == scopeKey
+    }
+
+    static func actions(in category: SystemControlCategory) -> [SystemControlAction] {
+        allCases.filter { $0.category == category }
+    }
+}
+
+struct ControllerBindingScope: Identifiable, Equatable, Hashable, Sendable {
+    nonisolated static let globalKey = "global"
+    nonisolated static let youtubeKey = "app.youtube"
+    nonisolated static let infuseKey = "com.firecore.infuse"
+    nonisolated static let plexHTPCKey = "tv.plex.htpc"
+
+    let key: String
+    let displayName: String
+    let systemImage: String
+
+    var id: String { key }
+    var isGlobal: Bool { key == Self.globalKey }
+
+    static func allScopes(customApps: [CustomHubApp]) -> [ControllerBindingScope] {
+        var list: [ControllerBindingScope] = [
+            ControllerBindingScope(key: globalKey, displayName: tr("Global (default)", "Global (por defecto)"), systemImage: "globe"),
+            ControllerBindingScope(key: youtubeKey, displayName: "YouTube TV", systemImage: "play.rectangle.fill"),
+            ControllerBindingScope(key: infuseKey, displayName: "Infuse", systemImage: "film.fill"),
+            ControllerBindingScope(key: plexHTPCKey, displayName: "Plex HTPC", systemImage: "tv.fill"),
+        ]
+        for app in customApps {
+            let key = app.bundleIdentifier ?? "custom.\(app.id)"
+            list.append(ControllerBindingScope(key: key, displayName: app.name, systemImage: "app.fill"))
+        }
+        return list
+    }
+
+    /// Determina la clave de ámbito activa a partir de la ruta de Slumber y la app en primer plano de macOS.
+    static func activeScopeKey(isInYouTubeTV: Bool, frontmostBundleID: String?) -> String {
+        if isInYouTubeTV {
+            return youtubeKey
+        }
+        guard let bundleID = frontmostBundleID,
+              bundleID != Bundle.main.bundleIdentifier else {
+            return globalKey
+        }
+        if bundleID == "com.brave.Browser" || bundleID.lowercased().contains("vacuumtube") {
+            return youtubeKey
+        }
+        if bundleID == infuseKey {
+            return infuseKey
+        }
+        if bundleID == plexHTPCKey {
+            return plexHTPCKey
+        }
+        return bundleID
+    }
+}
+
+struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
+    static let currentBindingsVersion = 6
+
+    let id: String
+    var modelName: String
+    var deadzone: StickDeadzonePreset
+    var rescueCursorSpeed: RescueCursorSpeedPreset
+    var repeatIntervalMs: Int
+    var notes: String
+    var bindingsVersion: Int
+    /// Asignaciones globales (por defecto para todas las apps).
+    var buttonBindings: [String: SystemControlAction]
+    /// Sobrescrituras por aplicación (`scopeKey` -> `button.rawValue` -> `action`).
+    var perAppBindings: [String: [String: SystemControlAction]]
+    /// Macros / combos personalizados creados por el usuario (2–3 botones simultáneos).
+    var customMacros: [ControllerMacro]
+
+    init(
+        id: String,
+        modelName: String,
+        deadzone: StickDeadzonePreset,
+        rescueCursorSpeed: RescueCursorSpeedPreset,
+        repeatIntervalMs: Int,
+        notes: String,
+        bindingsVersion: Int = ControllerProfile.currentBindingsVersion,
+        buttonBindings: [String: SystemControlAction]? = nil,
+        perAppBindings: [String: [String: SystemControlAction]] = [:],
+        customMacros: [ControllerMacro] = []
+    ) {
+        self.id = id
+        self.modelName = modelName
+        self.deadzone = deadzone
+        self.rescueCursorSpeed = rescueCursorSpeed
+        self.repeatIntervalMs = repeatIntervalMs
+        self.notes = notes
+        self.bindingsVersion = bindingsVersion
+        self.buttonBindings = buttonBindings ?? Self.defaultBindings(for: modelName)
+        self.perAppBindings = perAppBindings
+        self.customMacros = customMacros
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        let decodedModel = try container.decode(String.self, forKey: .modelName)
+        self.modelName = decodedModel
+        self.deadzone = try container.decode(StickDeadzonePreset.self, forKey: .deadzone)
+        self.rescueCursorSpeed = try container.decode(RescueCursorSpeedPreset.self, forKey: .rescueCursorSpeed)
+        self.repeatIntervalMs = try container.decode(Int.self, forKey: .repeatIntervalMs)
+        self.notes = try container.decode(String.self, forKey: .notes)
+        let decodedVersion = try container.decodeIfPresent(Int.self, forKey: .bindingsVersion) ?? 1
+        var loaded = try container.decodeIfPresent([String: SystemControlAction].self, forKey: .buttonBindings)
+            ?? Self.defaultBindings(for: decodedModel)
+
+        // Completa asignaciones globales recientes sin sobrescribir personalizaciones y elimina los antiguos combos rígidos.
+        if decodedVersion < Self.currentBindingsVersion {
+            let defaults = Self.defaultBindings(for: decodedModel)
+            for (key, value) in defaults where loaded[key] == nil {
+                loaded[key] = value
+            }
+            for legacyKey in ["comboViewUp", "comboViewDown", "comboViewLeft", "comboViewRight"] {
+                loaded.removeValue(forKey: legacyKey)
+            }
+        }
+
+        self.bindingsVersion = Self.currentBindingsVersion
+        self.buttonBindings = loaded
+        var loadedPerApp = try container.decodeIfPresent([String: [String: SystemControlAction]].self, forKey: .perAppBindings)
+            ?? [:]
+        // Migración v5/v6: completa controles por defecto por app sin sobrescribir personalizaciones previas.
+        if decodedVersion < Self.currentBindingsVersion {
+            for (scopeKey, defaults) in Self.defaultPerAppBindings() {
+                var existing = loadedPerApp[scopeKey] ?? [:]
+                for (buttonKey, action) in defaults where existing[buttonKey] == nil {
+                    existing[buttonKey] = action
+                }
+                loadedPerApp[scopeKey] = existing
+            }
+        }
+        self.perAppBindings = loadedPerApp
+        var loadedMacros = try container.decodeIfPresent([ControllerMacro].self, forKey: .customMacros) ?? []
+        // Migración v6: añade los combos de pistas de Infuse solo si aún no existen en el perfil.
+        if decodedVersion < 6 {
+            let existingMacroIDs = Set(loadedMacros.map(\.id))
+            loadedMacros.append(contentsOf: InfuseTrackComboSlot.defaultMacros.filter { !existingMacroIDs.contains($0.id) })
+        }
+        self.customMacros = loadedMacros
+    }
+
+    func action(for button: MappableControllerButton, scopeKey: String = ControllerBindingScope.globalKey) -> SystemControlAction {
+        resolvedAction(for: button, scopeKey: scopeKey).action
+    }
+
+    func resolvedAction(for button: MappableControllerButton, scopeKey: String) -> (action: SystemControlAction, isInherited: Bool) {
+        if scopeKey != ControllerBindingScope.globalKey,
+           let overrides = perAppBindings[scopeKey],
+           let explicit = overrides[button.rawValue] {
+            return (explicit, false)
+        }
+        let globalAction = buttonBindings[button.rawValue] ?? .none
+        return (globalAction, scopeKey != ControllerBindingScope.globalKey)
+    }
+
+    func effectiveBindings(forScopeKey scopeKey: String) -> [String: SystemControlAction] {
+        var result = buttonBindings
+        if scopeKey != ControllerBindingScope.globalKey, let overrides = perAppBindings[scopeKey] {
+            for (buttonKey, action) in overrides {
+                if action == .none {
+                    result.removeValue(forKey: buttonKey)
+                } else {
+                    result[buttonKey] = action
+                }
+            }
+        }
+        return result
+    }
+
+    func activeMacros(forScopeKey scopeKey: String) -> [ControllerMacro] {
+        let appSpecific = customMacros.filter { $0.scopeKey == scopeKey && scopeKey != ControllerBindingScope.globalKey }
+        let global = customMacros.filter { $0.scopeKey == ControllerBindingScope.globalKey }
+        return appSpecific + global
+    }
+
+    static func defaultBindings(for modelName: String) -> [String: SystemControlAction] {
+        let normalized = Self.normalizeID(modelName)
+        var map: [String: SystemControlAction] = [
+            // Atajos predefinidos de Slumber visibles y editables en el editor
+            MappableControllerButton.home.rawValue: .focusSlumber,
+            MappableControllerButton.y.rawValue: .openSettings,
+            MappableControllerButton.x.rawValue: .switchPalette,
+            MappableControllerButton.view.rawValue: .openAppOptions,
+            MappableControllerButton.menu.rawValue: .openQuickMenu,
+            MappableControllerButton.l3.rawValue: .quitCurrentApp,
+        ]
+        if normalized.contains("8bitdo") || normalized.contains("ultimate") || normalized.contains("pro-2") || normalized.contains("pro-3") {
+            map[MappableControllerButton.l4.rawValue] = .volumeDown
+            map[MappableControllerButton.r4.rawValue] = .volumeUp
+            map[MappableControllerButton.pl.rawValue] = .brightnessDown
+            map[MappableControllerButton.pr.rawValue] = .brightnessUp
+        }
+        return map
+    }
+
+    static func defaultPerAppBindings() -> [String: [String: SystemControlAction]] {
+        [
+            ControllerBindingScope.youtubeKey: [
+                MappableControllerButton.x.rawValue: .youtubePlayPause,
+                MappableControllerButton.y.rawValue: .youtubeOpenSearch,
+                MappableControllerButton.square.rawValue: .youtubeToggleCaptions,
+            ],
+            // Infuse: atajos de teclado oficiales de Infuse para macOS (Firecore).
+            ControllerBindingScope.infuseKey: [
+                MappableControllerButton.x.rawValue: .infusePlayPause,
+                MappableControllerButton.y.rawValue: .infuseAdvancedOptions,
+                MappableControllerButton.square.rawValue: .infuseToggleSubtitles,
+                MappableControllerButton.b.rawValue: .infuseBack,
+                MappableControllerButton.r3.rawValue: .infuseMouseClick,
+            ],
+            // Plex HTPC: misma disposición que su mapa nativo de Xbox (X = reproducir, Y = buscar).
+            ControllerBindingScope.plexHTPCKey: [
+                MappableControllerButton.x.rawValue: .plexPlayPause,
+                MappableControllerButton.y.rawValue: .plexSearch,
+                MappableControllerButton.square.rawValue: .plexToggleSubtitles,
+            ],
+        ]
+    }
+
+    static func defaultTemplate(for modelName: String) -> ControllerProfile {
+        let normalized = Self.normalizeID(modelName)
+        let is8BitDo = normalized.contains("8bitdo") || normalized.contains("ultimate")
+        return ControllerProfile(
+            id: normalized,
+            modelName: modelName,
+            deadzone: .balanced,
+            rescueCursorSpeed: .normal,
+            repeatIntervalMs: 145,
+            notes: is8BitDo
+                ? tr("8BitDo Ultimate 2 template · L4/R4 Volume · PL/PR Brightness · View without delay", "Plantilla 8BitDo Ultimate 2 · L4/R4 Volumen · PL/PR Brillo · View sin delay")
+                : tr("Automatic profile created for \(modelName)", "Perfil automático creado para \(modelName)"),
+            buttonBindings: Self.defaultBindings(for: modelName),
+            perAppBindings: Self.defaultPerAppBindings(),
+            customMacros: InfuseTrackComboSlot.defaultMacros
+        )
+    }
+
+    static let fallbackProfile = ControllerProfile(
+        id: "generic-default",
+        modelName: "Perfil general",
+        deadzone: .balanced,
+        rescueCursorSpeed: .normal,
+        repeatIntervalMs: 145,
+        notes: tr("Base profile used when no specific controller is connected", "Perfil base aplicado cuando no hay un mando específico conectado"),
+        perAppBindings: ControllerProfile.defaultPerAppBindings(),
+        customMacros: InfuseTrackComboSlot.defaultMacros
+    )
+
+    static func normalizeID(_ name: String) -> String {
+        let lowered = name.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        let allowed = lowered.map { ch -> Character in
+            ch.isLetter || ch.isNumber ? ch : "-"
+        }
+        let collapsed = String(allowed)
+            .split(separator: "-")
+            .joined(separator: "-")
+        return collapsed.isEmpty ? "generic-default" : collapsed
+    }
+}
+
+struct SlumberCloudConfigDocument: Codable, Sendable {
+    var schemaVersion: Int = 4
+    var exportedByAppVersion: String? = nil
+    var updatedAt: Date
+    var selectedPalette: String
+    var animatedBackdropsEnabled: Bool? = nil
+    var hubItemOrder: [String]? = nil
+    var pinnedHubItemIDs: [String]? = nil
+    var launchInFullScreen: Bool
+    var displayModePreference: String
+    var forceExternalAppsFullScreen: Bool
+    var captureHomeButton: Bool
+    var infuseGyroMouseEnabled: Bool? = nil
+    var youtubeEnginePreference: String? = nil
+    var isIntegratedYouTubeInstalled: Bool? = nil
+    var isSpotifyModuleInstalled: Bool? = nil
+    var spotifyAudioReceiver: String? = nil
+    var spotifyClientID: String? = nil
+    var packageInstallDirectoryPath: String? = nil
+    var youtubeAdBlockerEnabled: Bool
+    var autoSyncICloud: Bool? = nil
+    var activeProfileID: String? = nil
+    var customApps: [CustomHubApp]
+    var controllerProfiles: [ControllerProfile]
+    var customCovers: [String: HubCoverBackupRecord]? = nil
+
+    init(
+        schemaVersion: Int = 4,
+        exportedByAppVersion: String? = nil,
+        updatedAt: Date,
+        selectedPalette: String,
+        animatedBackdropsEnabled: Bool? = nil,
+        hubItemOrder: [String]? = nil,
+        pinnedHubItemIDs: [String]? = nil,
+        launchInFullScreen: Bool,
+        displayModePreference: String,
+        forceExternalAppsFullScreen: Bool,
+        captureHomeButton: Bool,
+        infuseGyroMouseEnabled: Bool? = nil,
+        youtubeEnginePreference: String? = nil,
+        isIntegratedYouTubeInstalled: Bool? = nil,
+        isSpotifyModuleInstalled: Bool? = nil,
+        spotifyAudioReceiver: String? = nil,
+        spotifyClientID: String? = nil,
+        packageInstallDirectoryPath: String? = nil,
+        youtubeAdBlockerEnabled: Bool,
+        autoSyncICloud: Bool? = nil,
+        activeProfileID: String? = nil,
+        customApps: [CustomHubApp],
+        controllerProfiles: [ControllerProfile],
+        customCovers: [String: HubCoverBackupRecord]? = nil
+    ) {
+        self.schemaVersion = schemaVersion
+        self.exportedByAppVersion = exportedByAppVersion
+        self.updatedAt = updatedAt
+        self.selectedPalette = selectedPalette
+        self.animatedBackdropsEnabled = animatedBackdropsEnabled
+        self.hubItemOrder = hubItemOrder
+        self.pinnedHubItemIDs = pinnedHubItemIDs
+        self.launchInFullScreen = launchInFullScreen
+        self.displayModePreference = displayModePreference
+        self.forceExternalAppsFullScreen = forceExternalAppsFullScreen
+        self.captureHomeButton = captureHomeButton
+        self.infuseGyroMouseEnabled = infuseGyroMouseEnabled
+        self.youtubeEnginePreference = youtubeEnginePreference
+        self.isIntegratedYouTubeInstalled = isIntegratedYouTubeInstalled
+        self.isSpotifyModuleInstalled = isSpotifyModuleInstalled
+        self.spotifyAudioReceiver = spotifyAudioReceiver
+        self.spotifyClientID = spotifyClientID
+        self.packageInstallDirectoryPath = packageInstallDirectoryPath
+        self.youtubeAdBlockerEnabled = youtubeAdBlockerEnabled
+        self.autoSyncICloud = autoSyncICloud
+        self.activeProfileID = activeProfileID
+        self.customApps = customApps
+        self.controllerProfiles = controllerProfiles
+        self.customCovers = customCovers
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        self.exportedByAppVersion = try c.decodeIfPresent(String.self, forKey: .exportedByAppVersion)
+        self.updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
+        self.selectedPalette = try c.decodeIfPresent(String.self, forKey: .selectedPalette) ?? SlumberPalette.macosGraphite.rawValue
+        self.animatedBackdropsEnabled = try c.decodeIfPresent(Bool.self, forKey: .animatedBackdropsEnabled)
+        self.hubItemOrder = try c.decodeIfPresent([String].self, forKey: .hubItemOrder)
+        self.pinnedHubItemIDs = try c.decodeIfPresent([String].self, forKey: .pinnedHubItemIDs)
+        self.launchInFullScreen = try c.decodeIfPresent(Bool.self, forKey: .launchInFullScreen) ?? true
+        self.displayModePreference = try c.decodeIfPresent(String.self, forKey: .displayModePreference) ?? DisplayModePreference.automatic.rawValue
+        self.forceExternalAppsFullScreen = try c.decodeIfPresent(Bool.self, forKey: .forceExternalAppsFullScreen) ?? true
+        self.captureHomeButton = try c.decodeIfPresent(Bool.self, forKey: .captureHomeButton) ?? true
+        self.infuseGyroMouseEnabled = try c.decodeIfPresent(Bool.self, forKey: .infuseGyroMouseEnabled)
+        self.youtubeEnginePreference = try c.decodeIfPresent(String.self, forKey: .youtubeEnginePreference)
+        self.isIntegratedYouTubeInstalled = try c.decodeIfPresent(Bool.self, forKey: .isIntegratedYouTubeInstalled)
+        self.isSpotifyModuleInstalled = try c.decodeIfPresent(Bool.self, forKey: .isSpotifyModuleInstalled)
+        self.spotifyAudioReceiver = try c.decodeIfPresent(String.self, forKey: .spotifyAudioReceiver)
+        self.spotifyClientID = try c.decodeIfPresent(String.self, forKey: .spotifyClientID)
+        self.packageInstallDirectoryPath = try c.decodeIfPresent(String.self, forKey: .packageInstallDirectoryPath)
+        self.youtubeAdBlockerEnabled = try c.decodeIfPresent(Bool.self, forKey: .youtubeAdBlockerEnabled) ?? true
+        self.autoSyncICloud = try c.decodeIfPresent(Bool.self, forKey: .autoSyncICloud)
+        self.activeProfileID = try c.decodeIfPresent(String.self, forKey: .activeProfileID)
+        self.customApps = try c.decodeIfPresent([CustomHubApp].self, forKey: .customApps) ?? []
+        self.controllerProfiles = try c.decodeIfPresent([ControllerProfile].self, forKey: .controllerProfiles) ?? []
+        self.customCovers = try c.decodeIfPresent([String: HubCoverBackupRecord].self, forKey: .customCovers)
+    }
+}
+
+@MainActor
+@Observable
+final class ControllerProfileStore {
+    private static let profilesKey = "slumber.controllerProfiles.v1"
+    private static let autoSyncKey = "slumber.autoSyncICloudDrive"
+
+    var profiles: [ControllerProfile] = []
+    var activeProfileID: String = ControllerProfile.fallbackProfile.id
+    var isICloudDriveAvailable: Bool = false
+    var autoSyncICloud: Bool {
+        didSet {
+            UserDefaults.standard.set(autoSyncICloud, forKey: Self.autoSyncKey)
+        }
+    }
+    var lastSyncSummary: String = tr("Not synced yet", "Sin sincronizar aún")
+
+    @ObservationIgnored var onActiveProfileChanged: ((ControllerProfile) -> Void)?
+
+    var activeProfile: ControllerProfile {
+        profiles.first(where: { $0.id == activeProfileID }) ?? ControllerProfile.fallbackProfile
+    }
+
+    var iCloudFolderURL: URL {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return home
+            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+            .appendingPathComponent("Slumber", isDirectory: true)
+    }
+
+    var iCloudConfigFileURL: URL {
+        iCloudFolderURL.appendingPathComponent("slumber-config.json")
+    }
+
+    init() {
+        if UserDefaults.standard.object(forKey: Self.autoSyncKey) != nil {
+            self.autoSyncICloud = UserDefaults.standard.bool(forKey: Self.autoSyncKey)
+        } else {
+            self.autoSyncICloud = true
+        }
+        loadProfiles()
+        refreshICloudStatus()
+    }
+
+    func refreshICloudStatus() {
+        let cloudDocsRoot = iCloudFolderURL.deletingLastPathComponent()
+        isICloudDriveAvailable = FileManager.default.fileExists(atPath: cloudDocsRoot.path)
+
+        if FileManager.default.fileExists(atPath: iCloudConfigFileURL.path),
+           let attrs = try? FileManager.default.attributesOfItem(atPath: iCloudConfigFileURL.path),
+           let modDate = attrs[.modificationDate] as? Date {
+            let formatted = modDate.formatted(date: .abbreviated, time: .shortened)
+            lastSyncSummary = tr("Last iCloud Drive backup: \(formatted)", "Última copia en iCloud Drive: \(formatted)")
+        } else if isICloudDriveAvailable {
+            lastSyncSummary = tr("iCloud Drive available · No export file yet", "iCloud Drive disponible · Aún sin archivo exportado")
+        } else {
+            lastSyncSummary = tr("iCloud Drive not found on this Mac (you can use a local JSON file)", "iCloud Drive no detectado en este Mac (puedes usar JSON local)")
+        }
+    }
+
+    /// Selecciona (o crea automáticamente) el perfil correspondiente al mando conectado.
+    func selectProfile(forControllerName name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != "Ninguno", trimmed != "No controller" else {
+            activeProfileID = profiles.first?.id ?? ControllerProfile.fallbackProfile.id
+            onActiveProfileChanged?(activeProfile)
+            return
+        }
+
+        let id = ControllerProfile.normalizeID(trimmed)
+        if !profiles.contains(where: { $0.id == id }) {
+            let newProfile = ControllerProfile.defaultTemplate(for: trimmed)
+            profiles.append(newProfile)
+            saveProfiles()
+        }
+
+        activeProfileID = id
+        onActiveProfileChanged?(activeProfile)
+    }
+
+    func cycleActiveDeadzone() {
+        updateActiveProfile { profile in
+            profile.deadzone = profile.deadzone.next
+        }
+    }
+
+    func cycleActiveRescueCursorSpeed() {
+        updateActiveProfile { profile in
+            profile.rescueCursorSpeed = profile.rescueCursorSpeed.next
+        }
+    }
+
+    func setBinding(
+        _ action: SystemControlAction,
+        for button: MappableControllerButton,
+        scopeKey: String
+    ) {
+        updateActiveProfile { profile in
+            if scopeKey == ControllerBindingScope.globalKey {
+                if action == .none {
+                    profile.buttonBindings.removeValue(forKey: button.rawValue)
+                } else {
+                    profile.buttonBindings[button.rawValue] = action
+                }
+            } else {
+                var overrides = profile.perAppBindings[scopeKey] ?? [:]
+                overrides[button.rawValue] = action
+                profile.perAppBindings[scopeKey] = overrides
+            }
+        }
+    }
+
+    func clearOverride(for button: MappableControllerButton, scopeKey: String) {
+        guard scopeKey != ControllerBindingScope.globalKey else { return }
+        updateActiveProfile { profile in
+            guard var overrides = profile.perAppBindings[scopeKey] else { return }
+            overrides.removeValue(forKey: button.rawValue)
+            if overrides.isEmpty {
+                profile.perAppBindings.removeValue(forKey: scopeKey)
+            } else {
+                profile.perAppBindings[scopeKey] = overrides
+            }
+        }
+    }
+
+    func addOrUpdateMacro(_ macro: ControllerMacro) {
+        guard !macro.keys.isEmpty, macro.action != .none else { return }
+        updateActiveProfile { profile in
+            if let idx = profile.customMacros.firstIndex(where: { $0.id == macro.id }) {
+                profile.customMacros[idx] = macro
+            } else {
+                profile.customMacros.append(macro)
+            }
+        }
+    }
+
+    func removeMacro(id: UUID) {
+        updateActiveProfile { profile in
+            profile.customMacros.removeAll { $0.id == id }
+        }
+    }
+
+    func resetBindings(forScopeKey scopeKey: String) {
+        updateActiveProfile { profile in
+            if scopeKey == ControllerBindingScope.globalKey {
+                profile.buttonBindings = ControllerProfile.defaultBindings(for: profile.modelName)
+                profile.customMacros.removeAll { $0.scopeKey == ControllerBindingScope.globalKey }
+            } else {
+                if let defaults = ControllerProfile.defaultPerAppBindings()[scopeKey] {
+                    profile.perAppBindings[scopeKey] = defaults
+                } else {
+                    profile.perAppBindings.removeValue(forKey: scopeKey)
+                }
+                profile.customMacros.removeAll { $0.scopeKey == scopeKey }
+                if scopeKey == ControllerBindingScope.infuseKey {
+                    profile.customMacros.append(contentsOf: InfuseTrackComboSlot.defaultMacros)
+                }
+            }
+        }
+    }
+
+    private func updateActiveProfile(_ mutate: (inout ControllerProfile) -> Void) {
+        if let idx = profiles.firstIndex(where: { $0.id == activeProfileID }) {
+            mutate(&profiles[idx])
+        } else {
+            var created = activeProfile
+            mutate(&created)
+            profiles.append(created)
+            activeProfileID = created.id
+        }
+        saveProfiles()
+        onActiveProfileChanged?(activeProfile)
+    }
+
+    // MARK: - iCloud Drive & Manual JSON Export / Import
+
+    @discardableResult
+    func exportToICloudDrive(
+        settings: AppSettingsStore,
+        customApps: [CustomHubApp]
+    ) -> String {
+        refreshICloudStatus()
+        guard isICloudDriveAvailable else {
+            lastSyncSummary = tr("iCloud Drive is not available on this Mac.", "iCloud Drive no está disponible en este Mac.")
+            return lastSyncSummary
+        }
+
+        do {
+            try FileManager.default.createDirectory(at: iCloudFolderURL, withIntermediateDirectories: true)
+            let data = try encodeDocument(settings: settings, customApps: customApps)
+            try data.write(to: iCloudConfigFileURL, options: .atomic)
+            let formatted = Date().formatted(date: .abbreviated, time: .shortened)
+            lastSyncSummary = tr("Synced to iCloud Drive/Slumber (\(formatted))", "Sincronizado en iCloud Drive/Slumber (\(formatted))")
+            return tr("Settings and profiles saved to iCloud Drive/Slumber/slumber-config.json", "Configuración y perfiles guardados en iCloud Drive/Slumber/slumber-config.json")
+        } catch {
+            lastSyncSummary = tr("Could not save to iCloud Drive: \(error.localizedDescription)", "Error al guardar en iCloud Drive: \(error.localizedDescription)")
+            return lastSyncSummary
+        }
+    }
+
+    func importFromICloudDrive(
+        into settings: AppSettingsStore,
+        packageManager: PackageManagerService
+    ) -> String {
+        refreshICloudStatus()
+        guard FileManager.default.fileExists(atPath: iCloudConfigFileURL.path) else {
+            return tr("No slumber-config.json file exists in iCloud Drive/Slumber yet.", "No existe todavía ningún archivo slumber-config.json en iCloud Drive/Slumber.")
+        }
+        return importDocument(from: iCloudConfigFileURL, into: settings, packageManager: packageManager)
+    }
+
+    func exportJSONWithSavePanel(
+        settings: AppSettingsStore,
+        customApps: [CustomHubApp]
+    ) -> String? {
+        let panel = NSSavePanel()
+        panel.title = tr("Export Slumber Settings and Profiles", "Exportar configuración y perfiles de Slumber")
+        panel.nameFieldStringValue = "slumber-config.json"
+        panel.allowedContentTypes = [.json]
+        panel.canCreateDirectories = true
+
+        guard panel.runModal() == .OK, let destination = panel.url else { return nil }
+        do {
+            let data = try encodeDocument(settings: settings, customApps: customApps)
+            try data.write(to: destination, options: .atomic)
+            return tr("JSON backup exported to \(destination.lastPathComponent)", "Backup JSON exportado en \(destination.lastPathComponent)")
+        } catch {
+            return tr("Could not export JSON: \(error.localizedDescription)", "Error exportando JSON: \(error.localizedDescription)")
+        }
+    }
+
+    func importJSONWithOpenPanel(
+        into settings: AppSettingsStore,
+        packageManager: PackageManagerService
+    ) -> String? {
+        let panel = NSOpenPanel()
+        panel.title = tr("Import Slumber Settings and Profiles", "Importar configuración y perfiles de Slumber")
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+
+        guard panel.runModal() == .OK, let source = panel.url else { return nil }
+        return importDocument(from: source, into: settings, packageManager: packageManager)
+    }
+
+    func revealICloudFolderInFinder() {
+        try? FileManager.default.createDirectory(at: iCloudFolderURL, withIntermediateDirectories: true)
+        if FileManager.default.fileExists(atPath: iCloudConfigFileURL.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([iCloudConfigFileURL])
+        } else {
+            NSWorkspace.shared.open(iCloudFolderURL)
+        }
+    }
+
+    // MARK: - Private Persistence
+
+    private func encodeDocument(
+        settings: AppSettingsStore,
+        customApps: [CustomHubApp]
+    ) throws -> Data {
+        let exportedCovers = HubCoverStore.shared.exportBackup()
+        let doc = SlumberCloudConfigDocument(
+            schemaVersion: 4,
+            exportedByAppVersion: PackageManagerService.currentAppVersionIdentifier,
+            updatedAt: Date(),
+            selectedPalette: settings.selectedPalette.rawValue,
+            animatedBackdropsEnabled: settings.animatedBackdropsEnabled,
+            hubItemOrder: settings.hubItemOrder.isEmpty ? nil : settings.hubItemOrder,
+            pinnedHubItemIDs: settings.pinnedHubItemIDs.isEmpty ? nil : settings.pinnedHubItemIDs,
+            launchInFullScreen: settings.launchInFullScreen,
+            displayModePreference: settings.displayModePreference.rawValue,
+            forceExternalAppsFullScreen: settings.forceExternalAppsFullScreen,
+            captureHomeButton: settings.captureHomeButton,
+            infuseGyroMouseEnabled: settings.infuseGyroMouseEnabled,
+            youtubeEnginePreference: settings.youtubeEnginePreference?.rawValue,
+            isIntegratedYouTubeInstalled: settings.isIntegratedYouTubeInstalled,
+            isSpotifyModuleInstalled: settings.isSpotifyModuleInstalled,
+            spotifyAudioReceiver: settings.spotifyAudioReceiver?.rawValue,
+            spotifyClientID: settings.spotifyClientID.isEmpty ? nil : settings.spotifyClientID,
+            packageInstallDirectoryPath: settings.customPackageInstallDirectoryPath,
+            youtubeAdBlockerEnabled: settings.youtubeAdBlockerEnabled,
+            autoSyncICloud: autoSyncICloud,
+            activeProfileID: activeProfileID,
+            customApps: customApps,
+            controllerProfiles: profiles,
+            customCovers: exportedCovers.isEmpty ? nil : exportedCovers
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(doc)
+    }
+
+    private func importDocument(
+        from url: URL,
+        into settings: AppSettingsStore,
+        packageManager: PackageManagerService
+    ) -> String {
+        do {
+            let data = try Data(contentsOf: url)
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let doc = try decoder.decode(SlumberCloudConfigDocument.self, from: data)
+
+            if doc.selectedPalette == "carbon_tweed" {
+                settings.selectedPalette = .carbonPatchwork
+            } else if doc.selectedPalette == "carbon_tartan" || doc.selectedPalette == "apple_tv_tweed" {
+                settings.selectedPalette = .carbonTartan
+            } else if let palette = SlumberPalette(rawValue: doc.selectedPalette) {
+                settings.selectedPalette = palette
+            }
+            if let animated = doc.animatedBackdropsEnabled {
+                settings.animatedBackdropsEnabled = animated
+            }
+            if let order = doc.hubItemOrder {
+                settings.hubItemOrder = order
+            }
+            if let pinned = doc.pinnedHubItemIDs {
+                settings.pinnedHubItemIDs = pinned
+            }
+            settings.launchInFullScreen = doc.launchInFullScreen
+            if let mode = DisplayModePreference(rawValue: doc.displayModePreference) {
+                settings.displayModePreference = mode
+            }
+            settings.forceExternalAppsFullScreen = doc.forceExternalAppsFullScreen
+            settings.captureHomeButton = doc.captureHomeButton
+            if let enabled = doc.infuseGyroMouseEnabled {
+                settings.infuseGyroMouseEnabled = enabled
+            }
+            if let rawEngine = doc.youtubeEnginePreference {
+                settings.youtubeEnginePreference = YouTubeEnginePreference(rawValue: rawEngine)
+            } else if doc.schemaVersion >= 2 {
+                settings.youtubeEnginePreference = nil
+            }
+            if let integratedInstalled = doc.isIntegratedYouTubeInstalled {
+                settings.isIntegratedYouTubeInstalled = integratedInstalled
+                packageManager.setIntegratedYouTubeInstalled(integratedInstalled)
+            } else if settings.youtubeEnginePreference == .integrated {
+                settings.isIntegratedYouTubeInstalled = true
+                packageManager.setIntegratedYouTubeInstalled(true)
+            }
+            settings.youtubeAdBlockerEnabled = doc.youtubeAdBlockerEnabled
+            if let spotifyInstalled = doc.isSpotifyModuleInstalled {
+                settings.isSpotifyModuleInstalled = spotifyInstalled
+                packageManager.setSpotifyModuleInstalled(spotifyInstalled)
+            }
+            if let rawReceiver = doc.spotifyAudioReceiver {
+                settings.spotifyAudioReceiver = SpotifyAudioReceiverPreference(rawValue: rawReceiver)
+            }
+            if let importedClientID = doc.spotifyClientID {
+                settings.spotifyClientID = importedClientID
+            }
+            if let installDir = doc.packageInstallDirectoryPath {
+                settings.customPackageInstallDirectoryPath = installDir
+                packageManager.customInstallDirectoryPath = settings.customPackageInstallDirectoryPath
+            }
+            if let autoSync = doc.autoSyncICloud {
+                autoSyncICloud = autoSync
+            }
+
+            if !doc.controllerProfiles.isEmpty {
+                profiles = doc.controllerProfiles
+                if let savedActiveID = doc.activeProfileID,
+                   profiles.contains(where: { $0.id == savedActiveID }) {
+                    activeProfileID = savedActiveID
+                } else if !profiles.contains(where: { $0.id == activeProfileID }), let first = profiles.first {
+                    activeProfileID = first.id
+                }
+                saveProfiles()
+                onActiveProfileChanged?(activeProfile)
+            }
+
+            let customResult = packageManager.replaceCustomApps(doc.customApps)
+            let importedCoversCount = doc.customCovers.map { HubCoverStore.shared.importBackup($0) } ?? 0
+            refreshICloudStatus()
+            let skippedNote = customResult.skippedMissing > 0
+                ? tr(" (\(customResult.skippedMissing) custom app(s) not installed on this Mac)", " (\(customResult.skippedMissing) app(s) propia(s) no instalada(s) en este Mac)")
+                : ""
+            let coversNote = importedCoversCount > 0 ? tr(", \(importedCoversCount) cover(s)", ", \(importedCoversCount) carátula(s)") : ""
+            return tr("Imported \(doc.controllerProfiles.count) profile(s), all settings, \(customResult.imported) app(s)\(coversNote)\(skippedNote)", "Importados \(doc.controllerProfiles.count) perfil(es), todos los ajustes, \(customResult.imported) app(s)\(coversNote)\(skippedNote)")
+        } catch {
+            return tr("Could not import JSON: \(error.localizedDescription)", "No se pudo importar el JSON: \(error.localizedDescription)")
+        }
+    }
+
+    private func loadProfiles() {
+        if let data = UserDefaults.standard.data(forKey: Self.profilesKey),
+           let decoded = try? JSONDecoder().decode([ControllerProfile].self, from: data),
+           !decoded.isEmpty {
+            profiles = decoded
+            activeProfileID = decoded.first?.id ?? ControllerProfile.fallbackProfile.id
+        } else {
+            let ultimate2 = ControllerProfile.defaultTemplate(for: "8BitDo Ultimate 2")
+            profiles = [ultimate2]
+            activeProfileID = ultimate2.id
+            saveProfiles()
+        }
+    }
+
+    private func saveProfiles() {
+        if let data = try? JSONEncoder().encode(profiles) {
+            UserDefaults.standard.set(data, forKey: Self.profilesKey)
+        }
+    }
+}
