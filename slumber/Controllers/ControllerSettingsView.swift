@@ -19,9 +19,9 @@ enum ControllerPickerChoice: Equatable, Hashable, Sendable {
     }
 }
 
-/// Editor visual de mandos inspirado en Yuzu: el mando 3D interactivo ocupa el centro con
-/// todos los botones dispuestos alrededor. Pulsar cualquier caja (con ratón o mando) o usar
-/// «Detectar botón» ilumina y enfoca el botón en el 3D y abre el menú desplegable de acciones.
+/// Visual controller editor inspired by Yuzu: the interactive 3D controller sits in the center with
+/// all buttons arranged around it. Clicking any box (with a mouse or controller) or using
+/// "Detect Button" highlights and focuses the button in 3D and opens the action dropdown.
 struct ControllerSettingsView: View {
     @Bindable var settings: AppSettingsStore
     let gamepadManager: GamepadManager
@@ -42,7 +42,7 @@ struct ControllerSettingsView: View {
     @State private var cameraPreset: Gamepad3DCameraPreset = .autoFocus
     @State private var autoFocusLabel: String?
 
-    // Estado del editor/creador de macros personalizadas
+    // State for the editor/custom macro creator
     @State private var isMacroEditorVisible: Bool = false
     @State private var editingMacroID: UUID?
     @State private var draftMacroKeys: [MacroTriggerKey] = []
@@ -124,7 +124,7 @@ struct ControllerSettingsView: View {
                 draftMacroKeys = []
                 gamepadManager.onCaptureMacroKeys = { pressed in
                     let ordered = MacroTriggerKey.allCases.filter { pressed.contains($0) }
-                    // Mantiene el combo más amplio pulsado simultáneamente (hasta 3 botones)
+                    // Holds the widest combo simultaneously (up to 3 buttons)
                     if ordered.count >= draftMacroKeys.count && ordered.count <= 3 {
                         draftMacroKeys = ordered
                     }
@@ -344,7 +344,7 @@ struct ControllerSettingsView: View {
 
     private var yuzuCanvas: some View {
         HStack(spacing: 16) {
-            // Columna izquierda: hombros izq, L3, PL y combos View ↑↓
+            // Left column: left shoulders, L3, PL, and View ↑↓ combos
             VStack(spacing: 12) {
                 groupCard(tr("Left Shoulder Buttons", "Hombros izq.")) {
                     bindingBox(.lb)
@@ -367,7 +367,7 @@ struct ControllerSettingsView: View {
             }
             .frame(width: 242)
 
-            // Columna central: botones centrales + mando 3D en vivo
+            // Center column: center buttons + live 3D controller
             VStack(spacing: 12) {
                 HStack(spacing: 10) {
                     bindingBox(.view, compact: true)
@@ -478,7 +478,7 @@ struct ControllerSettingsView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            // Columna derecha: hombros der, A/B/X/Y, R3, PR y combos View ←→
+            // Right column: right shoulders, A/B/X/Y, R3, PR, and View ←→ combos
             VStack(spacing: 12) {
                 groupCard(tr("Right Shoulder Buttons", "Hombros der.")) {
                     bindingBox(.rb)
@@ -815,7 +815,7 @@ struct ControllerSettingsView: View {
                     .buttonStyle(.plain)
                 }
 
-                // 1. Selección / grabación de botones de la macro
+                // 1. Select / record macro buttons
                 HStack(spacing: 10) {
                     Text(draftMacroKeys.isEmpty ? tr("No buttons selected yet", "Ningún botón elegido aún") : draftMacroKeys.map(\.label).joined(separator: " + "))
                         .font(.system(size: 15, weight: .heavy, design: .default))
@@ -864,7 +864,7 @@ struct ControllerSettingsView: View {
                     }
                 }
 
-                // 2. Modo de activación
+                // 2. Activation mode
                 HStack(spacing: 10) {
                     Text(tr("Trigger:", "Activación:"))
                         .font(.system(size: 12.5, weight: .bold, design: .default))
@@ -895,7 +895,7 @@ struct ControllerSettingsView: View {
                     .buttonStyle(.plain)
                 }
 
-                // 3. Acción a ejecutar
+                // 3. Action to execute
                 HStack {
                     Text(tr("Action:", "Acción:"))
                         .font(.system(size: 12.5, weight: .bold, design: .default))

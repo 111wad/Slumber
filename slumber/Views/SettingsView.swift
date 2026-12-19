@@ -247,7 +247,7 @@ struct SettingsView: View {
         let previewShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
 
         return VStack(alignment: .leading, spacing: 12) {
-            // Vista previa real del fondo procedural y la tipografía del tema
+            // Live preview of the theme's procedural background and typography
             ZStack {
                 SlumberBackdrop(theme: previewTheme, animate: false, isPreview: true)
                     .drawingGroup(opaque: true)

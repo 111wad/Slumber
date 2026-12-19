@@ -58,8 +58,8 @@ final class AccessibilityControlService {
             NSWorkspace.shared.open(url)
         }
 
-        // Si Slumber se ejecuta desde Xcode (DerivedData), no está en /Applications:
-        // revelamos el bundle exacto en Finder para poder arrastrarlo directamente a la lista de Accesibilidad.
+        // If Slumber is running from Xcode (DerivedData), it is not in /Applications:
+        // reveal the exact bundle in Finder so it can be dragged directly into the Accessibility list.
         let appURL = Bundle.main.bundleURL
         if !appURL.path.hasPrefix("/Applications/") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
@@ -71,7 +71,7 @@ final class AccessibilityControlService {
 
     // MARK: - Auto Fullscreen on External Apps
 
-    /// Intenta pasar a pantalla completa nativa la ventana principal de la app recién lanzada (Infuse, Plex HTPC, apps propias).
+    /// Tries to put the main window of a newly launched app (Infuse, Plex HTPC, custom apps) into native full screen.
     func forceFullScreen(bundleIdentifier: String) {
         refreshPermissionStatus()
         guard isAccessibilityGranted else { return }
@@ -80,7 +80,7 @@ final class AccessibilityControlService {
         let isChromiumBased = (bundleIdentifier == AppLauncherService.vacuumTubeBundleID
             || bundleIdentifier == AppLauncherService.braveBundleID)
         fullScreenTask = Task { @MainActor [weak self] in
-            // Esperamos hasta ~6 s a que la app cree su ventana principal (dando margen extra a Electron/Chromium en arranque limpio).
+                // Wait up to ~6 s for the app to create its main window (allowing extra time for a clean Electron/Chromium startup).
             for attempt in 0..<18 {
                 if Task.isCancelled { return }
                 let initialDelay = isChromiumBased ? 900 : 550
@@ -93,7 +93,7 @@ final class AccessibilityControlService {
                     continue
                 }
 
-                // Aseguramos que la app siga al frente antes de manipular su ventana
+                // Ensure the app is still in front before manipulating its window
                 if NSWorkspace.shared.frontmostApplication?.bundleIdentifier != bundleIdentifier {
                     continue
                 }
@@ -103,7 +103,7 @@ final class AccessibilityControlService {
                         return
                     }
 
-                    // 1) Intento directo vía atributo AXFullScreen
+                    // 1) Direct attempt via the AXFullScreen attribute
                     let axResult = AXUIElementSetAttributeValue(
                         window,
                         "AXFullScreen" as CFString,
@@ -116,7 +116,7 @@ final class AccessibilityControlService {
                         }
                     }
 
-                    // 2) Botón verde nativo (muy fiable en apps Mac Catalyst como Infuse)
+                    // 2) Native green button (very reliable in Mac Catalyst apps such as Infuse)
                     if Self.pressFullScreenButton(on: window) {
                         try? await Task.sleep(for: .milliseconds(420))
                         if Self.isWindowFullScreen(window) {
@@ -124,7 +124,7 @@ final class AccessibilityControlService {
                         }
                     }
 
-                    // 3) Respaldo estándar de macOS: Ctrl + Cmd + F
+                    // 3) Standard macOS fallback: Ctrl + Cmd + F
                     Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_F), flags: [.maskControl, .maskCommand])
                     return
                 }
@@ -132,7 +132,7 @@ final class AccessibilityControlService {
         }
     }
 
-    /// Alterna pantalla completa en la app que esté actualmente en primer plano (atajo de mando o botón remapeado).
+    /// Toggles full screen in the app currently in the foreground (controller shortcut or remapped button).
     func toggleFrontmostAppFullScreen() {
         refreshPermissionStatus()
         guard isAccessibilityGranted else { return }
@@ -161,8 +161,8 @@ final class AccessibilityControlService {
         }
     }
 
-    /// Cierra limpiamente la aplicación externa que esté al frente (nunca cierra Slumber ni procesos críticos de macOS).
-    /// Devuelve el nombre de la app cerrada si se envió la orden de cierre.
+    /// Cleanly closes the external app in front (never closes Slumber or critical macOS processes).
+    /// Returns the name of the closed app if a close command was sent.
     func quitFrontmostExternalApp() -> String? {
         guard let front = NSWorkspace.shared.frontmostApplication,
               let bundleID = front.bundleIdentifier else {
@@ -185,7 +185,7 @@ final class AccessibilityControlService {
         return appName
     }
 
-    // MARK: - Parte 4: Control con mando para Infuse y Plex HTPC + puntero de rescate
+    // MARK: - Part 4: Infuse and Plex HTPC Controller Support + Rescue Pointer
 
     static let infuseBundleID = "com.firecore.infuse"
 
@@ -236,8 +236,8 @@ final class AccessibilityControlService {
         }
     }
 
-    /// Mapeo limpio para VacuumTube cuando `controller_support` está desactivado en su `config.json`:
-    /// evita que `Menú`, `View` o `L3` alteren el volumen interno de VacuumTube y deja esos botones 100 % para Slumber.
+    /// Clean mapping for VacuumTube when `controller_support` is disabled in its `config.json`:
+    /// prevents `Menu`, `View`, or `L3` from changing VacuumTube's internal volume and leaves those buttons fully available to Slumber.
     private func handleVacuumTubeAction(_ action: GamepadAction) {
         switch action {
         case .up:
@@ -261,17 +261,17 @@ final class AccessibilityControlService {
         case .rightShoulder:
             Self.postKeyPress(keyCode: CGKeyCode(kVK_RightArrow))
         case .rightStickClick:
-            // Atajo de pulsación larga en VacuumTube (`keybinds.js`): abre menú contextual del vídeo (Ver más tarde, cola, canal…).
+            // VacuumTube long-press shortcut (`keybinds.js`): opens the video's context menu (Watch Later, queue, channel…).
             Self.postKeyPress(keyCode: CGKeyCode(kVK_Return), flags: .maskShift)
         case .share:
-            // Atajo nativo de VacuumTube para alternar subtítulos (CC).
+            // Native VacuumTube shortcut for toggling subtitles (CC).
             Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_C))
         case .leftTrigger, .rightTrigger, .menu, .options, .home, .profile, .l4, .r4, .pl, .pr:
             break
         }
     }
 
-    /// Ejecuta acciones específicas de YouTube / VacuumTube asignadas en el perfil de YouTube TV.
+    /// Executes YouTube / VacuumTube-specific actions assigned in the YouTube TV profile.
     func performYouTubeAction(_ action: SystemControlAction) {
         guard isAccessibilityGranted,
               let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
@@ -300,8 +300,8 @@ final class AccessibilityControlService {
         }
     }
 
-    /// Ejecuta acciones propias de Infuse enviando sus atajos de teclado oficiales para macOS (Firecore).
-    /// Solo actúa si Infuse está al frente y Slumber tiene permiso de Accesibilidad.
+    /// Executes Infuse-specific actions by sending its official macOS keyboard shortcuts (Firecore).
+    /// Acts only when Infuse is in front and Slumber has Accessibility permission.
     func performInfuseAction(_ action: SystemControlAction) {
         guard isAccessibilityGranted,
               NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.infuseBundleID else {
@@ -361,8 +361,8 @@ final class AccessibilityControlService {
         }
     }
 
-    /// Ejecuta acciones propias de Plex HTPC enviando los atajos de su mapa de teclado nativo (`keyboard.json`).
-    /// Solo actúa si Plex HTPC está al frente y Slumber tiene permiso de Accesibilidad.
+    /// Executes Plex HTPC-specific actions by sending shortcuts from its native keymap (`keyboard.json`).
+    /// Acts only when Plex HTPC is in front and Slumber has Accessibility permission.
     func performPlexHTPCAction(_ action: SystemControlAction) {
         guard isAccessibilityGranted,
               NSWorkspace.shared.frontmostApplication?.bundleIdentifier == AppLauncherService.plexHTPCBundleID else {
@@ -417,8 +417,8 @@ final class AccessibilityControlService {
             return
         }
 
-        // Plex conserva el clic directo con R3/RT. En Infuse, R3 es una acción remapeable y R2
-        // se reserva como modificador para los combos de audio y subtítulos.
+        // Plex keeps direct click on R3/RT. In Infuse, R3 is remappable and R2
+        // is reserved as a modifier for audio and subtitle combos.
         let triggerPressed = snapshot.rightTrigger > 0.65
         let stickClicked = snapshot.rightStickClick
         let isInfuseFrontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.infuseBundleID
@@ -434,7 +434,7 @@ final class AccessibilityControlService {
         let magnitude = hypot(rx, ry)
 
         if magnitude >= 0.20 {
-            rightStickVector = CGPoint(x: rx, y: -ry) // Y invertida para coordenadas de pantalla macOS
+        rightStickVector = CGPoint(x: rx, y: -ry) // Y inverted for macOS screen coordinates
         } else {
             rightStickVector = .zero
         }
@@ -466,7 +466,7 @@ final class AccessibilityControlService {
             return copysign(min(magnitude - threshold, 75), rate)
         }
 
-        // El giro Y mueve el puntero a izquierda/derecha; giro X arriba/abajo.
+        // Y rotation moves the pointer left/right; X rotation moves it up/down.
         gyroCursorRate = CGPoint(
             x: removeDeadZone(sample.gyroYDegreesPerSecond),
             y: -removeDeadZone(sample.gyroXDegreesPerSecond)
@@ -498,12 +498,12 @@ final class AccessibilityControlService {
                 let dx: Double
                 let dy: Double
                 if usesGyro {
-                    // Convierte grados/segundo a puntos por tick a 60 Hz.
+        // Converts degrees/second to points per tick at 60 Hz.
                     let tickSeconds = 1.0 / 60.0
                     dx = vec.x * self.gyroMouseSensitivity * tickSeconds
                     dy = vec.y * self.gyroMouseSensitivity * tickSeconds
                 } else {
-                    // Curva suave del stick: precisión en inclinaciones cortas, velocidad al límite.
+                    // Smooth stick curve: precision for small tilts, speed near the limit.
                     let speed = self.rescueCursorSpeed * pow(min(mag, 1.0), 1.65)
                     dx = (vec.x / mag) * speed
                     dy = (vec.y / mag) * speed
@@ -572,10 +572,10 @@ final class AccessibilityControlService {
         case normal   // ⇧⌘[
     }
 
-    /// Dispara los atajos de velocidad de Infuse de forma compatible con teclados Español ISO y ANSI US:
-    /// 1) Primero intenta pulsar el ítem real del menú de Infuse vía `AXMenuBar` (independiente del layout de teclado).
-    /// 2) Si no está en `AXMenuBar`, traduce el carácter `[` o `]` con `UCKeyTranslate` sobre el layout activo
-    ///    para evitar caer en la tecla muerta `` ` `` / `^` del teclado Español ISO.
+    /// Triggers Infuse's speed shortcuts in a way that works with Spanish ISO and ANSI US keyboards:
+    /// 1) First tries to press the actual Infuse menu item through `AXMenuBar` (independent of keyboard layout).
+    /// 2) If it is not in `AXMenuBar`, translates the `[` or `]` character with `UCKeyTranslate` using the active layout
+    ///    to avoid hitting the `` ` `` / `^` dead key on a Spanish ISO keyboard.
     private static func performInfuseSpeedShortcut(_ shortcut: InfuseSpeedShortcut) {
         let targetChar: String = (shortcut == .increase) ? "]" : "["
         let wantsCommand: Bool = (shortcut == .normal)

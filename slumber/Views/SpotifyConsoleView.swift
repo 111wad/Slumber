@@ -68,7 +68,7 @@ final class SpotifyConsoleController {
     var selectedTab: SpotifyConsoleTab = .home
     var focusZone: SpotifyFocusZone = .sidebar
     var contentIndex: Int = 0
-    var detailIndex: Int = 0 // 0 = Reproducir, 1 = Aleatorio, 2+ = pistas
+    var detailIndex: Int = 0 // 0 = Play, 1 = Shuffle, 2+ = tracks
     var keyRow: Int = 0
     var keyCol: Int = 0
     var nowPlayingControl: SpotifyNowPlayingControl = .playPause
@@ -102,7 +102,7 @@ final class SpotifyConsoleController {
             return
         }
 
-        // Controles globales de reproducción mientras navegas por la consola de Spotify
+        // Global playback controls while navigating the Spotify console
         switch action {
         case .secondary: // X
             if !isEditingTextField {
@@ -214,7 +214,7 @@ final class SpotifyConsoleController {
             }
         case .confirm:
             activateContentItem(at: contentIndex, service: service)
-        case .tertiary: // Y -> añadir pista a la cola
+        case .tertiary: // Y -> add track to queue
             if let track = trackAtContentIndex(contentIndex, service: service) {
                 Task { _ = await service.addToQueue(track) }
             }
@@ -268,7 +268,7 @@ final class SpotifyConsoleController {
                     Task { await service.playTrack(track, inContextURI: collection.uri) }
                 }
             }
-        case .tertiary: // Y -> añadir a la cola
+        case .tertiary: // Y -> add to queue
             let idx = detailIndex - 2
             if service.selectedCollectionTracks.indices.contains(idx) {
                 let track = service.selectedCollectionTracks[idx]
@@ -337,7 +337,7 @@ final class SpotifyConsoleController {
 
     private func handleNowPlayingAction(_ action: GamepadAction, service: SpotifyService) {
         if isShowingDevicePicker {
-            let totalRows = service.devices.count + 1 // última fila = iniciar/actualizar receptor local
+            let totalRows = service.devices.count + 1 // last row = start/update local receiver
             switch action {
             case .up:
                 if devicePickerIndex > 0 { devicePickerIndex -= 1 }
@@ -419,7 +419,7 @@ final class SpotifyConsoleController {
         case .search:
             return service.searchTracks.count + service.searchCollections.count
         case .devices:
-            // 0 = Iniciar/actualizar receptor local, 1 = Calidad de audio, 2...N+1 = dispositivos, N+2 = Desconectar
+            // 0 = Start/update local receiver, 1 = Audio quality, 2...N+1 = devices, N+2 = Disconnect
             return 3 + service.devices.count
         }
     }
@@ -496,8 +496,8 @@ final class SpotifyConsoleController {
     }
 }
 
-/// Interfaz nativa 10-foot de Spotify dentro de Slumber (estilo consola / Apple TV).
-/// 100 % navegable con mando, teclado y ratón. Usa la paleta activa con acento verde Spotify `#1DB954`.
+/// Native 10-foot Spotify interface inside Slumber (console / Apple TV style).
+/// Fully navigable with a gamepad, keyboard, and mouse. Uses the active palette with Spotify green accent `#1DB954`.
 struct SpotifyConsoleView: View {
     private static let spotifyGreen = Color(hex: 0x1DB954)
 

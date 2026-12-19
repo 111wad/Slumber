@@ -12,7 +12,7 @@ enum ExternalAppTarget: String, Sendable, Equatable {
         case .steamBigPicture:
             ["com.valvesoftware.steam"]
         case .plex:
-            // Estrictamente Plex HTPC (tv.plex.htpc). Nunca se confunde con Plex de escritorio ni con Plex Media Server.
+// Strictly Plex HTPC (tv.plex.htpc). Never confuse it with Plex desktop or Plex Media Server.
             ["tv.plex.htpc"]
         case .infuse:
             ["com.firecore.infuse"]
@@ -38,7 +38,7 @@ enum ExternalAppTarget: String, Sendable, Equatable {
         }
     }
 
-    /// Steam Big Picture entra en passthrough estricto para no interferir nunca con Steam Input ni juegos.
+/// Steam Big Picture enters strict passthrough so it never interferes with Steam Input or games.
     var usesStrictPassthrough: Bool {
         self == .steamBigPicture
     }
@@ -61,8 +61,8 @@ final class AppLauncherService {
     nonisolated static let vacuumTubeAppPath = "/Applications/VacuumTube.app"
     nonisolated static let spotifastBundleID = "rocks.spotifast.Spotifast"
     nonisolated static let spotifyBundleID = "com.spotify.client"
-    /// Sobrescrituras de Qt que pueden alterar el DPI que recibe Plex HTPC.
-    /// Al abrir Plex dejamos que Qt/macOS utilicen la escala nativa de la pantalla.
+/// Qt overrides that can alter the DPI received by Plex HTPC.
+/// When opening Plex, let Qt/macOS use the display's native scaling.
     private static let qtDisplayScalingEnvironmentVariables: Set<String> = [
         "QT_SCALE_FACTOR",
         "QT_SCREEN_SCALE_FACTORS",
@@ -74,7 +74,7 @@ final class AppLauncherService {
         "QT_SCALE_FACTOR_ROUNDING_POLICY",
     ]
 
-    /// Comprueba rápidamente si una ruta bajo `/Volumes/<Disco>` pertenece a un volumen realmente montado.
+    /// Quickly checks whether a path under `/Volumes/<Disk>` belongs to a volume that is actually mounted.
     nonisolated static func isExternalDirectoryAccessible(_ path: String?) -> Bool {
         guard let path, !path.isEmpty else { return false }
         let normalized = (path as NSString).standardizingPath
@@ -153,23 +153,23 @@ final class AppLauncherService {
     var resolvedPlexDisplayName: String = "Plex HTPC"
     var customInstallDirectoryPath: String?
 
-    /// Cache de iconos reales (.icns) extraídos de /Applications para las tarjetas del Hub.
+    /// Cache of real icons (.icns) extracted from /Applications for Hub cards.
     var appIcons: [ExternalAppTarget: NSImage] = [:]
     var customAppIcons: [String: NSImage] = [:]
 
-    /// Notificación cuando cambia el estado de passthrough para que GamepadManager desactive/active atajos globales.
+    /// Notification when passthrough state changes so GamepadManager can disable/enable global shortcuts.
     @ObservationIgnored var onPassthroughChange: ((Bool) -> Void)?
 
-    /// Pausa la escucha antes de abrir una app externa y la reactiva cuando esta se activa.
+    /// Pauses listening before opening an external app and resumes when that app becomes active.
     @ObservationIgnored var onControllerInputSuspensionChange: ((Bool) -> Void)?
 
-    /// Notificación cuando cambia la app controlada en primer plano (Infuse o Plex HTPC).
+    /// Notification when the controlled foreground app changes (Infuse or Plex HTPC).
     @ObservationIgnored var onControlledMediaAppChange: ((Bool) -> Void)?
 
-    /// Notificación tras lanzar una app externa que debe abrirse en pantalla completa automática.
+    /// Notification after launching an external app that should automatically open in full screen.
     @ObservationIgnored var onRequestAutoFullScreen: ((String) -> Void)?
 
-    /// Notificación cuando Slumber recupera foco real para reactivar la vista y el mando sin hacer clic.
+    /// Notification when Slumber regains actual focus so the view and controller can reactivate without a click.
     @ObservationIgnored var onFocusRestored: (() -> Void)?
 
     @ObservationIgnored private var workspaceObservers: [NSObjectProtocol] = []
@@ -300,10 +300,10 @@ final class AppLauncherService {
         )
     }
 
-    /// Arranca Spotifast o Spotify en segundo plano para actuar como receptor Spotify Connect
-    /// sin robar el foco a Slumber ni modificar ninguna app externa.
-    /// Nota: Spotifast (eframe/egui) se lanza con `-g` sin `-j` para que inicialice su bucle/librespot
-    /// en segundo plano en vez de quedar congelado oculto.
+    /// Starts Spotifast or Spotify in the background as a Spotify Connect receiver
+    /// without stealing focus from Slumber or modifying any external app.
+    /// Note: Spotifast (eframe/egui) launches with `-g` without `-j` so its loop/librespot initializes
+    /// in the background instead of remaining frozen while hidden.
     @discardableResult
     func launchSpotifyAudioReceiverInBackground(
         preference: SpotifyAudioReceiverPreference?,
@@ -378,7 +378,7 @@ final class AppLauncherService {
         )
     }
 
-    /// Motor YouTube 2: Brave en modo app sin bordes + Brave Shields AdBlock + perfil aislado de Slumber.
+    /// YouTube engine 2: Brave in borderless app mode + Brave Shields AdBlock + an isolated Slumber profile.
     func launchBraveYouTubeTV(forceFullScreen: Bool = true) -> LaunchOutcome {
         guard let braveURL = Self.resolvedAppURL(
             bundleIDs: [Self.braveBundleID],
@@ -420,10 +420,10 @@ final class AppLauncherService {
         )
     }
 
-    /// Motor YouTube 3: VacuumTube (Electron + AdBlock + SponsorBlock + DeArrow).
-    /// Integra automáticamente el mando gestionado por Slumber cuando hay permiso de Accesibilidad:
-    /// desactiva `controller_support` en `config.json` (sin tocar `app.asar`) y, si VacuumTube ya
-    /// estaba ejecutándose con su mando interno activo, lo reinicia limpiamente una sola vez.
+    /// YouTube engine 3: VacuumTube (Electron + AdBlock + SponsorBlock + DeArrow).
+    /// Automatically integrates Slumber-managed controller input when Accessibility permission is available:
+    /// disables `controller_support` in `config.json` (without touching `app.asar`) and, if VacuumTube was already
+    /// running with its internal controller active, restarts it cleanly once.
     func launchVacuumTube(
         forceFullScreen: Bool = true,
         accessibilityGranted: Bool = false
@@ -452,7 +452,7 @@ final class AppLauncherService {
             } else {
                 refreshVacuumTubeStatus(accessibilityGranted: accessibilityGranted)
                 if isVacuumTubeRestartNeeded {
-                    // Reinicio transparente único para aplicar `controller_support: false` sin intervención del usuario.
+                    // One transparent restart to apply `controller_support: false` without user intervention.
                     if lastLaunchedExternalBundleID == Self.vacuumTubeBundleID {
                         lastLaunchedExternalBundleID = nil
                     }
@@ -475,9 +475,9 @@ final class AppLauncherService {
             return .failed(message: tr("Could not open VacuumTube.", "No se pudo abrir VacuumTube."))
         }
 
-        // En una instalación limpia donde `config.json` aún no existía, dejamos que Electron cree primero
-        // su configuración completa por defecto (evitando pantalla gris en el primer arranque) y después
-        // parcheamos `controller_support: false` y reiniciamos una sola vez de forma limpia.
+        // On a clean install where `config.json` did not exist yet, let Electron first create
+        // its complete default configuration (avoiding a gray screen on first launch), then
+        // patch `controller_support: false` and restart cleanly once.
         if accessibilityGranted && !alreadyRunning && !hasExistingConfig {
             for _ in 0..<24 {
                 try? await Task.sleep(for: .milliseconds(125))
@@ -528,8 +528,8 @@ final class AppLauncherService {
         let running = !NSRunningApplication.runningApplications(withBundleIdentifier: Self.vacuumTubeBundleID).isEmpty
         var diskNative = Self.readVacuumTubeNativeControllerEnabled()
 
-        // Si VacuumTube está cerrado, ya creó su `config.json` completo y hay permiso de Accesibilidad,
-        // preparamos `controller_support: false` sin pre-crear jamás un `config.json` parcial de 2 claves.
+        // If VacuumTube is closed, it has already created its complete `config.json` and Accessibility permission is available,
+        // prepare `controller_support: false` without ever pre-creating a partial two-key `config.json`.
         if !running && accessibilityGranted && isVacuumTubeInstalled && diskNative != false,
            FileManager.default.fileExists(atPath: Self.vacuumTubeConfigURL.path) {
             if syncVacuumTubeConfigForSlumber() {
@@ -542,7 +542,7 @@ final class AppLauncherService {
 
         if running {
             if vacuumTubeBootNativeControllerEnabled == nil {
-                // VacuumTube lee `config.json` una sola vez al arrancar; por defecto `controller_support` es `true`.
+        // VacuumTube reads `config.json` only once at startup; `controller_support` defaults to `true`.
                 vacuumTubeBootNativeControllerEnabled = diskNative ?? true
             }
         } else {
@@ -555,14 +555,14 @@ final class AppLauncherService {
         updateControlledMediaAppState(frontBundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? activeExternalBundleID)
     }
 
-    /// Desactiva `controller_support` en el `config.json` oficial de VacuumTube (sin tocar `app.asar`).
-    /// Solo restablece `volume` a `100` en la transición desde `controller_support: true` para no pisar ajustes manuales futuros.
+    /// Disables `controller_support` in VacuumTube's official `config.json` (without touching `app.asar`).
+    /// Resets `volume` to `100` only when transitioning from `controller_support: true`, so future manual settings are preserved.
     @discardableResult
     private func syncVacuumTubeConfigForSlumber() -> Bool {
         let url = Self.vacuumTubeConfigURL
         let fm = FileManager.default
 
-        // Nunca pre-creamos un `config.json` incompleto antes de que VacuumTube inicialice sus valores por defecto.
+        // Never pre-create an incomplete `config.json` before VacuumTube initializes its default values.
         guard fm.fileExists(atPath: url.path),
               let data = try? Data(contentsOf: url),
               var dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -658,9 +658,9 @@ final class AppLauncherService {
         lastLaunchedExternalBundleID = nil
         activateSlumberWindowNow()
 
-        // Cuando macOS cierra una app externa en pantalla completa, la animación de cierre del Space
-        // dura ~300–600 ms y a veces entrega el foco final a Finder/Xcode. Reintentamos suavemente
-        // hasta confirmar que Slumber está activa y su ventana es clave.
+        // When macOS closes an external app in full screen, the Space closing animation
+        // lasts ~300–600 ms and sometimes leaves Finder/Xcode with focus. Retry gently
+        // until Slumber is active and its window is key.
         focusRestoreTask?.cancel()
         focusRestoreTask = Task { @MainActor [weak self] in
             let delaysMs = [240, 420, 520]
@@ -727,9 +727,9 @@ final class AppLauncherService {
         }
     }
 
-    /// Lanza la app mediante `/usr/bin/open` sin variables de depuración; para Plex también
-    /// elimina overrides de escala Qt para respetar el DPI nativo de macOS.
-    /// Esto evita que apps Mac Catalyst como Infuse hereden `libViewDebuggerSupport.dylib` al depurar desde Xcode.
+    /// Launches the app through `/usr/bin/open` without debugging variables; for Plex, also
+    /// removes Qt scaling overrides to respect the native macOS DPI.
+    /// This prevents Mac Catalyst apps like Infuse from inheriting `libViewDebuggerSupport.dylib` when debugging from Xcode.
     private func launchCleanViaOpen(target: ExternalAppTarget, appURL: URL) -> LaunchOutcome {
         focusRestoreTask?.cancel()
         let excludedEnvironmentVariables = target == .plex ? Self.qtDisplayScalingEnvironmentVariables : []
@@ -757,7 +757,7 @@ final class AppLauncherService {
         ).isEmpty
         guard !alreadyRunning else { return }
 
-        // `-g` abre Plex Media Server en segundo plano sin robar el foco
+        // `-g` opens Plex Media Server in the background without stealing focus
         _ = runCleanOpen(arguments: ["-g", "-a", serverURL.path])
     }
 
@@ -957,8 +957,8 @@ final class AppLauncherService {
             return
         }
 
-        // Steam sigue siendo dueño del mando aunque un juego hijo (p. ej. FF7 Remake)
-        // pase a primer plano. La sesión solo termina al salir de Steam.
+        // Steam remains the controller owner even when a child game (e.g. FF7 Remake)
+        // comes to the foreground. The session ends only when Steam exits.
         if isSteamSessionActive {
             updateActiveSession(.steamBigPicture)
             return

@@ -24,7 +24,7 @@ static inline float gaussEllipse(float2 p, float2 center, float2 invRadius) {
     return fast::exp(-dot(d, d));
 }
 
-/// Campo escalar orgánico 2D optimizado (4 `valueNoise` + 1 sola evaluación por píxel con `dfdx`/`dfdy`).
+/// Optimized organic 2D scalar field (4 `valueNoise` calls + a single evaluation per pixel with `dfdx`/`dfdy`).
 static inline float lavaHeight(float2 q, float t) {
     float wx = valueNoise(q * 1.45 + float2(t * 0.11, -t * 0.08)) - 0.5;
     float wy = valueNoise(q * 1.45 + float2(-t * 0.09 + 5.2, t * 0.10 + 1.7)) - 0.5;
@@ -37,7 +37,7 @@ static inline float lavaHeight(float2 q, float t) {
 
     float2 qw = q + warp * 0.22;
 
-    // Meseta cálida principal (centro y zona inferior-izquierda) con bordes profundos índigo arriba-izq y derecha
+    // Main warm plateau (center and lower-left area) with deep indigo edges at the upper-left and right
     float h = -0.05;
     h += 0.96 * gaussEllipse(
         qw,
@@ -57,14 +57,14 @@ static inline float lavaHeight(float2 q, float t) {
 
     h += detail * 0.40;
 
-    // Isla cálida superior flotando sobre el mar índigo
+    // Upper warm island floating above the indigo sea
     h += 0.92 * gaussEllipse(
         qw,
         float2(0.02 + 0.055 * fast::cos(t * 0.20 + 0.7), -0.34 + 0.03 * fast::sin(t * 0.22)),
         float2(5.55, 6.66)
     );
 
-    // Cráteres profundos (índigo/magenta) que flotan, se deforman y se funden suavemente
+    // Deep craters (indigo/magenta) that float, deform, and blend softly
     h -= 1.06 * gaussEllipse(
         qw,
         float2(-0.56 + 0.05 * fast::sin(t * 0.23), 0.25 + 0.04 * fast::cos(t * 0.18)),
@@ -97,19 +97,19 @@ static inline float lavaHeight(float2 q, float t) {
 
     float h = lavaHeight(q, t);
 
-    // Derivadas hardware por píxel: antialiasing exacto + sombra papercut direccional analítica sin muestreos extra.
+    // Hardware derivatives per pixel: exact antialiasing + analytical directional papercut shadow with no extra samples.
     float2 gradPx = float2(dfdx(h), dfdy(h));
     float gradPxLen = max(length(gradPx), 1e-5);
     float aa = clamp(gradPxLen * 1.15, 0.0012, 0.020);
 
-    const float3 c0 = float3(0.106, 0.039, 0.247); // #1B0A3F índigo profundo
-    const float3 c1 = float3(0.114, 0.169, 0.549); // #1D2B8C cobalto
-    const float3 c2 = float3(0.376, 0.039, 0.510); // #600A82 morado
+const float3 c0 = float3(0.106, 0.039, 0.247); // #1B0A3F deep indigo
+    const float3 c1 = float3(0.114, 0.169, 0.549); // #1D2B8C cobalt
+    const float3 c2 = float3(0.376, 0.039, 0.510); // #600A82 purple
     const float3 c3 = float3(0.796, 0.035, 0.486); // #CB097C magenta
     const float3 c4 = float3(0.976, 0.435, 0.455); // #F96F74 coral
-    const float3 c5 = float3(0.988, 0.620, 0.220); // #FC9E38 mandarina
-    const float3 c6 = float3(0.988, 0.824, 0.275); // #FCD246 dorado
-    const float3 c7 = float3(0.996, 0.965, 0.608); // #FEF69B crema solar
+    const float3 c5 = float3(0.988, 0.620, 0.220); // #FC9E38 tangerine
+    const float3 c6 = float3(0.988, 0.824, 0.275); // #FCD246 golden
+    const float3 c7 = float3(0.996, 0.965, 0.608); // #FEF69B sun cream
 
     const float t1 = 0.14;
     const float t2 = 0.22;
@@ -140,7 +140,7 @@ static inline float lavaHeight(float2 q, float t) {
     else if (h < t7) { layerIdx = 6; prevT = t6;   nextT = t7; }
     else             { layerIdx = 7; prevT = t7;   nextT = 9.0; }
 
-    // Sombra papercut continua basada en la distancia normalizada al siguiente escalón (cero banding, cero blur)
+    // Continuous papercut shadow based on normalized distance to the next step (no banding, no blur)
     if (layerIdx < 7) {
         float gradUV = max(gradPxLen * safeSize.y, 0.35);
         float distToUpper = max(0.0, (nextT - h) / gradUV);
@@ -152,7 +152,7 @@ static inline float lavaHeight(float2 q, float t) {
         col *= (1.0 - shadow);
     }
 
-    // Bisel luminoso fino en el borde superior del papel recortado
+    // Thin luminous bevel along the top edge of the cut paper
     if (layerIdx > 0) {
         float edge = 1.0 - smoothstep(0.0, max(aa * 2.0, 0.0035), h - prevT);
         col += float3(0.055, 0.05, 0.065) * edge;

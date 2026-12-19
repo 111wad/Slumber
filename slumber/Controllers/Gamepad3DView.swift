@@ -119,7 +119,7 @@ final class Gamepad3DCoordinator {
     private var resetFocusTask: Task<Void, Never>?
     private var reportedFocusLabel: String?
 
-    // Materiales PBR actualizados con la paleta activa
+    // PBR materials updated to match the active palette
     private let shellMaterial = SCNMaterial()
     private let backShellMaterial = SCNMaterial()
     private let accentTrimMaterial = SCNMaterial()
@@ -127,7 +127,7 @@ final class Gamepad3DCoordinator {
     private let stickWellMaterial = SCNMaterial()
     private let ledDotMaterial = SCNMaterial()
 
-    // Nodos animados y posiciones base
+    // Animated nodes and base positions
     private var buttonNodes: [String: (node: SCNNode, basePos: SCNVector3, pressDelta: SCNVector3, material: SCNMaterial)] = [:]
 
     private let leftStickPivot = SCNNode()
@@ -197,7 +197,7 @@ final class Gamepad3DCoordinator {
         cameraNode.position = Self.neutralCameraPosition
         scene.rootNode.addChildNode(cameraNode)
 
-        // Luz principal suave de estudio (arriba-izquierda)
+        // Soft main studio light (upper-left)
         keyLight.type = .directional
         keyLight.intensity = 1080
         keyLight.color = NSColor(srgbRed: 1.0, green: 0.98, blue: 0.96, alpha: 1)
@@ -206,7 +206,7 @@ final class Gamepad3DCoordinator {
         keyNode.eulerAngles = SCNVector3(-0.52, 0.42, 0)
         scene.rootNode.addChildNode(keyNode)
 
-        // Luz de contorno trasera (tinte de la paleta activa)
+        // Rear rim light (active palette tint)
         rimLight.type = .omni
         rimLight.intensity = 820
         let rimNode = SCNNode()
@@ -214,7 +214,7 @@ final class Gamepad3DCoordinator {
         rimNode.position = SCNVector3(3.2, 2.3, -2.8)
         scene.rootNode.addChildNode(rimNode)
 
-        // Luz de relleno inferior izquierda para perfilar agarres
+        // Lower-left fill light to define the grips
         let fillLight = SCNLight()
         fillLight.type = .omni
         fillLight.intensity = 420
@@ -224,7 +224,7 @@ final class Gamepad3DCoordinator {
         fillNode.position = SCNVector3(-3.4, -2.1, 3.2)
         scene.rootNode.addChildNode(fillNode)
 
-        // Luz ambiente equilibrada para leer bien la cara trasera al girar
+        // Balanced ambient light to keep the back easy to see when rotating
         let ambient = SCNLight()
         ambient.type = .ambient
         ambient.intensity = 310
@@ -244,69 +244,69 @@ final class Gamepad3DCoordinator {
         let p = NSBezierPath()
         p.flatness = 0.015
 
-        // Silueta ergonómica continua simétrica (estilo 8BitDo Ultimate 2 / Pro)
+        // Continuous, symmetrical ergonomic silhouette (8BitDo Ultimate 2 / Pro style)
         p.move(to: NSPoint(x: 0.0, y: 0.90))
-        // Hombro superior derecho
+        // Upper right shoulder
         p.curve(
             to: NSPoint(x: 1.30, y: 0.84),
             controlPoint1: NSPoint(x: 0.56, y: 0.92),
             controlPoint2: NSPoint(x: 1.00, y: 0.93)
         )
-        // Mejilla exterior derecha hacia el agarre
+        // Right outer cheek toward the grip
         p.curve(
             to: NSPoint(x: 1.74, y: -0.08),
             controlPoint1: NSPoint(x: 1.62, y: 0.72),
             controlPoint2: NSPoint(x: 1.75, y: 0.36)
         )
-        // Agarre derecho exterior hasta la punta inferior redondeada
+        // Right outer grip down to the rounded bottom tip
         p.curve(
             to: NSPoint(x: 1.54, y: -1.26),
             controlPoint1: NSPoint(x: 1.80, y: -0.58),
             controlPoint2: NSPoint(x: 1.79, y: -1.08)
         )
-        // Punta inferior redondeada del agarre derecho
+        // Rounded bottom tip of the right grip
         p.curve(
             to: NSPoint(x: 1.00, y: -1.18),
             controlPoint1: NSPoint(x: 1.35, y: -1.39),
             controlPoint2: NSPoint(x: 1.11, y: -1.35)
         )
-        // Cara interior del agarre derecho subiendo hacia el puente central
+        // Inner face of the right grip rising toward the center bridge
         p.curve(
             to: NSPoint(x: 0.52, y: -0.70),
             controlPoint1: NSPoint(x: 0.85, y: -0.94),
             controlPoint2: NSPoint(x: 0.72, y: -0.72)
         )
-        // Puente inferior central
+        // Lower center bridge
         p.curve(
             to: NSPoint(x: -0.52, y: -0.70),
             controlPoint1: NSPoint(x: 0.18, y: -0.68),
             controlPoint2: NSPoint(x: -0.18, y: -0.68)
         )
-        // Cara interior del agarre izquierdo bajando a la punta
+        // Inner face of the left grip descending to the tip
         p.curve(
             to: NSPoint(x: -1.00, y: -1.18),
             controlPoint1: NSPoint(x: -0.72, y: -0.72),
             controlPoint2: NSPoint(x: -0.85, y: -0.94)
         )
-        // Punta inferior redondeada del agarre izquierdo
+        // Rounded bottom tip of the left grip
         p.curve(
             to: NSPoint(x: -1.54, y: -1.26),
             controlPoint1: NSPoint(x: -1.11, y: -1.35),
             controlPoint2: NSPoint(x: -1.35, y: -1.39)
         )
-        // Agarre izquierdo exterior subiendo a la mejilla
+        // Left outer grip rising to the cheek
         p.curve(
             to: NSPoint(x: -1.74, y: -0.08),
             controlPoint1: NSPoint(x: -1.79, y: -1.08),
             controlPoint2: NSPoint(x: -1.80, y: -0.58)
         )
-        // Mejilla exterior izquierda hacia el hombro superior
+        // Left outer cheek toward the upper shoulder
         p.curve(
             to: NSPoint(x: -1.30, y: 0.84),
             controlPoint1: NSPoint(x: -1.75, y: 0.36),
             controlPoint2: NSPoint(x: -1.62, y: 0.72)
         )
-        // Cierre superior al centro
+        // Upper closure toward the center
         p.curve(
             to: NSPoint(x: 0.0, y: 0.90),
             controlPoint1: NSPoint(x: -1.00, y: 0.93),
@@ -319,7 +319,7 @@ final class Gamepad3DCoordinator {
     private func buildControllerGeometry() {
         let silhouette = makeControllerSilhouettePath()
 
-        // 1. Carcasa frontal esculpida de una sola pieza (cero cortes ni solapes)
+        // 1. One-piece sculpted front shell (no cuts or overlaps)
         let frontShell = SCNShape(path: silhouette, extrusionDepth: 0.28)
         frontShell.chamferRadius = 0.13
         frontShell.chamferMode = .both
@@ -328,7 +328,7 @@ final class Gamepad3DCoordinator {
         frontShellNode.position = SCNVector3(0, 0, 0.06)
         rigNode.addChildNode(frontShellNode)
 
-        // Carcasa trasera bicolor ligeramente más profunda (agarre ergonómico)
+        // Slightly deeper two-tone rear shell (ergonomic grip)
         let backShell = SCNShape(path: silhouette, extrusionDepth: 0.34)
         backShell.chamferRadius = 0.15
         backShell.chamferMode = .both
@@ -338,7 +338,7 @@ final class Gamepad3DCoordinator {
         backShellNode.scale = SCNVector3(0.985, 0.985, 1.0)
         rigNode.addChildNode(backShellNode)
 
-        // Detalle superior metálico / puerto USB-C centrado
+        // Metallic top detail / centered USB-C port
         let topStrip = SCNBox(width: 0.92, height: 0.06, length: 0.18, chamferRadius: 0.025)
         topStrip.materials = [accentTrimMaterial]
         let topStripNode = SCNNode(geometry: topStrip)
@@ -351,7 +351,7 @@ final class Gamepad3DCoordinator {
         usbNode.position = SCNVector3(0, 0.93, -0.02)
         rigNode.addChildNode(usbNode)
 
-        // 3 micro-LEDs de perfil en el centro inferior (como 8BitDo Ultimate 2)
+        // 3 profile micro-LEDs at the lower center (as on the 8BitDo Ultimate 2)
         for index in 0..<3 {
             let dot = SCNSphere(radius: 0.022)
             dot.materials = [index == 0 ? ledDotMaterial : stickWellMaterial]
@@ -360,7 +360,7 @@ final class Gamepad3DCoordinator {
             rigNode.addChildNode(dotNode)
         }
 
-        // 2. Sticks asimétricos con pozos oscuros y Fire Rings luminosos
+        // 2. Asymmetrical sticks with dark wells and luminous Fire Rings
         buildThumbstick(
             pivot: leftStickPivot,
             position: leftStickBasePos,
@@ -372,16 +372,16 @@ final class Gamepad3DCoordinator {
             fireRingMaterial: rightFireRingMaterial
         )
 
-        // 3. Cruceta (D-Pad) basculante
+        // 3. Tilting D-pad
         buildDPad(at: SCNVector3(-0.62, -0.22, 0.22))
 
-        // 4. Botones frontales A / B / X / Y (diamante despejado)
+        // 4. Face buttons A / B / X / Y (clear diamond layout)
         addFaceButton(key: "Y", label: "Y", position: SCNVector3(1.02, 0.54, 0.23), radius: 0.135)
         addFaceButton(key: "A", label: "A", position: SCNVector3(1.02, 0.02, 0.23), radius: 0.135)
         addFaceButton(key: "X", label: "X", position: SCNVector3(0.76, 0.28, 0.23), radius: 0.135)
         addFaceButton(key: "B", label: "B", position: SCNVector3(1.28, 0.28, 0.23), radius: 0.135)
 
-        // 5. Clúster central (View -, Home, Menú +, Square, Star, Profile)
+        // 5. Center cluster (View -, Home, Menu +, Square, Star, Profile)
         addFaceButton(key: "View", label: "-", position: SCNVector3(-0.42, 0.54, 0.22), radius: 0.088)
         addFaceButton(key: "Home", label: "⌂", position: SCNVector3(0.0, 0.54, 0.23), radius: 0.118)
         addFaceButton(key: "Menu", label: "+", position: SCNVector3(0.42, 0.54, 0.22), radius: 0.088)
@@ -394,7 +394,7 @@ final class Gamepad3DCoordinator {
             pressDelta: SCNVector3(0, 0, -0.04)
         )
 
-        // 6. Botones superiores: LB, RB y micro-bumpers extra L4, R4
+        // 6. Top buttons: LB, RB, and extra L4, R4 micro-bumpers
         addPillButton(
             key: "LB",
             size: SCNVector3(0.66, 0.13, 0.26),
@@ -424,11 +424,11 @@ final class Gamepad3DCoordinator {
             eulerAngles: SCNVector3(0, 0, -0.04)
         )
 
-        // 7. Gatillos analógicos LT / RT pivotantes en la cara superior trasera
+        // 7. LT / RT analog triggers pivoting on the upper rear face
         buildTrigger(pivot: leftTriggerPivot, material: leftTriggerMaterial, x: -1.12)
         buildTrigger(pivot: rightTriggerPivot, material: rightTriggerMaterial, x: 1.12)
 
-        // 8. Palancas traseras PL / PR integradas en la cara posterior de los agarres
+        // 8. Rear paddles PL / PR integrated into the back of the grips
         addPillButton(
             key: "PL",
             size: SCNVector3(0.28, 0.62, 0.10),
@@ -453,7 +453,7 @@ final class Gamepad3DCoordinator {
         fireRingMaterial.lightingModel = .physicallyBased
         fireRingMaterial.roughness.contents = 0.22
 
-        // Pozo oscuro debajo del stick para dar profundidad real
+        // Dark well under the stick for added depth
         let well = SCNCylinder(radius: 0.26, height: 0.04)
         well.materials = [stickWellMaterial]
         let wellNode = SCNNode(geometry: well)
@@ -461,7 +461,7 @@ final class Gamepad3DCoordinator {
         wellNode.eulerAngles = SCNVector3(CGFloat.pi / 2, 0, 0)
         rigNode.addChildNode(wellNode)
 
-        // Fire Ring luminoso alrededor del borde
+        // Luminous Fire Ring around the edge
         let ring = SCNTorus(ringRadius: 0.265, pipeRadius: 0.024)
         ring.materials = [fireRingMaterial]
         let ringNode = SCNNode(geometry: ring)
@@ -637,7 +637,7 @@ final class Gamepad3DCoordinator {
             rimLight.color = NSColor(srgbRed: 0.85, green: 0.08, blue: 0.52, alpha: 1)
 
         case .clusterLabs:
-            shellMaterial.diffuse.contents = NSColor(srgbRed: 0.92, green: 0.92, blue: 0.90, alpha: 1) // porcelana mate
+            shellMaterial.diffuse.contents = NSColor(srgbRed: 0.92, green: 0.92, blue: 0.90, alpha: 1) // matte porcelain
             backShellMaterial.diffuse.contents = NSColor(srgbRed: 0.80, green: 0.81, blue: 0.84, alpha: 1)
             accentTrimMaterial.diffuse.contents = NSColor(srgbRed: 0.16, green: 0.32, blue: 1.0, alpha: 1) // #2952FF
             idleButtonMaterial.diffuse.contents = NSColor(srgbRed: 0.86, green: 0.88, blue: 0.94, alpha: 1)
@@ -711,7 +711,7 @@ final class Gamepad3DCoordinator {
     func update(snapshot: GamepadSnapshot, theme: SlumberTheme, highlightedButton: MappableControllerButton? = nil) {
         let visualSnapshot = Self.applyingHighlight(highlightedButton, to: snapshot)
 
-        // 1. Auto-Zoom y enfoque dinámico sin comandos al pulsar cualquier botón o seleccionarlo en el mapa
+        // 1. Auto-zoom and dynamic focus without issuing commands when pressing any button or selecting it on the map
         if appliedPreset == .autoFocus {
             updateAutoFocusCamera(for: visualSnapshot)
         }
@@ -719,7 +719,7 @@ final class Gamepad3DCoordinator {
         SCNTransaction.begin()
         SCNTransaction.animationDuration = 0.07
 
-        // Sutil inclinación física del mando con sticks cuando estamos en vista frontal/auto
+        // Subtle physical controller tilt from the sticks in front/auto view
         if appliedPreset == .front || appliedPreset == .autoFocus {
             let tiltX = -CGFloat(visualSnapshot.leftY + visualSnapshot.rightY) * 0.04
             let tiltY = CGFloat(visualSnapshot.leftX + visualSnapshot.rightX) * 0.055
@@ -728,7 +728,7 @@ final class Gamepad3DCoordinator {
             rigNode.eulerAngles = SCNVector3Zero
         }
 
-        // Sticks 3D + Fire Rings
+        // 3D sticks + Fire Rings
         updateStick(
             pivot: leftStickPivot,
             basePos: leftStickBasePos,
@@ -746,7 +746,7 @@ final class Gamepad3DCoordinator {
             fireRingMaterial: rightFireRingMaterial
         )
 
-        // Cruceta basculante + iluminación direccional
+        // Tilting D-pad + directional lighting
         let dpadPitch = (visualSnapshot.dpadUp ? -0.18 : 0.0) + (visualSnapshot.dpadDown ? 0.18 : 0.0)
         let dpadYaw = (visualSnapshot.dpadLeft ? -0.18 : 0.0) + (visualSnapshot.dpadRight ? 0.18 : 0.0)
         dpadPivot.eulerAngles = SCNVector3(dpadPitch, dpadYaw, 0)
@@ -755,7 +755,7 @@ final class Gamepad3DCoordinator {
         setEmission(dpadArmMaterials["left"], active: visualSnapshot.dpadLeft)
         setEmission(dpadArmMaterials["right"], active: visualSnapshot.dpadRight)
 
-        // Botones frontales, sistema, hombros y palancas traseras
+        // Face, system, shoulder, and rear paddle buttons
         updateButton("A", active: visualSnapshot.buttonA)
         updateButton("B", active: visualSnapshot.buttonB)
         updateButton("X", active: visualSnapshot.buttonX)
@@ -772,7 +772,7 @@ final class Gamepad3DCoordinator {
         updateButton("PL", active: visualSnapshot.buttonPL)
         updateButton("PR", active: visualSnapshot.buttonPR)
 
-        // Gatillos analógicos LT / RT
+        // LT / RT analog triggers
         leftTriggerPivot.eulerAngles = SCNVector3(CGFloat(visualSnapshot.leftTrigger) * 0.44, 0, 0)
         leftTriggerMaterial.emission.contents = activeEmitColor.withAlphaComponent(CGFloat(visualSnapshot.leftTrigger) * 0.95)
         rightTriggerPivot.eulerAngles = SCNVector3(CGFloat(visualSnapshot.rightTrigger) * 0.44, 0, 0)
@@ -848,7 +848,7 @@ final class Gamepad3DCoordinator {
     }
 
     private func resolveFocusPose(for s: GamepadSnapshot) -> CameraFocusPose? {
-        // Palancas traseras -> gira automáticamente a la parte trasera con mini zoom
+        // Rear paddles -> automatically rotate to the back with a slight zoom
         if s.buttonPL {
             return CameraFocusPose(
                 cameraPosition: SCNVector3(0.45, -0.20, 4.45),
@@ -864,7 +864,7 @@ final class Gamepad3DCoordinator {
             )
         }
 
-        // Botones superiores y gatillos -> inclina hacia delante y enfoca el borde superior
+        // Top buttons and triggers -> tilt forward and focus on the top edge
         if s.buttonL4 {
             return CameraFocusPose(
                 cameraPosition: SCNVector3(-0.34, 0.38, 4.35),
@@ -908,7 +908,7 @@ final class Gamepad3DCoordinator {
             )
         }
 
-        // Botones frontales A / B / X / Y -> mini zoom suave al lado derecho
+        // Face buttons A / B / X / Y -> gentle zoom toward the right side
         if s.buttonY {
             return CameraFocusPose(
                 cameraPosition: SCNVector3(0.62, 0.32, 4.30),
@@ -938,7 +938,7 @@ final class Gamepad3DCoordinator {
             )
         }
 
-        // Clúster central
+        // Center cluster
         if s.buttonHome {
             return CameraFocusPose(
                 cameraPosition: SCNVector3(0.0, 0.34, 4.25),
@@ -975,7 +975,7 @@ final class Gamepad3DCoordinator {
             )
         }
 
-        // Cruceta
+        // D-pad
         if s.dpadUp || s.dpadDown || s.dpadLeft || s.dpadRight {
             let dir = s.dpadUp ? "↑" : (s.dpadDown ? "↓" : (s.dpadLeft ? "←" : "→"))
             return CameraFocusPose(
@@ -985,7 +985,7 @@ final class Gamepad3DCoordinator {
             )
         }
 
-        // Sticks analógicos / clicks LSB & RSB
+        // Analog sticks / LSB & RSB clicks
         if s.leftStickClick || hypot(s.leftX, s.leftY) > 0.32 {
             return CameraFocusPose(
                 cameraPosition: SCNVector3(-0.62, 0.20, 4.45),

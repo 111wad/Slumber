@@ -201,8 +201,8 @@ private nonisolated enum SpotifyKeychainStore {
     }
 }
 
-/// Servidor HTTP loopback mínimo en `127.0.0.1:43821` (cumple la política OAuth 2025/2026 de Spotify,
-/// que prohíbe `localhost` y exige IP loopback + PKCE). Solo se enciende durante el inicio de sesión.
+/// Minimal HTTP loopback server at `127.0.0.1:43821` (complies with Spotify's 2025/2026 OAuth policy,
+/// which prohibits `localhost` and requires a loopback IP + PKCE). It runs only during sign-in.
 private nonisolated final class LoopbackOAuthServer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.alvarowadpersonalteam.slumber.spotify.oauth")
     private let lock = NSLock()
@@ -351,11 +351,11 @@ private nonisolated final class LoopbackOAuthServer: @unchecked Sendable {
     }
 }
 
-/// Cliente oficial de Spotify Web API (OAuth 2.0 PKCE + Spotify Connect) actualizado a los endpoints 2026:
-/// - Redirect URI loopback `http://127.0.0.1:43821/callback` (sin `localhost`).
-/// - Tokens cifrados en el Llavero de macOS (`Security.framework`, nunca en JSON ni `UserDefaults`).
-/// - `/playlists/{id}/items` (con respaldo a `/tracks`), `/search` con `limit=10`, `/me/library` y `/me/library/contains`.
-/// - No modifica `Spotify.app` ni `Spotifast.app`; las usa como receptores Spotify Connect opcionales en segundo plano.
+/// Official Spotify Web API client (OAuth 2.0 PKCE + Spotify Connect), updated for the 2026 endpoints:
+/// - Loopback redirect URI `http://127.0.0.1:43821/callback` (no `localhost`).
+/// - Tokens encrypted in macOS Keychain (`Security.framework`, never in JSON or `UserDefaults`).
+/// - `/playlists/{id}/items` (with `/tracks` as a fallback), `/search` with `limit=10`, `/me/library`, and `/me/library/contains`.
+/// - Does not modify `Spotify.app` or `Spotifast.app`; uses them as optional Spotify Connect receivers in the background.
 @MainActor
 @Observable
 final class SpotifyService {
@@ -408,9 +408,9 @@ final class SpotifyService {
     var isLoadingLyrics: Bool = false
     var lyricsTrackID: String?
 
-    /// Arranca `Spotifast` o `Spotify` en segundo plano cuando no hay ningún dispositivo Connect activo.
+    /// Starts `Spotifast` or `Spotify` in the background when no Connect device is active.
     @ObservationIgnored var onRequestWakeAudioReceiver: (() -> (name: String, wasAlreadyRunning: Bool)?)?
-    /// Respaldo opcional en modo Auto (p. ej. Spotify oficial si Spotifast no se registra en la nube de Connect).
+    /// Optional fallback in Auto mode (e.g. official Spotify if Spotifast does not register with the Connect cloud).
     @ObservationIgnored var onRequestWakeFallbackReceiver: (() -> (name: String, wasAlreadyRunning: Bool)?)?
 
     @ObservationIgnored private var tokens: StoredSpotifyTokens?
@@ -435,7 +435,7 @@ final class SpotifyService {
         clientID = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    // MARK: - Polling lifecycle (0 % CPU/red fuera de la vista de Spotify)
+    // MARK: - Polling Lifecycle (0% CPU/network outside the Spotify view)
 
     func setConsoleVisible(_ visible: Bool) {
         if visible && isAuthenticated {
@@ -798,7 +798,7 @@ final class SpotifyService {
             return
         }
 
-        // Endpoint 2026 `/playlists/{id}/items` con respaldo al clásico `/tracks`.
+        // 2026 endpoint `/playlists/{id}/items`, with the legacy `/tracks` endpoint as a fallback.
         let candidatePaths = [
             "/playlists/\(collection.id)/items?limit=50",
             "/playlists/\(collection.id)/tracks?limit=50",
@@ -846,7 +846,7 @@ final class SpotifyService {
         errorMessage = nil
         defer { isSearching = false }
 
-        // Límite máximo 10 en el tier Personal de Spotify Web API (actualización feb 2026).
+        // Maximum limit of 10 on the Spotify Web API Personal tier (February 2026 update).
         do {
             let (data, status) = try await apiRequest(path: "/search?q=\(encoded)&type=track,album,playlist&limit=10")
             guard (200...299).contains(status),
@@ -936,7 +936,7 @@ final class SpotifyService {
                 volumePercent: (d["volume_percent"] as? NSNumber)?.intValue
             )
         }
-        // Durante cambios de pista o al pausar en algunos clientes, Spotify devuelve `item: null` con el mismo dispositivo.
+        // During track changes or when pausing in some clients, Spotify returns `item: null` for the same device.
         if track == nil, let previous = playback, previous.device?.id == device?.id,
            let prevTrack = previous.track, (root["currently_playing_type"] as? String) != "ad" {
             track = prevTrack
@@ -964,7 +964,7 @@ final class SpotifyService {
         if let any = devices.first(where: { !$0.isRestricted }) {
             return any.id
         }
-        // Si no hay ningún dispositivo Connect disponible, arranca Spotifast o Spotify oculto en el Mac.
+        // If no Connect device is available, start Spotifast or Spotify hidden on the Mac.
         return await wakeLocalReceiverAndWaitForDevice()
     }
 
@@ -1006,7 +1006,7 @@ final class SpotifyService {
         )
         defer { isWakingReceiver = false }
 
-        // Si Spotifast ya estaba abierto pero no aparece en Connect, no esperamos 8 s enteros antes del respaldo.
+        // If Spotifast was already open but does not appear in Connect, do not wait the full 8 seconds before falling back.
         let primaryAttempts: Int = if receiverName == "Spotifast" {
             wakeInfo.wasAlreadyRunning ? 3 : 12
         } else {
@@ -1018,8 +1018,8 @@ final class SpotifyService {
             return found
         }
 
-        // Si en modo Auto Spotifast no apareció (p. ej. solo emite por Zeroconf local sin sesión en la nube),
-        // intentamos despertar Spotify oficial automáticamente.
+        // If Spotifast did not appear in Auto mode (e.g. it only advertises through local Zeroconf without a cloud session),
+        // try to wake the official Spotify app automatically.
         if receiverName == "Spotifast", let fallbackInfo = onRequestWakeFallbackReceiver?() {
             let fallbackName = fallbackInfo.name
             statusMessage = tr(
@@ -1065,9 +1065,9 @@ final class SpotifyService {
         _ = await sendPlayWithTransferFallback(deviceID: deviceID, payload: payload)
     }
 
-    /// Reproduce desde «Canciones que te gustan». Prueba primero el contexto nativo de colección
-    /// (evita rechazos `403 · Restriction violated` de listas largas de `uris` y mantiene toda tu biblioteca),
-    /// luego un lote filtrado de URIs reproducibles, luego pista suelta y por último su álbum.
+    /// Plays from "Liked Songs." First tries the native collection context
+    /// (avoids `403 · Restriction violated` rejections for long `uris` lists and keeps the full library),
+    /// then a filtered batch of playable URIs, then a single track, and finally its album.
     func playLikedTrack(at index: Int) async {
         guard likedTracks.indices.contains(index) else { return }
         let track = likedTracks[index]
@@ -1102,8 +1102,8 @@ final class SpotifyService {
         await playFilteredBatchWithFallbacks(tracks: likedTracks, startingAt: index, deviceID: deviceID)
     }
 
-    /// Reproduce desde una pista dentro de una lista plana (p. ej. Recientes o Buscar),
-    /// encolando hasta 30 canciones reproducibles seguidas y cayendo a pista suelta si el receptor rechaza el lote.
+    /// Plays from a track in a flat list (e.g. Recent or Search),
+    /// queuing up to 30 consecutive playable tracks and falling back to a single track if the receiver rejects the batch.
     func playTracks(_ tracks: [SpotifyTrack], startingAt index: Int) async {
         guard tracks.indices.contains(index) else { return }
         let track = tracks[index]
@@ -1177,8 +1177,8 @@ final class SpotifyService {
             silentOnError: silentOnError || !isAlreadyActive
         )
         if ok { return true }
-        // En algunos receptores (p. ej. Spotifast/librespot), Spotify devuelve 403/404 si el dispositivo
-        // aún no estaba marcado como activo; transferimos primero y reintentamos una sola vez.
+        // Some receivers (e.g. Spotifast/librespot) return 403/404 if the device
+        // was not marked active yet; transfer playback first and retry once.
         if !isAlreadyActive {
             let transferBody: [String: Any] = ["device_ids": [deviceID], "play": false]
             if let bodyData = try? JSONSerialization.data(withJSONObject: transferBody),
@@ -1234,7 +1234,7 @@ final class SpotifyService {
         guard let current = playback, current.durationMs > 0 else { return }
         let now = Date()
         let target = max(0, min(current.durationMs - 500, current.interpolatedProgressMs(at: now) + deltaMs))
-        // Actualización optimista para que dos pulsaciones rápidas de L2/R2 sumen ±20 s al instante.
+        // Optimistic update so two quick L2/R2 presses immediately add up to ±20 s.
         playback = SpotifyPlaybackState(
             isPlaying: current.isPlaying,
             track: current.track,
@@ -1306,7 +1306,7 @@ final class SpotifyService {
         }
         let currentlyLiked = isCurrentTrackLiked
         let method = currentlyLiked ? "DELETE" : "PUT"
-        // Endpoint unificado 2026 `/me/library?uris=...`
+        // Unified 2026 endpoint `/me/library?uris=...`
         if let (_, status) = try? await apiRequest(method: method, path: "/me/library?uris=\(encoded)"),
            (200...299).contains(status) {
             isCurrentTrackLiked = !currentlyLiked
@@ -1381,7 +1381,7 @@ final class SpotifyService {
         }
     }
 
-    // MARK: - Letras sincronizadas (LRCLIB · API pública open-source, con caché en memoria)
+    // MARK: - Synced Lyrics (LRCLIB · public open-source API, cached in memory)
 
     func loadLyricsIfNeeded(for track: SpotifyTrack?) {
         guard let track else {
@@ -1451,7 +1451,7 @@ final class SpotifyService {
             return parsed
         }
 
-        // Respaldo de búsqueda flexible (título limpio sin "(feat. ...)" / "- Remastered")
+        // Flexible search fallback (clean title without "(feat. ...)" / "- Remastered")
         let cleanTitle = trackName
             .replacingOccurrences(of: #"\s*[\(\[].*?[\)\]]"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"\s*-\s*(remaster|radio edit|live|version).*$"#, with: "", options: [.regularExpression, .caseInsensitive])
@@ -1597,7 +1597,7 @@ final class SpotifyService {
         return URL(string: urlStr)
     }
 
-    /// Elige una miniatura ligera (~160–320 px) para listas y fondos difuminados (mucho más rápido en GPU/RAM).
+    /// Chooses a lightweight thumbnail (~160–320 px) for lists and blurred backgrounds (much faster on GPU/RAM).
     private static func thumbnailImageURL(from images: [[String: Any]]?) -> URL? {
         guard let images, !images.isEmpty else { return nil }
         let sortedAsc = images.sorted {

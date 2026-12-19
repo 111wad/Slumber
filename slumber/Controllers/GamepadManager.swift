@@ -31,9 +31,9 @@ struct GamepadSnapshot: Sendable {
     var buttonOptions = false
     var buttonHome = false
 
-    // Botones adicionales (8BitDo Ultimate 2 y mandos avanzados)
+// Additional buttons (8BitDo Ultimate 2 and advanced controllers)
     var buttonShare = false // Square
-    var buttonProfile = false // Profile (normalmente hardware en 8BitDo; se captura si el firmware lo expone)
+var buttonProfile = false // Profile (usually hardware on 8BitDo; captured if exposed by the firmware)
     var buttonL4 = false
     var buttonR4 = false
     var buttonPL = false
@@ -77,7 +77,7 @@ struct ConnectedGamepadInfo: Identifiable, Equatable, Sendable {
     var battery: ControllerBatteryStatus? = nil
     var isWired: Bool = false
 
-    /// Nombre compacto pensado para mostrar 2 o 3 mandos en paralelo sin saturar la barra superior.
+    /// Compact name intended to show 2 or 3 controllers side by side without overcrowding the top bar.
     var shortName: String {
         var cleaned = name
             .replacingOccurrences(of: " Wireless Controller", with: "", options: .caseInsensitive)
@@ -91,7 +91,7 @@ struct ConnectedGamepadInfo: Identifiable, Equatable, Sendable {
         return cleaned
     }
 
-    /// Nombre ultracompacto cuando hay 3 o más mandos (o falta ancho en la barra superior).
+    /// Ultra-compact name when there are 3 or more controllers (or the top bar lacks space).
     var ultraShortName: String {
         let base = shortName
         if base.count <= 10 { return base }
@@ -155,11 +155,11 @@ final class GamepadManager {
     var activeControllerBattery: ControllerBatteryStatus?
     var detectedExtraInputs: [String] = []
 
-    /// Callback para acciones discretas de navegación (solo se dispara con la app en primer plano).
+    /// Callback for discrete navigation actions (only fires when the app is in the foreground).
     @ObservationIgnored var onAction: ((GamepadAction) -> Void)?
 
-    /// Cuando es `true` (en el Hub libre), mantener pulsado `A` ~0,45 s entra en modo organizar apps (estilo móvil)
-    /// y una pulsación corta abre la app al soltar.
+    /// When `true` (in the unoccupied Hub), holding `A` for ~0.45 s enters app organization mode (mobile-style),
+    /// while a short press opens the app on release.
     var isHubConfirmLongPressEnabled: Bool = false {
         didSet {
             if !isHubConfirmLongPressEnabled {
@@ -168,16 +168,16 @@ final class GamepadManager {
         }
     }
 
-    /// Callback al mantener pulsado `A` en el Hub para entrar en modo organizar (como en móviles/Apple TV).
+    /// Callback when holding `A` in the Hub to enter organization mode (as on mobile devices/Apple TV).
     @ObservationIgnored var onConfirmLongPress: (() -> Void)?
 
-    /// Callback para traducir botones/cruceta en segundo plano cuando una app controlada (Infuse) está al frente.
+    /// Callback for translating buttons/D-pad input in the background when a controlled app (Infuse) is in front.
     @ObservationIgnored var onBackgroundAction: ((GamepadAction) -> Void)?
 
-    /// Callback continuo con snapshot en segundo plano (usado por el puntero de rescate de Infuse).
+    /// Continuous background snapshot callback (used by Infuse's rescue pointer).
     @ObservationIgnored var onBackgroundSnapshot: ((GamepadSnapshot) -> Void)?
 
-    /// Callback de giroscopio bruto, usado para el puntero opcional de Infuse en 8BitDo Ultimate 2.
+    /// Raw gyro callback, used for the optional Infuse pointer on the 8BitDo Ultimate 2.
     @ObservationIgnored var onGyroMotion: ((HIDGyroMotionSample?) -> Void)?
 
     @ObservationIgnored var infuseGyroMouseEnabled = false {
@@ -186,16 +186,16 @@ final class GamepadManager {
         }
     }
 
-    /// Callback global cuando el usuario mantiene View (-) + Menú (+) desde otra app (p. ej. Plex / Infuse).
+    /// Global callback when the user holds View (-) + Menu (+) from another app (e.g. Plex / Infuse).
     @ObservationIgnored var onGlobalReturnToHub: (() -> Void)?
 
-    /// Callback global cuando el usuario pulsa View (-) + Y desde otra app para alternar pantalla completa.
+    /// Global callback when the user presses View (-) + Y from another app to toggle full screen.
     @ObservationIgnored var onGlobalToggleFullScreen: (() -> Void)?
 
-    /// Callback global cuando el usuario pulsa un botón o combo remapeado (volumen, brillo, multimedia, etc.).
+    /// Global callback when the user presses a remapped button or combo (volume, brightness, media controls, etc.).
     @ObservationIgnored var onSystemAction: ((SystemControlAction) -> Void)?
 
-    /// Se activa mientras el Menú Rápido flotante (`NSPanel`) está superpuesto (incluso sobre apps externas).
+    /// Active while the floating Quick Menu (`NSPanel`) is overlaid (including over external apps).
     var isQuickMenuActive: Bool = false {
         didSet {
             cancelBindingRepeat()
@@ -204,29 +204,29 @@ final class GamepadManager {
         }
     }
 
-    /// Callback exclusivo para navegar el Menú Rápido flotante (funciona también en segundo plano sobre apps externas).
+    /// Dedicated callback for navigating the floating Quick Menu (also works in the background over external apps).
     @ObservationIgnored var onQuickMenuAction: ((GamepadAction) -> Void)?
 
-    /// Se invoca cuando la ventana a pantalla completa de Slumber ya llena la pantalla visible
-    /// tras cerrar una app externa pero macOS dejó el foco en Finder/Xcode.
+    /// Called when Slumber's full-screen window already fills the visible display
+    /// after closing an external app, but macOS left focus on Finder/Xcode.
     @ObservationIgnored var onRequestAutoActivateSlumber: (() -> Void)?
 
-    /// Devuelve la clave de ámbito activa (`global`, `app.youtube`, `com.firecore.infuse`, etc.) para resolver sobrescrituras por app.
+    /// Returns the active scope key (`global`, `app.youtube`, `com.firecore.infuse`, etc.) to resolve per-app overrides.
     @ObservationIgnored var activeBindingScopeProvider: (() -> String)?
 
-    /// Si es `true`, Slumber está en un menú propio (Hub/Ajustes/Paquetes/Menú rápido) y se protege `A`/`B` para no bloquear la navegación.
+    /// If `true`, Slumber is in one of its menus (Hub/Settings/Packages/Quick Menu) and `A`/`B` are protected to avoid blocking navigation.
     var isInSlumberNavigationMenu: Bool = true
 
-    /// Si es `true`, Slumber muestra la consola nativa de Spotify y reserva sus botones de transporte/navegación.
+    /// If `true`, Slumber is showing the native Spotify console and reserves its transport/navigation buttons.
     var isSpotifyConsoleActive: Bool = false
 
-    /// Si está asignado (modo «Detectar botón» estilo Yuzu), la próxima pulsación física devuelve el botón y no navega.
+    /// If set (Yuzu-style "Detect Button" mode), the next physical press returns the button without navigating.
     @ObservationIgnored var onCapturePhysicalButton: ((MappableControllerButton) -> Void)?
 
-    /// Si está asignado (modo «Grabar macro»), entrega en vivo el conjunto de botones mantenidos en el mando.
+    /// If set ("Record Macro" mode), provides the set of buttons currently held on the controller in real time.
     @ObservationIgnored var onCaptureMacroKeys: ((Set<MacroTriggerKey>) -> Void)?
 
-    /// Se desactiva automáticamente durante passthrough estricto (Steam Big Picture) para no interferir con juegos.
+    /// Automatically disabled during strict passthrough (Steam Big Picture) to avoid interfering with games.
     var isGlobalReturnChordEnabled: Bool = true {
         didSet {
             if !isGlobalReturnChordEnabled {
@@ -236,7 +236,7 @@ final class GamepadManager {
         }
     }
 
-    /// Se activa mientras el usuario está en el Visor 3D para poder probar L4/R4/PL/PR sin disparar volumen/brillo.
+    /// Active while the user is in the 3D Viewer so L4/R4/PL/PR can be tested without triggering volume/brightness.
     var isControllerTesterActive: Bool = false {
         didSet {
             if isControllerTesterActive {
@@ -245,17 +245,17 @@ final class GamepadManager {
         }
     }
 
-    /// Solo se activa cuando Infuse está en primer plano para traducir mando a atajos de teclado y ratón de rescate.
+    /// Only active when Infuse is in the foreground to translate controller input into keyboard shortcuts and rescue-mouse input.
     var isBackgroundForwardingEnabled: Bool = false
 
-    /// Solicita a macOS desactivar el gesto de sistema del botón Home (Apple Games) para poder usarlo en Slumber.
+    /// Asks macOS to disable the Home button system gesture (Apple Games) so it can be used in Slumber.
     var captureHomeButton: Bool = false {
         didSet {
             reapplySystemGesturePreferences()
         }
     }
 
-    /// Callback al cambiar el mando conectado activo (para cargar su perfil automáticamente).
+    /// Callback when the active connected controller changes (to load its profile automatically).
     @ObservationIgnored var onActiveControllerChanged: ((String) -> Void)?
 
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
@@ -307,10 +307,10 @@ final class GamepadManager {
     }
 
     init() {
-        // Si Slumber arranca con Steam al frente, no toca ni instala callbacks en el mando.
+        // If Slumber starts with Steam in front, do not touch the controller or install callbacks.
         isSteamPassthroughActive = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.valvesoftware.steam"
         isGlobalReturnChordEnabled = !isSteamPassthroughActive
-        // Slumber lee en segundo plano para apps controladas, pero cede por completo a Steam.
+        // Slumber reads input in the background for controlled apps, but fully yields control to Steam.
         GCController.shouldMonitorBackgroundEvents = !isSteamPassthroughActive
         setupNotifications()
         if isSteamPassthroughActive {
@@ -474,13 +474,13 @@ final class GamepadManager {
     }
 
     private func batteryStatus(for controller: GCController, isWired: Bool) -> ControllerBatteryStatus? {
-        // 1. Fuente nativa de macOS (DualSense, DualShock 4, Xbox Series S/X, Switch Pro)
+        // 1. Native macOS source (DualSense, DualShock 4, Xbox Series S/X, Switch Pro)
         if let battery = controller.battery {
             let level = battery.batteryLevel
             let hasValidReading = battery.batteryState != .unknown && level > 0
             if hasValidReading {
                 let isCharging = battery.batteryState == .charging
-                // Si está por cable y no reporta carga activa ni batería real, omitir lectura fantasma
+                // If connected by cable and reporting neither active charging nor a real battery, skip the phantom reading
                 if !isWired || isCharging || battery.batteryState == .full {
                     return ControllerBatteryStatus(
                         level: max(0, min(1, level)),
@@ -496,7 +496,7 @@ final class GamepadManager {
             }
         }
 
-        // 2. Respaldo HID pasivo estrictamente emparejado por nombre (nunca asignar la batería de otro mando)
+        // 2. Passive HID fallback strictly matched by name (never assign another controller's battery)
         let vendorKey = Self.normalizeProductKey(controller.vendorName)
         guard vendorKey.count >= 3 else { return nil }
         if let exact = hidBatteriesByProduct[vendorKey] {
@@ -680,8 +680,8 @@ final class GamepadManager {
         setControllerInputSuspended(active)
     }
 
-    /// Cede GameController e HID antes de entregar el foco a otra app.
-    /// En apps controladas se reactiva al terminar el lanzamiento; Steam mantiene la cesión hasta cerrarse.
+    /// Yields GameController and HID before handing focus to another app.
+    /// In controlled apps, it reactivates when launch finishes; Steam keeps control until it closes.
     func setControllerInputSuspended(_ suspended: Bool) {
         guard isControllerInputSuspended != suspended else { return }
         isControllerInputSuspended = suspended
@@ -699,7 +699,7 @@ final class GamepadManager {
 
             releaseControllerCallbacks()
             restoreSystemGesturePreferences()
-            // Los snapshots retienen GCControllerElement; soltarlos evita mantener referencias HID vivas.
+            // Snapshots retain GCControllerElement; releasing them prevents live HID references from being kept.
             gesturePreferenceSnapshots.removeAll(keepingCapacity: false)
             hidBatteryMonitor?.stop()
             stopBatteryPolling()
@@ -714,7 +714,7 @@ final class GamepadManager {
         }
     }
 
-    /// Reinicializa el listener de Slumber y la búsqueda inalámbrica por petición explícita del usuario.
+    /// Reinitializes Slumber's listener and wireless discovery at the user's explicit request.
     func restartControllerDetection() async -> Bool {
         guard !isControllerInputUnavailable else { return false }
 
@@ -816,13 +816,13 @@ final class GamepadManager {
 
     private func configureSystemGestures(for controller: GCController) {
         captureSystemGesturePreferences(for: controller)
-        // Elimina el delay de ~300 ms en el botón View (Options) y evita capturas en Square (Share).
+        // Removes the ~300 ms delay on the View (Options) button and avoids captures on Square (Share).
         controller.extendedGamepad?.buttonOptions?.preferredSystemGestureState = .disabled
         controller.physicalInputProfile.buttons[GCInputButtonOptions]?.preferredSystemGestureState = .disabled
         controller.physicalInputProfile.buttons[GCInputButtonShare]?.preferredSystemGestureState = .disabled
         (controller.extendedGamepad as? GCXboxGamepad)?.buttonShare?.preferredSystemGestureState = .disabled
 
-        // El botón Home depende del ajuste del usuario: capturar en Slumber (.disabled) o dejar Apple Games (.enabled).
+        // The Home button follows the user's setting: capture it in Slumber (.disabled) or leave it to Apple Games (.enabled).
         let homeGestureState: GCControllerElement.SystemGestureState = captureHomeButton ? .disabled : .enabled
         controller.extendedGamepad?.buttonHome?.preferredSystemGestureState = homeGestureState
         controller.physicalInputProfile.buttons[GCInputButtonHome]?.preferredSystemGestureState = homeGestureState
@@ -884,7 +884,7 @@ final class GamepadManager {
             appendLog("\(controllerName): \(description)")
         }
 
-        // 1. Modo «Grabar macro» (captura combinación simultánea en vivo)
+        // 1. "Record Macro" mode (captures a simultaneous combination in real time)
         if NSApplication.shared.isActive, let macroCapture = onCaptureMacroKeys {
             let pressed = Set(MacroTriggerKey.allCases.filter { isMacroKeyPressed($0, in: snapshot, ignoreHomeGate: true) })
             if !pressed.isEmpty {
@@ -893,7 +893,7 @@ final class GamepadManager {
             return
         }
 
-        // 1b. Modo «Detectar botón» en la pantalla de configuración estilo Yuzu
+        // 1b. "Detect Button" mode in the Yuzu-style settings screen
         if NSApplication.shared.isActive, let captureHandler = onCapturePhysicalButton {
             for button in MappableControllerButton.singlePhysicalButtons {
                 let wasPressed = isPhysicalButtonPressed(button, in: previous, ignoreHomeGate: true)
@@ -906,8 +906,8 @@ final class GamepadManager {
             return
         }
 
-        // 2. Menú Rápido flotante superpuesto sobre cualquier app externa o sobre Slumber.
-        // Permite seguir usando atajos físicos de volumen/brillo (p. ej. L4/R4/PL/PR) para ver las barras moverse en vivo.
+        // 2. Floating Quick Menu overlay over any external app or Slumber.
+        // Keeps physical volume/brightness shortcuts (e.g. L4/R4/PL/PR) usable so the bars move in real time.
         if isQuickMenuActive {
             let consumed = processQuickMenuLevelBindings(from: previous, to: snapshot)
             emitButtonEdges(from: previous, to: snapshot, target: .quickMenu, skipping: consumed)
@@ -915,15 +915,15 @@ final class GamepadManager {
             return
         }
 
-        // 3. Recuperación automática de foco si macOS volvió al Space de Slumber a pantalla completa
-        // tras cerrar una app externa pero dejó `isActive == false` (p. ej. foco nominal en Finder/Xcode).
+        // 3. Automatically recover focus if macOS returned to Slumber's full-screen Space
+        // after closing an external app but left `isActive == false` (e.g. nominal focus on Finder/Xcode).
         var isSlumberActive = NSApplication.shared.isActive
         if !isSlumberActive && isSlumberFullscreenVisiblyOnScreen() && hasMeaningfulInput(from: previous, to: snapshot) {
             isSlumberActive = true
             onRequestAutoActivateSlumber?()
         }
 
-        // 4. Acciones globales / por app remapeadas (devuelven qué botones se consumieron para evitar doble disparo).
+        // 4. Remapped global / per-app actions (return which buttons were consumed to prevent double triggering).
         let (consumedByCombo, consumedButtons) = processCustomBindings(
             from: previous,
             to: snapshot,
@@ -933,7 +933,7 @@ final class GamepadManager {
         if !isSlumberActive {
             updateGlobalReturnChord(with: snapshot)
 
-            // Atajo global View (-) + Y para forzar/salir de pantalla completa en cualquier app no-Steam
+            // Global View (-) + Y shortcut to force/exit full screen in any non-Steam app
             if isGlobalReturnChordEnabled && snapshot.buttonOptions && !previous.buttonY && snapshot.buttonY {
                 onGlobalToggleFullScreen?()
                 return
@@ -941,7 +941,7 @@ final class GamepadManager {
 
             if isBackgroundForwardingEnabled {
                 onBackgroundSnapshot?(snapshot)
-                // Evita disparar acciones sueltas mientras se mantiene View (-) para combos globales
+                // Avoid triggering individual actions while View (-) is held for global combos
                 if !snapshot.buttonOptions && !consumedByCombo {
                     emitButtonEdges(from: previous, to: snapshot, target: .background, skipping: consumedButtons)
                     updateDirectionalNavigation(with: snapshot, target: .background)
@@ -1112,7 +1112,7 @@ final class GamepadManager {
         var consumedDirection = false
         var consumedButtons: Set<MappableControllerButton> = []
 
-        // 1. Evaluar primero macros personalizadas (combos de 2–3 botones) para darles prioridad sobre botones sueltos.
+        // 1. Evaluate custom macros first (2–3 button combos) so they take priority over individual buttons.
         let macros = currentProfile.activeMacros(forScopeKey: scopeKey)
             .sorted { $0.keys.count > $1.keys.count }
         for macro in macros {
@@ -1149,22 +1149,22 @@ final class GamepadManager {
             }
         }
 
-        // 2. Evaluar botones individuales remapeados (omitiendo los ya consumidos por una macro activa).
+        // 2. Evaluate remapped individual buttons (skipping those already consumed by an active macro).
         for button in MappableControllerButton.allCases {
             if consumedButtons.contains(button) {
                 continue
             }
-            // Protege A y B dentro de los menús propios de Slumber para no quedarse sin poder confirmar/salir.
+            // Protect A and B inside Slumber's own menus so the user can still confirm/exit.
             if inSlumberMenus && (button == .a || button == .b) {
                 continue
             }
-            // En la consola nativa de Spotify, reserva navegación y transporte (X, Y, LB, RB, LT, RT, R3) sin chocar con atajos globales.
+            // In the native Spotify console, reserve navigation and transport (X, Y, LB, RB, LT, RT, R3) without conflicting with global shortcuts.
             if isSpotifyConsoleActive && !isQuickMenuActive && [.a, .b, .x, .y, .lb, .rb, .lt, .rt, .r3].contains(button) {
                 continue
             }
 
-            // Si en una app (YouTube TV, Infuse, Plex HTPC…) el usuario desactivó explícitamente un botón
-            // (distinto de A/B), lo consumimos para que tampoco dispare el comportamiento por defecto de esa app.
+            // If the user explicitly disabled a button in an app (YouTube TV, Infuse, Plex HTPC…)
+            // (other than A/B), consume it so it does not trigger that app's default behavior either.
             if scopeKey != ControllerBindingScope.globalKey,
                button != .a && button != .b,
                currentProfile.perAppBindings[scopeKey]?[button.rawValue] == SystemControlAction.none {
@@ -1177,18 +1177,18 @@ final class GamepadManager {
             let action = effectiveBindings[button.rawValue] ?? .none
             guard action != .none else { continue }
 
-            // Las acciones propias de una app (YouTube / Infuse / Plex HTPC) solo se disparan en su ámbito.
+            // App-specific actions (YouTube / Infuse / Plex HTPC) only fire in their own scope.
             if !action.isAvailable(inScopeKey: scopeKey) {
                 continue
             }
 
-            // Las acciones exclusivas de menús de Slumber (Abrir Ajustes, Opciones de app, Paleta…)
-            // no roban botones cuando el usuario está dentro de YouTube TV, Infuse o Plex HTPC.
+            // Actions exclusive to Slumber menus (Open Settings, App Options, Palette…)
+            // do not take buttons from the user while they are inside YouTube TV, Infuse, or Plex HTPC.
             if action.isSlumberMenuOnly && !inSlumberMenus {
                 continue
             }
 
-            // En YouTube TV / apps externas, mientras se mantiene View + Menú para volver al Hub, no disparar acciones sueltas.
+            // In YouTube TV / external apps, do not trigger individual actions while View + Menu is held to return to the Hub.
             if !isSlumberActive && (button == .view || button == .menu) && current.buttonOptions && current.buttonMenu {
                 continue
             }

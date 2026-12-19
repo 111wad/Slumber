@@ -6,13 +6,13 @@ import IOKit.ps
 import Observation
 
 nonisolated enum MacBatteryState: Equatable, Sendable {
-    /// Uso normal con batería (descargándose).
+    /// Normal battery use (discharging).
     case discharging
-    /// Conectado a corriente, con carga pausada o limitada (p. ej. 80 % con AlDente o Carga optimizada de macOS).
+    /// Connected to power, with charging paused or limited (e.g. 80% with AlDente or macOS Optimized Battery Charging).
     case pausedOrLimited
-    /// Cargando activamente.
+    /// Actively charging.
     case charging
-    /// Conectado a corriente y cargado al 100 %.
+    /// Connected to power and charged to 100%.
     case full
 }
 
@@ -73,10 +73,10 @@ nonisolated struct MacBatteryReading: Equatable, Sendable {
     }
 }
 
-/// Monitor ligero y dirigido por eventos (`IOPSNotificationCreateRunLoopSource`, sin polling)
-/// de la batería interna del MacBook. Distingue descarga normal, carga activa, carga completa
-/// y carga pausada/limitada (AlDente o Carga optimizada de macOS). En Macs de escritorio sin
-/// batería interna `reading` es `nil` y el indicador se oculta.
+/// Lightweight, event-driven monitor (`IOPSNotificationCreateRunLoopSource`, no polling)
+/// for the MacBook's internal battery. Distinguishes normal discharge, active charging, full charge,
+/// and paused/limited charging (AlDente or macOS Optimized Battery Charging). On desktop Macs without
+/// an internal battery, `reading` is `nil` and the indicator is hidden.
 @MainActor
 @Observable
 final class MacBatteryMonitor {

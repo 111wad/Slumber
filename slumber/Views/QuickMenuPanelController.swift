@@ -33,10 +33,10 @@ private final class QuickMenuPanel: NSPanel {
     }
 }
 
-/// Ventana flotante transparente sin activación (`NSPanel` con `.nonactivatingPanel` y
-/// `.fullScreenAuxiliary`) que superpone el Menú Rápido de Slumber directamente encima de
-/// la app activa —incluyendo pantalla completa como Infuse, Plex HTPC, VacuumTube o Brave—
-/// sin cambiar de Space. Se cierra automáticamente si el usuario cambia de aplicación o de Space.
+/// Transparent floating window that does not activate the app (`NSPanel` with `.nonactivatingPanel` and
+/// `.fullScreenAuxiliary`) and overlays Slumber's Quick Menu directly over
+/// the active app —including full-screen apps such as Infuse, Plex HTPC, VacuumTube, or Brave—
+/// without changing Spaces. It closes automatically when the user switches apps or Spaces.
 @MainActor
 final class QuickMenuPanelController {
     private var panel: QuickMenuPanel?
@@ -101,8 +101,8 @@ final class QuickMenuPanelController {
             targetPanel = newPanel
         }
 
-        // `orderFrontRegardless()` + `makeKey()` sobre `.nonactivatingPanel` captura teclado
-        // dentro del panel sin activar globalmente Slumber ni provocar salto de Space.
+        // `orderFrontRegardless()` + `makeKey()` on `.nonactivatingPanel` captures keyboard input
+        // inside the panel without activating Slumber globally or causing a Space switch.
         targetPanel.orderFrontRegardless()
         targetPanel.makeKey()
         installDismissObservers()

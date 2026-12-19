@@ -162,7 +162,7 @@ private nonisolated struct HubCoverManifest: Codable, Sendable {
 final class HubCoverStore {
     static let shared = HubCoverStore()
 
-    /// Relación de aspecto de cada tarjeta del Hub (`tileAspect = 1.62`).
+    /// Aspect ratio of each Hub card (`tileAspect = 1.62`).
     static var recommendedResolutionSummary: String {
         tr(
             "1296 × 800 px (1620 × 1000 px in 4K · exact 1.62:1 / ~16:10 aspect ratio)",
@@ -218,7 +218,7 @@ final class HubCoverStore {
             }
         }
 
-        // Prune entradas cuyo archivo físico ya no exista
+        // Prune entries whose physical file no longer exists
         var dirty = false
         for (itemID, var record) in manifest.entries {
             let before = record.savedCovers.count
@@ -247,7 +247,7 @@ final class HubCoverStore {
             }
         }
 
-        // Migración automática desde el formato simple `<safeID>.img` de la compilación anterior
+        // Automatic migration from the previous build's simple `<safeID>.img` format
         if let legacyFiles = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
             for fileURL in legacyFiles where fileURL.pathExtension == "img" {
                 let itemKey = fileURL.deletingPathExtension().lastPathComponent
@@ -318,7 +318,7 @@ final class HubCoverStore {
         return manifest.entries[itemID]?.activeID(for: appearance)
     }
 
-    /// Lista ordenada y compartida de filas de carátula para `AppOptionsView` y la navegación con mando.
+    /// Shared, ordered list of cover rows for `AppOptionsView` and controller navigation.
     func optionRows(for itemID: String) -> [HubCoverOptionRow] {
         var rows: [HubCoverOptionRow] = []
         for appearance in HubCoverAppearance.allCases {
@@ -467,7 +467,7 @@ final class HubCoverStore {
         revision += 1
     }
 
-    // MARK: - Exportación / Importación en copia JSON
+    // MARK: - JSON Backup Export / Import
 
     func exportBackup() -> [String: HubCoverBackupRecord] {
         ensureLoaded()
@@ -515,7 +515,7 @@ final class HubCoverStore {
         let fm = FileManager.default
         var importedCount = 0
 
-        // Limpiar carátulas previas de la copia y reconstruirlas con seguridad dentro de `Covers/`
+        // Clear previous backup covers and safely rebuild them inside `Covers/`
         try? fm.createDirectory(at: rootDir, withIntermediateDirectories: true)
         for (oldItemID, oldRecord) in manifest.entries {
             for cover in oldRecord.savedCovers {
@@ -567,7 +567,7 @@ final class HubCoverStore {
         return importedCount
     }
 
-    /// Mantiene el archivo intacto si pesa ≤ 900 KB; si es enorme, lo reduce a máx. 1620 px para no inflar el JSON.
+    /// Keeps the file intact if it is ≤ 900 KB; if it is larger, scales it down to at most 1620 px to keep the JSON small.
     private static func preparedExportData(from rawData: Data, fileExtension: String) -> (Data, String) {
         guard rawData.count > 900_000,
               let image = NSImage(data: rawData),
@@ -688,7 +688,7 @@ struct HubView: View {
 
                         ScrollView(.vertical, showsIndicators: false) {
                             VStack(spacing: isTV ? 38 : 30) {
-                                // Fila superior de favoritos dentro de un dock flotante estilo macOS 27 / Apple TV
+                                // Top row of favorites inside a floating macOS 27 / Apple TV-style Dock
                                 if !topItems.isEmpty {
                                     VStack(alignment: .leading, spacing: 10) {
                                         if isOrganizing {
@@ -1548,7 +1548,7 @@ private struct AppleTVAppTile: View {
             .rotationEffect(.degrees(jiggleAngle))
             .zIndex(isGrabbed ? 4 : (isFocused ? 2 : 0))
 
-            // Subtítulo minimalista al enfocar (solo si tiene carátula propia o nombre completo distinto)
+            // Minimal subtitle on focus (only if it has its own cover or a distinct full name)
             Text(item.title)
                 .font(.system(size: isTVMode ? 15 : 12.5, weight: .medium, design: theme.bodyDesign))
                 .tracking(-0.2)
@@ -1673,7 +1673,7 @@ private struct AppleTVAppTile: View {
             }
         } else {
             ZStack {
-                // Superficie mate limpia estilo `UI Stacks` en los colores del tema activo (sin lavado cromático)
+                // Clean matte surface in the active theme colors, in the `UI Stacks` style (without color wash)
                 LinearGradient(
                     colors: (isFocused || isGrabbed)
                         ? [theme.surfaceCardFocusedTop, theme.surfaceCardFocusedBottom]
@@ -1690,7 +1690,7 @@ private struct AppleTVAppTile: View {
                     )
                 }
 
-                // Tinte muy suave y localizado solo detrás del icono de la app
+                // Very subtle, localized tint only behind the app icon
                 RadialGradient(
                     colors: [tileGlowColor.opacity(isFocused ? 0.14 : 0.06), .clear],
                     center: .center,

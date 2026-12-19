@@ -47,14 +47,14 @@ struct ContentView: View {
     @State private var reorderBackupOrder: [String] = []
     @State private var reorderBackupPinned: [String] = []
 
-    // Estado del editor estilo Yuzu (Configuración de Mandos)
+    // State for the Yuzu-style editor (Controller Settings)
     @State private var mapperScopeKey: String = ControllerBindingScope.globalKey
     @State private var mapperFocusedButton: MappableControllerButton = .l3
     @State private var mapperPickerButton: MappableControllerButton?
     @State private var mapperPickerSelection: ControllerPickerChoice = .action(.none)
     @State private var isMapperCapturingButton: Bool = false
 
-    // Menú rápido flotante superpuesto (`NSPanel` sobre cualquier app externa o sobre Slumber)
+    // Floating Quick Menu overlay (`NSPanel` over any external app or Slumber)
     @State private var quickMenuState = QuickMenuViewState()
     @State private var quickMenuPanel = QuickMenuPanelController()
     @State private var quickMenuExternalApp: NSRunningApplication?
@@ -979,13 +979,13 @@ struct ContentView: View {
             return
         }
 
-        // Menú rápido flotante (YouTube TV o app externa)
+        // Floating Quick Menu (YouTube TV or external app)
         if quickMenuState.isVisible {
             handleQuickMenuAction(action)
             return
         }
 
-        // Menú desplegable de acción dentro del editor estilo Yuzu
+        // Action dropdown inside the Yuzu-style editor
         if let pickerBtn = mapperPickerButton, case .controllerSettings = route {
             handleMapperPickerAction(action, for: pickerBtn)
             return
@@ -1001,7 +1001,7 @@ struct ContentView: View {
             return
         }
 
-        // Modal de confirmación para cerrar Slumber
+        // Confirmation modal for closing Slumber
         if isShowingQuitConfirmation {
             switch action {
             case .left:
@@ -1026,7 +1026,7 @@ struct ContentView: View {
             return
         }
 
-        // Modal de confirmación de descarga (Paquetes, Opciones o ventana de detección)
+        // Download confirmation modal (Packages, Options, or detection window)
         if packageManager.pendingConfirmation != nil {
             switch action {
             case .confirm:
@@ -1039,13 +1039,13 @@ struct ContentView: View {
             return
         }
 
-        // Ventana de detección de apps (primera vez, tras actualización o manual)
+        // App detection window (first launch, after an update, or opened manually)
         if packageManager.isShowingDetectionModal {
             handleDetectionModalAction(action)
             return
         }
 
-        // Modal de Opciones propias de la app desde el Hub
+        // App-specific Options modal from the Hub
         if let optionsItem = appOptionsItem {
             handleAppOptionsAction(action, item: optionsItem)
             return
@@ -1082,15 +1082,15 @@ struct ContentView: View {
                 break
             }
         case .options, .secondary:
-            // Gestionados exclusivamente mediante las asignaciones editables en el perfil del mando (sin doble disparo).
+        // Managed exclusively through editable assignments in the controller profile (no double triggering).
             break
         case .tertiary:
-            // En el editor estilo Yuzu (donde las asignaciones están pausadas), Y activa «Detectar botón».
+            // In the Yuzu-style editor (where assignments are paused), Y activates "Detect Button."
             if case .controllerSettings = route {
                 isMapperCapturingButton.toggle()
             }
         case .menu:
-            // Dentro del editor de mandos (asignaciones pausadas), Menú vuelve al Hub.
+            // Inside the controller editor (assignments paused), Menu returns to the Hub.
             if case .controllerSettings = route {
                 returnToHub()
             }
@@ -1379,8 +1379,8 @@ struct ContentView: View {
 
         let anchorBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? Bundle.main.bundleIdentifier
 
-        // Muestra el NSPanel flotante directamente ENCIMA de la app activa sin cambiar de Space,
-        // y lo oculta automáticamente si el usuario cambia de app o de Space con el trackpad / ⌘Tab.
+        // Shows the floating NSPanel directly ABOVE the active app without changing Spaces,
+        // and hides it automatically if the user switches apps or Spaces with the trackpad / ⌘Tab.
         let displayID = quickMenuPanel.show(
             anchorBundleID: anchorBundleID,
             onExternalDeactivate: {

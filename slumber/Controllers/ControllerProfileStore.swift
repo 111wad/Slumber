@@ -76,24 +76,24 @@ enum RescueCursorSpeedPreset: String, CaseIterable, Codable, Identifiable, Senda
 }
 
 nonisolated enum MappableControllerButton: String, CaseIterable, Codable, Identifiable, Hashable, Sendable {
-    // Hombros y gatillos
+    // Shoulders and triggers
     case lb
     case lt
     case l4
     case rb
     case rt
     case r4
-    // Sticks (click) y palancas traseras
+    // Sticks (click) and rear paddles
     case l3
     case r3
     case pl
     case pr
-    // Botones centrales
+    // Center buttons
     case view
     case home
     case menu
     case square
-    // Botones frontales
+    // Face buttons
     case y
     case x
     case b
@@ -147,7 +147,7 @@ nonisolated enum MappableControllerButton: String, CaseIterable, Codable, Identi
         }
     }
 
-    /// Clave del botón en `Gamepad3DCoordinator` para iluminarlo y hacerle mini zoom al seleccionarlo.
+    /// Button key in `Gamepad3DCoordinator` for highlighting and slightly zooming in when selected.
     var model3DKey: String? {
         switch self {
         case .lb: "LB"
@@ -171,7 +171,7 @@ nonisolated enum MappableControllerButton: String, CaseIterable, Codable, Identi
         }
     }
 
-    /// Aplica solo botones físicos sueltos (excluye combos) para la detección automática tipo Yuzu.
+    /// Applies only individual physical buttons (excluding combos) for Yuzu-style automatic detection.
     static let singlePhysicalButtons: [MappableControllerButton] = [
         .l4, .r4, .pl, .pr, .l3, .r3,
         .lb, .rb, .lt, .rt,
@@ -336,7 +336,7 @@ nonisolated enum SystemControlCategory: String, CaseIterable, Identifiable, Send
 }
 
 extension SystemControlCategory {
-    /// Muestra la categoría propia de cada app (YouTube / Infuse / Plex HTPC) arriba solo al editar su perfil.
+    /// Shows each app's own category (YouTube / Infuse / Plex HTPC) at the top only when editing its profile.
     static func categories(forScopeKey scopeKey: String) -> [SystemControlCategory] {
         let general: [SystemControlCategory] = [.audio, .display, .app, .media, .system]
         switch scopeKey {
@@ -633,7 +633,7 @@ nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiabl
         }
     }
 
-    /// Permite mantener pulsado el botón para subir/bajar de forma continua.
+    /// Allows holding the button to continuously increase/decrease the value.
     var supportsHoldRepeat: Bool {
         switch self {
         case .volumeUp, .volumeDown, .brightnessUp, .brightnessDown, .infuseVolumeUp, .infuseVolumeDown: true
@@ -641,7 +641,7 @@ nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiabl
         }
     }
 
-    /// Acciones de volumen/brillo que siguen activas mientras el Menú rápido está abierto.
+    /// Volume/brightness actions that remain active while the Quick Menu is open.
     var isQuickLevelControl: Bool {
         switch self {
         case .volumeUp, .volumeDown, .volumeMute, .brightnessUp, .brightnessDown: true
@@ -649,7 +649,7 @@ nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiabl
         }
     }
 
-    /// Acciones que solo tienen sentido dentro de los menús de Slumber (no deben robar X/Y/View dentro de YouTube o Infuse).
+    /// Actions that only make sense inside Slumber menus (they must not take X/Y/View from YouTube or Infuse).
     var isSlumberMenuOnly: Bool {
         switch self {
         case .openSettings, .openAppOptions, .switchPalette, .toggleDisplayMode: true
@@ -657,8 +657,8 @@ nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiabl
         }
     }
 
-    /// Ámbito de app en el que esta acción tiene sentido (`nil` = disponible en cualquier ámbito).
-    /// Evita que, por ejemplo, un atajo de Infuse se dispare dentro de YouTube o de Plex HTPC.
+    /// App scope in which this action makes sense (`nil` = available in any scope).
+    /// Prevents, for example, an Infuse shortcut from triggering inside YouTube or Plex HTPC.
     var requiredScopeKey: String? {
         switch category {
         case .youtube: ControllerBindingScope.youtubeKey
@@ -668,7 +668,7 @@ nonisolated enum SystemControlAction: String, CaseIterable, Codable, Identifiabl
         }
     }
 
-    /// `true` si la acción puede ejecutarse en el ámbito indicado.
+    /// `true` if the action can run in the specified scope.
     func isAvailable(inScopeKey scopeKey: String) -> Bool {
         guard let required = requiredScopeKey else { return true }
         return required == scopeKey
@@ -706,7 +706,7 @@ struct ControllerBindingScope: Identifiable, Equatable, Hashable, Sendable {
         return list
     }
 
-    /// Determina la clave de ámbito activa a partir de la ruta de Slumber y la app en primer plano de macOS.
+    /// Determines the active scope key from Slumber's path and the macOS foreground app.
     static func activeScopeKey(isInYouTubeTV: Bool, frontmostBundleID: String?) -> String {
         if isInYouTubeTV {
             return youtubeKey
@@ -738,11 +738,11 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
     var repeatIntervalMs: Int
     var notes: String
     var bindingsVersion: Int
-    /// Asignaciones globales (por defecto para todas las apps).
+    /// Global assignments (default for all apps).
     var buttonBindings: [String: SystemControlAction]
-    /// Sobrescrituras por aplicación (`scopeKey` -> `button.rawValue` -> `action`).
+    /// Per-app overrides (`scopeKey` -> `button.rawValue` -> `action`).
     var perAppBindings: [String: [String: SystemControlAction]]
-    /// Macros / combos personalizados creados por el usuario (2–3 botones simultáneos).
+    /// Custom macros / combos created by the user (2–3 simultaneous buttons).
     var customMacros: [ControllerMacro]
 
     init(
@@ -782,7 +782,7 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
         var loaded = try container.decodeIfPresent([String: SystemControlAction].self, forKey: .buttonBindings)
             ?? Self.defaultBindings(for: decodedModel)
 
-        // Completa asignaciones globales recientes sin sobrescribir personalizaciones y elimina los antiguos combos rígidos.
+        // Fill in recent global assignments without overwriting customizations, and remove old hard-coded combos.
         if decodedVersion < Self.currentBindingsVersion {
             let defaults = Self.defaultBindings(for: decodedModel)
             for (key, value) in defaults where loaded[key] == nil {
@@ -797,7 +797,7 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
         self.buttonBindings = loaded
         var loadedPerApp = try container.decodeIfPresent([String: [String: SystemControlAction]].self, forKey: .perAppBindings)
             ?? [:]
-        // Migración v5/v6: completa controles por defecto por app sin sobrescribir personalizaciones previas.
+        // v5/v6 migration: fill in per-app defaults without overwriting previous customizations.
         if decodedVersion < Self.currentBindingsVersion {
             for (scopeKey, defaults) in Self.defaultPerAppBindings() {
                 var existing = loadedPerApp[scopeKey] ?? [:]
@@ -809,7 +809,7 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
         }
         self.perAppBindings = loadedPerApp
         var loadedMacros = try container.decodeIfPresent([ControllerMacro].self, forKey: .customMacros) ?? []
-        // Migración v6: añade los combos de pistas de Infuse solo si aún no existen en el perfil.
+        // v6 migration: add Infuse track combos only if they do not already exist in the profile.
         if decodedVersion < 6 {
             let existingMacroIDs = Set(loadedMacros.map(\.id))
             loadedMacros.append(contentsOf: InfuseTrackComboSlot.defaultMacros.filter { !existingMacroIDs.contains($0.id) })
@@ -854,7 +854,7 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
     static func defaultBindings(for modelName: String) -> [String: SystemControlAction] {
         let normalized = Self.normalizeID(modelName)
         var map: [String: SystemControlAction] = [
-            // Atajos predefinidos de Slumber visibles y editables en el editor
+            // Slumber default shortcuts, visible and editable in the editor
             MappableControllerButton.home.rawValue: .focusSlumber,
             MappableControllerButton.y.rawValue: .openSettings,
             MappableControllerButton.x.rawValue: .switchPalette,
@@ -878,7 +878,7 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
                 MappableControllerButton.y.rawValue: .youtubeOpenSearch,
                 MappableControllerButton.square.rawValue: .youtubeToggleCaptions,
             ],
-            // Infuse: atajos de teclado oficiales de Infuse para macOS (Firecore).
+            // Infuse: official Infuse keyboard shortcuts for macOS (Firecore).
             ControllerBindingScope.infuseKey: [
                 MappableControllerButton.x.rawValue: .infusePlayPause,
                 MappableControllerButton.y.rawValue: .infuseAdvancedOptions,
@@ -886,7 +886,7 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
                 MappableControllerButton.b.rawValue: .infuseBack,
                 MappableControllerButton.r3.rawValue: .infuseMouseClick,
             ],
-            // Plex HTPC: misma disposición que su mapa nativo de Xbox (X = reproducir, Y = buscar).
+            // Plex HTPC: same layout as its native Xbox map (X = play, Y = search).
             ControllerBindingScope.plexHTPCKey: [
                 MappableControllerButton.x.rawValue: .plexPlayPause,
                 MappableControllerButton.y.rawValue: .plexSearch,
@@ -1102,7 +1102,7 @@ final class ControllerProfileStore {
         }
     }
 
-    /// Selecciona (o crea automáticamente) el perfil correspondiente al mando conectado.
+    /// Selects (or automatically creates) the profile for the connected controller.
     func selectProfile(forControllerName name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != "Ninguno", trimmed != "No controller" else {

@@ -111,8 +111,8 @@ struct AudioOutputDevice: Identifiable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Lista y cambia la salida de audio predeterminada de macOS mediante CoreAudio nativo
-/// (altavoces del MacBook, HDMI/TV, AirPods, barras de sonido Bluetooth, AirPlay, USB).
+/// Lists and changes macOS's default audio output through native CoreAudio
+/// (MacBook speakers, HDMI/TV, AirPods, Bluetooth soundbars, AirPlay, USB).
 @MainActor
 @Observable
 final class AudioOutputService {
@@ -138,13 +138,13 @@ final class AudioOutputService {
         outputDevices.first(where: { $0.id == activeDeviceID }) ?? outputDevices.first
     }
 
-    /// Solo la salida de audio activa si es audio personal (AirPods, Bluetooth o auriculares con cable).
+/// The active audio output only, if it is personal audio (AirPods, Bluetooth, or wired headphones).
     var activePersonalAudioDevice: AudioOutputDevice? {
         guard let active = activeDevice, active.isPersonalAudio else { return nil }
         return active
     }
 
-    /// Todos los auriculares/AirPods/audio Bluetooth conectados (priorizando la salida activa; excluye altavoces internos y dispositivos virtuales).
+/// All connected headphones/AirPods/Bluetooth audio devices (prioritizing the active output; excludes internal speakers and virtual devices).
     var connectedPersonalAudioDevices: [AudioOutputDevice] {
         let filtered = outputDevices.filter(\.isPersonalAudio)
         return filtered.sorted { lhs, rhs in
@@ -155,7 +155,7 @@ final class AudioOutputService {
         }
     }
 
-    /// Primeros auriculares Bluetooth/AirPods conectados con lectura de batería disponible (prioriza la salida activa).
+    /// First connected Bluetooth headphones/AirPods with an available battery reading (prioritizes the active output).
     var primaryWirelessAudioBattery: (name: String, systemImage: String, battery: BluetoothAudioBattery)? {
         if let active = activeDevice, let battery = active.battery {
             return (active.name, active.systemImage, battery)
@@ -634,7 +634,7 @@ final class AudioOutputService {
         return resolved.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    // MARK: - Batería Bluetooth / AirPods (IOKit + system_profiler SPBluetoothDataType asíncrono)
+    // MARK: - Bluetooth / AirPods Battery (IOKit + asynchronous system_profiler SPBluetoothDataType)
 
     private nonisolated struct BluetoothBatteryEntry: Equatable, Sendable {
         let normalizedName: String
@@ -675,8 +675,8 @@ final class AudioOutputService {
         return nil
     }
 
-    /// Lee la batería de dispositivos Bluetooth **conectados** desde `system_profiler SPBluetoothDataType -json`
-    /// (en macOS recientes `bluetoothd` expone ahí AirPods/Beats/auriculares BT con I/D/Caja y sin diálogo TCC).
+    /// Reads the battery status of **connected** Bluetooth devices from `system_profiler SPBluetoothDataType -json`
+    /// (on recent macOS versions, `bluetoothd` exposes AirPods/Beats/BT headphones there, including left/right/case, without a TCC prompt).
     private nonisolated static func readSystemProfilerBluetoothBatteries() -> [BluetoothBatteryEntry] {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler")
@@ -741,7 +741,7 @@ final class AudioOutputService {
     private nonisolated static func readBluetoothBatteries() -> [BluetoothBatteryEntry] {
         var entries: [BluetoothBatteryEntry] = []
 
-        // 1. IORegistry: AppleDeviceManagementHIDEventService e IOBluetoothDevice (AirPods / Beats / BT)
+        // 1. IORegistry: AppleDeviceManagementHIDEventService and IOBluetoothDevice (AirPods / Beats / BT)
         for serviceName in ["AppleDeviceManagementHIDEventService", "IOBluetoothDevice"] {
             guard let matching = IOServiceMatching(serviceName) else { continue }
             var iterator: io_iterator_t = 0
@@ -779,7 +779,7 @@ final class AudioOutputService {
             }
         }
 
-        // 2. Respaldo IOKit Power Sources (excluyendo la batería interna del Mac y SAI/UPS)
+        // 2. IOKit Power Sources fallback (excluding the Mac's internal battery and UPS)
         if let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
            let list = IOPSCopyPowerSourcesList(snapshot)?.takeRetainedValue() as? [CFTypeRef] {
             for source in list {

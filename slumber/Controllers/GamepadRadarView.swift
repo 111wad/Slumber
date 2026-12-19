@@ -19,7 +19,7 @@ struct GamepadRadarView: View {
             VStack(spacing: 16) {
                 headerSection
 
-                // Visor 3D interactivo principal del mando
+                // Main interactive 3D controller viewer
                 ZStack(alignment: .topTrailing) {
                     RoundedRectangle(cornerRadius: 28, style: .continuous)
                         .fill(
@@ -46,7 +46,7 @@ struct GamepadRadarView: View {
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
 
-                    // Insignia flotante superior izquierda mostrando qué botón se está enfocando
+                    // Floating badge at the upper left showing which button is in focus
                     VStack {
                         HStack {
                             if let autoFocusLabel {
@@ -70,7 +70,7 @@ struct GamepadRadarView: View {
                     }
                     .padding(16)
 
-                    // Selector de ángulo de cámara 3D
+                    // 3D camera angle selector
                     HStack(spacing: 8) {
                         ForEach(Gamepad3DCameraPreset.allCases) { preset in
                             let selected = cameraPreset == preset
@@ -100,7 +100,7 @@ struct GamepadRadarView: View {
                     }
                     .padding(16)
 
-                    // Indicadores compactos de botones extra + analógicos en la esquina inferior
+                    // Compact extra button + analog indicators in the bottom corner
                     VStack {
                         Spacer()
                         HStack(spacing: 14) {
@@ -121,7 +121,7 @@ struct GamepadRadarView: View {
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: 340, maxHeight: .infinity)
 
-                // Perfil activo + diagnóstico + últimas pulsaciones
+                // Active profile + diagnostics + latest button presses
                 HStack(spacing: 16) {
                     profileTelemetryCard
                     eventLogSection

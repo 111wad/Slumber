@@ -17,12 +17,12 @@ nonisolated struct HIDGyroMotionSample: Equatable, Sendable {
     let gyroZDegreesPerSecond: Double
 }
 
-/// Lector pasivo (solo lectura, `kIOHIDOptionsTypeNone`) de batería, botones extra y giroscopio para mandos
-/// que macOS no expone por completo en `GCController`, como el 8BitDo Ultimate 2 Wireless (`VID 0x2DC8`,
-/// `PID 0x6012`), siguiendo el formato HID documentado por SDL3 (`SDL_hidapi_8bitdo.c`).
+/// Passive, read-only (`kIOHIDOptionsTypeNone`) reader for controller battery, extra buttons, and gyro data
+/// that macOS does not fully expose through `GCController`, such as the 8BitDo Ultimate 2 Wireless (`VID 0x2DC8`,
+/// `PID 0x6012`), following the HID format documented by SDL3 (`SDL_hidapi_8bitdo.c`).
 ///
-/// Se ejecuta en un hilo propio de baja prioridad con su `CFRunLoop` para no despertar el hilo
-/// principal con todos los reportes: el giroscopio se entrega como máximo a 60 Hz y batería/botones al cambiar.
+/// Runs on its own low-priority thread with a `CFRunLoop` so reports do not wake the main thread:
+/// gyro data is delivered at up to 60 Hz, while battery/buttons are delivered on change.
 nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
     private static let vendorID8BitDo = 0x2DC8
     private static let reportBufferSize = 64
@@ -133,7 +133,7 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
             guard let runLoop = CFRunLoopGetCurrent() else { return }
             let hidManager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
 
-            // Solo gamepads/joysticks (Page 0x01, Usage 0x05 / 0x04) para no tocar teclado ni ratón
+            // Only gamepads/joysticks (Page 0x01, Usage 0x05 / 0x04), leaving keyboards and mice untouched
             let matching: [[String: Any]] = [
                 [
                     kIOHIDDeviceUsagePageKey as String: kHIDPage_GenericDesktop,
@@ -186,7 +186,7 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
 
             CFRunLoopRun()
 
-            // Limpieza ordenada al detener el monitor
+        // Clean up in order when stopping the monitor
             IOHIDManagerUnscheduleFromRunLoop(hidManager, runLoop, CFRunLoopMode.defaultMode.rawValue)
             IOHIDManagerClose(hidManager, IOOptionBits(kIOHIDOptionsTypeNone))
             trackedDevices.removeAll()
@@ -217,7 +217,7 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
             onTransportUpdate(productName, isWired)
         }
 
-        // 1. Propiedad BatteryPercent estándar en IORegistry (p. ej. mandos BLE genéricos/GameSir)
+        // 1. Standard BatteryPercent property in IORegistry (e.g. generic BLE/GameSir controllers)
         if let percent = readIORegistryBatteryPercent(for: device) {
             let status = ControllerBatteryStatus(
                 level: Float(percent) / 100.0,
@@ -227,7 +227,7 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
             onBatteryUpdate(productName, status)
         }
 
-        // 2. Mandos 8BitDo (VID 0x2DC8): suscripción pasiva al reporte extendido (>= 34 bytes)
+        // 2. 8BitDo controllers (VID 0x2DC8): passive subscription to the extended report (>= 34 bytes)
         guard vendorID == Self.vendorID8BitDo else { return }
 
         let maxInput = intProperty(device, key: kIOHIDMaxInputReportSizeKey) ?? 0
@@ -272,7 +272,7 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
     }
 
     private func handle8BitDoReport(deviceKey: UnsafeMutableRawPointer, report: UnsafeMutablePointer<UInt8>, length: CFIndex) {
-        // SDL_hidapi_8bitdo.c: reportes extendidos v1.03+ (>= 34 bytes), ID 0x01 (BLE), 0x03 o 0x04 (USB)
+        // SDL_hidapi_8bitdo.c: extended reports v1.03+ (>= 34 bytes), ID 0x01 (BLE), 0x03 or 0x04 (USB)
         guard length >= 34 else { return }
         let reportID = report[0]
         guard reportID == 0x01 || reportID == 0x03 || reportID == 0x04 else { return }
@@ -301,7 +301,7 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
             }
         }
 
-        // 1. Botones extra (SDL_hidapi_8bitdo.c líneas 590–615)
+        // 1. Extra buttons (SDL_hidapi_8bitdo.c lines 590–615)
         // Ultimate 2 Wireless / BT / Pro 2 / Pro 3: PL = b8&0x20, PR = b8&0x04, L4 = b10&0x01, R4 = b10&0x02
         let b8 = report[8]
         let b9 = report[9]
@@ -333,7 +333,7 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
             onExtraButtonsUpdate(tracked.productName, extras)
         }
 
-        // 2. Batería (byte 14: bit 7 = cargando, bits 0..6 = porcentaje 0..100)
+        // 2. Battery (byte 14: bit 7 = charging, bits 0..6 = percentage 0..100)
         let rawBattery = report[14]
         if tracked.lastRawBattery != rawBattery {
             tracked.lastRawBattery = rawBattery

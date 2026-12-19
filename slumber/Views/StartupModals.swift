@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Ventana modal de detección de apps compatibles.
-/// Se muestra automáticamente solo la primera vez que se abre Slumber y tras cada actualización de versión/build,
-/// o de forma manual desde el Gestor de Paquetes. Navegable al 100 % con mando, teclado y ratón.
+/// Modal window for detecting compatible apps.
+/// Shown automatically only the first time Slumber opens and after each version/build update,
+/// or manually from Package Manager. Fully navigable with a gamepad, keyboard, and mouse.
 struct AppDetectionModalView: View {
     let packageManager: PackageManagerService
     let trigger: AppDetectionTrigger
@@ -387,7 +387,7 @@ struct AppDetectionModalView: View {
     }
 }
 
-/// Modal de confirmación para cerrar Slumber desde el menú principal o el Menú rápido.
+/// Confirmation modal for closing Slumber from the main menu or Quick Menu.
 struct QuitSlumberModalView: View {
     let theme: SlumberTheme
     @Binding var selectedQuit: Bool

@@ -44,8 +44,8 @@ final class QuickMenuViewState {
     var selectedAudioIndex: Int = 0
 }
 
-/// Menú rápido superpuesto con mando, teclado y ratón: incluye barras interactivas de volumen
-/// y brillo en vivo, además de la lista completa de salidas de audio CoreAudio de macOS.
+/// Quick Menu overlay controlled by gamepad, keyboard, and mouse: includes interactive volume
+/// and live brightness bars, along with the full list of macOS CoreAudio outputs.
 struct QuickExitMenuView: View {
     let state: QuickMenuViewState
     let audioOutput: AudioOutputService

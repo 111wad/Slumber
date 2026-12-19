@@ -648,7 +648,7 @@ struct AppOptionsView: View {
                         .slumberMacOSCalloutSurface(theme: theme, cornerRadius: 14)
                 }
 
-                // Bibliotecas activas de Plex Media Server (solo en Opciones de Plex)
+                // Active Plex Media Server libraries (only in Plex Options)
                 if item.action == .launchExternal(.plex) {
                     plexLibrariesPanel
                 }
@@ -705,7 +705,7 @@ struct AppOptionsView: View {
         }
         .task(id: item.id) {
             focusedIndex = 0
-            // Deja dibujar el modal en el primer fotograma antes de consultar LaunchServices / disco.
+            // Let the modal draw on the first frame before querying LaunchServices / disk.
             await Task.yield()
             accessibilityControl.refreshPermissionStatus()
             await packageManager.refreshLocalStatusAsync()

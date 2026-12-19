@@ -555,21 +555,21 @@ final class AppSettingsStore {
         }
     }
 
-    /// Activa el movimiento suave en temas con ondas/cintas animadas (se pausa automáticamente en segundo plano).
+    /// Enables gentle motion in themes with animated waves/ribbons (automatically pauses in the background).
     var animatedBackdropsEnabled: Bool {
         didSet {
             UserDefaults.standard.set(animatedBackdropsEnabled, forKey: Self.animatedBackdropsKey)
         }
     }
 
-    /// Orden personalizado de IDs en el Hub (los primeros `columnCount` elementos forman el dock de favoritos).
+    /// Custom order of IDs in the Hub (the first `columnCount` items form the favorites dock).
     var hubItemOrder: [String] {
         didSet {
             UserDefaults.standard.set(hubItemOrder, forKey: Self.hubItemOrderKey)
         }
     }
 
-    /// IDs fijados explícitamente en el Dock superior (siempre ocupan las primeras plazas en este orden).
+    /// IDs explicitly pinned to the top Dock (always occupy the first slots in this order).
     var pinnedHubItemIDs: [String] {
         didSet {
             UserDefaults.standard.set(pinnedHubItemIDs, forKey: Self.pinnedHubItemIDsKey)
@@ -582,51 +582,51 @@ final class AppSettingsStore {
         }
     }
 
-    /// Automático detecta TV real (>= 30" o nombre TV) -> Modo TV; MacBook / móvil / Sidecar -> Modo MacBook.
+    /// Automatic mode detects a physical TV (>= 30" or a TV name) -> TV Mode; MacBook / mobile / Sidecar -> MacBook Mode.
     var displayModePreference: DisplayModePreference {
         didSet {
             UserDefaults.standard.set(displayModePreference.rawValue, forKey: Self.displayModeKey)
         }
     }
 
-    /// Fuerza pantalla completa nativa en apps externas al abrirlas (Infuse, Plex HTPC, apps personalizadas).
+    /// Forces native full screen in external apps when opening them (Infuse, Plex HTPC, custom apps).
     var forceExternalAppsFullScreen: Bool {
         didSet {
             UserDefaults.standard.set(forceExternalAppsFullScreen, forKey: Self.forceExternalFullScreenKey)
         }
     }
 
-    /// Mueve el puntero de rescate de Infuse con el giroscopio del mando 8BitDo compatible.
+    /// Moves Infuse's rescue pointer with the gyro in a compatible 8BitDo controller.
     var infuseGyroMouseEnabled: Bool {
         didSet {
             UserDefaults.standard.set(infuseGyroMouseEnabled, forKey: Self.infuseGyroMouseKey)
         }
     }
 
-    /// Si está activo, Slumber solicita a macOS desactivar el gesto de sistema del botón Home (Apple Games)
-    /// para poder usar Home dentro de la propia app.
+    /// When active, Slumber asks macOS to disable the Home button system gesture (Apple Games)
+    /// so Home can be used inside the app.
     var captureHomeButton: Bool {
         didSet {
             UserDefaults.standard.set(captureHomeButton, forKey: Self.captureHomeButtonKey)
         }
     }
 
-    /// Bloqueador nativo de anuncios (WKContentRuleList + auto-skip) en el YouTube TV integrado.
+    /// Native ad blocker (WKContentRuleList + auto-skip) in integrated YouTube TV.
     var youtubeAdBlockerEnabled: Bool {
         didSet {
             UserDefaults.standard.set(youtubeAdBlockerEnabled, forKey: Self.youtubeAdBlockerKey)
         }
     }
 
-    /// Indica si el usuario ha instalado/activado explícitamente el módulo opcional YouTube Integrado (WKWebView).
-    /// Ninguna de las 3 opciones de YouTube viene instalada de fábrica.
+    /// Indicates whether the user explicitly installed/enabled the optional Integrated YouTube module (WKWebView).
+    /// None of the three YouTube options are installed by default.
     var isIntegratedYouTubeInstalled: Bool {
         didSet {
             UserDefaults.standard.set(isIntegratedYouTubeInstalled, forKey: Self.integratedYouTubeInstalledKey)
         }
     }
 
-    /// Motor de YouTube elegido por el usuario (`nil` hasta que instale o seleccione uno; ninguno viene preinstalado).
+    /// YouTube engine chosen by the user (`nil` until one is installed or selected; none is preinstalled).
     var youtubeEnginePreference: YouTubeEnginePreference? {
         didSet {
             if let youtubeEnginePreference {
@@ -637,21 +637,21 @@ final class AppSettingsStore {
         }
     }
 
-    /// Módulo opcional de Spotify Consola (Premium, 0 MB extra). No viene instalado de fábrica.
+    /// Optional Spotify Console module (Premium, 0 MB extra). It is not installed by default.
     var isSpotifyModuleInstalled: Bool {
         didSet {
             UserDefaults.standard.set(isSpotifyModuleInstalled, forKey: Self.spotifyModuleInstalledKey)
         }
     }
 
-    /// Client ID público de Spotify Developer Dashboard (PKCE; los tokens OAuth se guardan en el Llavero).
+    /// Public Spotify Developer Dashboard Client ID (PKCE; OAuth tokens are stored in Keychain).
     var spotifyClientID: String {
         didSet {
             UserDefaults.standard.set(spotifyClientID, forKey: Self.spotifyClientIDKey)
         }
     }
 
-    /// Receptor Spotify Connect local preferido en este Mac (`nil` = Auto: Spotifast → Spotify → solo Connect).
+    /// Preferred local Spotify Connect receiver on this Mac (`nil` = Auto: Spotifast → Spotify → Connect only).
     var spotifyAudioReceiver: SpotifyAudioReceiverPreference? {
         didSet {
             if let spotifyAudioReceiver {
@@ -662,7 +662,7 @@ final class AppSettingsStore {
         }
     }
 
-    /// Carpeta personalizada donde instalar apps/paquetes (p. ej. un SSD externo). `nil` = `/Applications`.
+    /// Custom folder for installing apps/packages (e.g. an external SSD). `nil` = `/Applications`.
     var customPackageInstallDirectoryPath: String? {
         didSet {
             if let path = customPackageInstallDirectoryPath?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -756,7 +756,7 @@ final class AppSettingsStore {
         if UserDefaults.standard.object(forKey: Self.integratedYouTubeInstalledKey) != nil {
             self.isIntegratedYouTubeInstalled = UserDefaults.standard.bool(forKey: Self.integratedYouTubeInstalledKey)
         } else {
-            // Migración suave: si el usuario ya había guardado explícitamente el motor integrado, conservarlo.
+            // Gentle migration: preserve the integrated engine if the user had explicitly saved it before.
             self.isIntegratedYouTubeInstalled = (savedEngine == .integrated)
         }
 
@@ -784,7 +784,7 @@ final class AppSettingsStore {
         selectedPalette = all[(idx + 1) % all.count]
     }
 
-    // MARK: - Orden del Hub y favoritos fijados en el dock
+// MARK: - Hub Order and Pinned Favorites in the Dock
 
     nonisolated struct DockPinResult: Sendable {
         let newIndex: Int
@@ -839,7 +839,7 @@ final class AppSettingsStore {
 
         if let existingPinIdx = pinned.firstIndex(of: itemID) {
             pinned.remove(at: existingPinIdx)
-            // Al quitarla del Dock, colocarla justo debajo de la fila superior para que el cambio sea inmediato y visible.
+        // When removing it from the Dock, place it just below the top row so the change is immediate and visible.
             let insertAt = min(max(0, cap - pinned.count), unpinned.count)
             unpinned.insert(itemID, at: insertAt)
             targetIdx = pinned.count + insertAt

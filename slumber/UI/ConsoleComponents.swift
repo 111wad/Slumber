@@ -5,7 +5,7 @@ private struct SlumberTopSafeInsetKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Margen superior seguro cuando la ventana llena de borde a borde una pantalla con notch (MacBook).
+    /// Safe top inset when the window spans edge to edge across a notched display (MacBook).
     var slumberTopSafeInset: CGFloat {
         get { self[SlumberTopSafeInsetKey.self] }
         set { self[SlumberTopSafeInsetKey.self] = newValue }
@@ -35,8 +35,8 @@ struct ConsoleKeycapHint: View {
 }
 
 extension View {
-    /// Contenedor flotante estilo macOS 27 / UI Stacks (paneles, modales y Dock):
-    /// relleno mate limpio, brillo especular superior muy sutil y borde hairline de 1 px iluminado desde arriba.
+    /// Floating macOS 27 / UI Stacks-style container (panels, modals, and Dock):
+    /// clean matte fill, a very subtle top specular highlight, and a 1 px hairline border lit from above.
     func slumberMacOSPanelSurface(
         theme: SlumberTheme,
         cornerRadius: CGFloat = 24,
@@ -79,8 +79,8 @@ extension View {
             )
     }
 
-    /// Superficie de tarjeta/fila estilo macOS 27 / UI Stacks:
-    /// en reposo es sobria y encastrada; al enfocar eleva un velo especular vertical y un borde hairline de 1 px sin halo neón.
+    /// macOS 27 / UI Stacks-style card/row surface:
+    /// understated and recessed at rest; when focused, it raises a vertical specular veil and a 1 px hairline border without a neon halo.
     func slumberMacOSCardSurface(
         theme: SlumberTheme,
         cornerRadius: CGFloat = 16,
@@ -135,7 +135,7 @@ extension View {
             )
     }
 
-    /// Cápsula estilo macOS 27 / UI Stacks para botones, pastillas de estado y barras flotantes.
+    /// macOS 27 / UI Stacks-style capsule for buttons, status pills, and floating bars.
     func slumberMacOSPillSurface(
         theme: SlumberTheme,
         isEmphasized: Bool = false,
@@ -193,7 +193,7 @@ extension View {
             )
     }
 
-    /// Marco cuadrado redondeado discreto para iconos dentro de tarjetas (con borde hairline).
+    /// Subtle rounded-square frame for icons inside cards (with a hairline border).
     func slumberMacOSIconBadge(
         theme: SlumberTheme,
         size: CGFloat = 36,
@@ -222,8 +222,8 @@ extension View {
             .overlay(shape.strokeBorder(rimColor, lineWidth: 1))
     }
 
-    /// Pista interior encastrada estilo `UI Stacks` (`GPT-5 mini | Claude Sonnet` y `Tokens | Cost | Time`):
-    /// agrupa varias filas o botones dentro de un único panel limpio con borde hairline de 1 px.
+    /// Recessed inner track in the `UI Stacks` style (`GPT-5 mini | Claude Sonnet` and `Tokens | Cost | Time`):
+    /// groups multiple rows or buttons inside a single clean panel with a 1 px hairline border.
     func slumberMacOSGroupSurface(
         theme: SlumberTheme,
         cornerRadius: CGFloat = 16
@@ -236,7 +236,7 @@ extension View {
             .overlay(shape.strokeBorder(rim, lineWidth: 1))
     }
 
-    /// Fila interior dentro de un grupo `UI Stacks`: invisible en reposo y cápsula/tarjeta elevada con borde hairline al enfocar.
+    /// Inner row in a `UI Stacks` group: invisible at rest, raised capsule/card with a hairline border when focused.
     func slumberMacOSGroupedRow(
         theme: SlumberTheme,
         cornerRadius: CGFloat = 12,
@@ -288,7 +288,7 @@ extension View {
             )
     }
 
-    /// Banner/callout suave teñido con el acento del tema (como la barra ámbar de créditos de `UI Stacks`).
+    /// Soft banner/callout tinted with the theme accent (like the amber credits bar in `UI Stacks`).
     func slumberMacOSCalloutSurface(
         theme: SlumberTheme,
         cornerRadius: CGFloat = 14,

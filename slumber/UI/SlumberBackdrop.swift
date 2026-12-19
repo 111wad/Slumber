@@ -8,17 +8,17 @@ private struct SlumberAnimationsEnabledKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Controla si los fondos animados están activos (se pausa automáticamente al perder foco o con Reducir movimiento).
+    /// Controls whether animated backgrounds are active (automatically pauses when focus is lost or Reduce Motion is enabled).
     var slumberAnimationsEnabled: Bool {
         get { self[SlumberAnimationsEnabledKey.self] }
         set { self[SlumberAnimationsEnabledKey.self] = newValue }
     }
 }
 
-/// Fondo atmosférico y procedural de Slumber a la tasa nativa de la pantalla (60 Hz / 120 Hz ProMotion).
-/// - Sombras papercut suavizadas con degradado Gaussiano vectorial (sin pases Gaussian blur offscreen por capa).
-/// - Los patrones textiles (Patchwork Salvia y Apple TV Tweed) se rasterizan una sola vez en memoria y se repiten con `.tiledImage`.
-/// - La línea de tiempo se pausa cuando Slumber está en segundo plano, en miniaturas `isPreview` o con Reducir movimiento.
+/// Atmospheric, procedural Slumber background running at the display's native refresh rate (60 Hz / 120 Hz ProMotion).
+/// - Softened papercut shadows with a vector Gaussian gradient (no offscreen Gaussian blur passes per layer).
+/// - Textile patterns (Sage Patchwork and Apple TV Tweed) are rasterized once in memory and repeated with `.tiledImage`.
+/// - The timeline pauses when Slumber is in the background, in `isPreview` thumbnails, or when Reduce Motion is enabled.
 struct SlumberBackdrop: View {
     let theme: SlumberTheme
     var focusedAccentGlow: Color? = nil
@@ -45,7 +45,7 @@ struct SlumberBackdrop: View {
     }
 }
 
-/// Aislado con `Equatable` para que los cambios de foco en las tarjetas nunca reinicien ni redibujen el `TimelineView`.
+/// Isolated with `Equatable` so focus changes on cards never restart or redraw the `TimelineView`.
 private struct SlumberBackdropSurface: View, Equatable {
     let palette: SlumberPalette
     let shouldAnimate: Bool
@@ -87,7 +87,7 @@ private struct SlumberBackdropSurface: View, Equatable {
     }
 }
 
-// MARK: - 1. Índigo & Lava (Mapa topográfico papercut 2D · Shader Metal GPU 60/120 Hz)
+// MARK: - 1. Indigo & Lava (2D papercut topographic map · 60/120 Hz Metal GPU shader)
 
 private struct IndigoSolTopographicCanvas: View {
     let phase: Double
@@ -107,7 +107,7 @@ private struct IndigoSolTopographicCanvas: View {
     }
 }
 
-// MARK: - 2. Cluster Labs (Papel roto + ondas wireframe azul cobalto · Sin puzzle)
+// MARK: - 2. Cluster Labs (torn paper + cobalt blue wireframe waves · no puzzle)
 
 private struct ClusterLabsWireframeCanvas: View {
     let phase: Double
@@ -194,7 +194,7 @@ private struct ClusterLabsWireframeCanvas: View {
     }
 }
 
-// MARK: - 3. Oceanic Cristal (Cintas 3D de cristal azul sin Gaussian blur)
+// MARK: - 3. Oceanic Glass (3D blue glass ribbons without Gaussian blur)
 
 private struct OceanicGlassRibbonsCanvas: View {
     let phase: Double
@@ -253,7 +253,7 @@ private struct OceanicGlassRibbonsCanvas: View {
                 )
                 band.closeSubpath()
 
-                // Sombra vectorial desplazada, sin blur offscreen.
+                // Offset vector shadow, without offscreen blur.
                 var shadowBand = band
                 shadowBand = shadowBand.offsetBy(dx: 0, dy: isPreview ? 4 : 14)
                 context.fill(shadowBand, with: .color(Color(hex: 0x244B8A, opacity: 0.08)))
@@ -290,7 +290,7 @@ private struct OceanicGlassRibbonsCanvas: View {
     }
 }
 
-// MARK: - 4. Patrones textiles (Tartán Salvia procedural & Patchwork Salvia fotográfico)
+// MARK: - 4. Textile Patterns (procedural Sage Tartan & photographic Sage Patchwork)
 
 @MainActor
 private final class SlumberPatternCache {
@@ -336,8 +336,8 @@ private final class SlumberPatternCache {
         )
     }
 
-    /// Tartán Salvia (Verde 1, fiel a `image4.png`): fondo carbón azulado profundo, bandas anchas salvia/oliva
-    /// y rayas crema tejidas con sarga diagonal real a 45° (con cruces en damero).
+    /// Sage Tartan (Green 1, faithful to `image4.png`): deep blue-charcoal background, wide sage/olive bands,
+    /// and cream stripes woven in a true 45° diagonal twill (with checkerboard intersections).
     private static func renderTartanTile(size: Int) -> CGImage? {
         makeBitmapImage(size: size) { ctx, s in
             let full = CGRect(x: 0, y: 0, width: s, height: s)
@@ -368,7 +368,7 @@ private final class SlumberPatternCache {
                 ctx.restoreGState()
             }
 
-            // Bandas anchas salvia/oliva translúcidas (horizontales y verticales)
+            // Wide translucent sage/olive bands (horizontal and vertical)
             let wideSalvia: [(CGFloat, CGFloat, UInt32, CGFloat)] = [
                 (0.10, 0.18, 0x35443A, 0.68),
                 (0.35, 0.08, 0x455346, 0.52),
@@ -380,7 +380,7 @@ private final class SlumberPatternCache {
                 fillTwillRect(CGRect(x: 0, y: pos * s, width: s, height: w * s), color: hex, alpha: a, vertical: false, pitch: 6.0)
             }
 
-            // Líneas oscuras finas que enmarcan los carriles crema
+            // Thin dark lines framing the cream lanes
             let darkThreads: [(CGFloat, CGFloat)] = [
                 (0.165, 0.008), (0.212, 0.008),
                 (0.645, 0.008), (0.692, 0.008),
@@ -391,7 +391,7 @@ private final class SlumberPatternCache {
                 ctx.fill(CGRect(x: 0, y: pos * s, width: s, height: w * s))
             }
 
-            // Rayas crema/arena tejidas en sarga diagonal (principales + finas secundarias)
+            // Cream/sand stripes woven in diagonal twill (main + fine secondary stripes)
             let creamStripes: [(CGFloat, CGFloat, UInt32, CGFloat)] = [
                 (0.175, 0.035, 0xCFC8AA, 0.86),
                 (0.655, 0.035, 0xCFC8AA, 0.86),
@@ -459,7 +459,7 @@ private struct PatchworkSalviaBackdropView: View {
     }
 }
 
-// MARK: - 5. Carbón & Salvia (Mate arquitectónico sereno · Estático)
+// MARK: - 5. Charcoal & Sage (serene architectural matte · Static)
 
 private struct CarbonSalviaMinimalCanvas: View {
     var body: some View {
@@ -514,7 +514,7 @@ private struct CarbonSalviaMinimalCanvas: View {
     }
 }
 
-// MARK: - 6. macOS 27 Grafito (Cristal oscuro grafito & ámbar · Estático)
+// MARK: - 6. macOS 27 Graphite (dark graphite & amber glass · Static)
 
 private struct MacOSGraphiteCanvas: View {
     var body: some View {

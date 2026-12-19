@@ -28,7 +28,7 @@ enum YouTubeOverlayOption: Int, CaseIterable, Equatable, Sendable {
 @MainActor
 @Observable
 final class YouTubeTVController: NSObject, WKNavigationDelegate, WKUIDelegate {
-    // Sin env_forceFullAnimation para evitar desenfoques pesados y reducir el trabajo de WebKit.
+    // Omit env_forceFullAnimation to avoid heavy blurs and reduce WebKit workload.
     static let leanbackURL = URL(string: "https://www.youtube.com/tv")!
     static let tvUserAgent = "Mozilla/5.0 (PlayStation 5/SmartTV) AppleWebKit/605.1.15 (KHTML, like Gecko)"
 
@@ -86,7 +86,7 @@ final class YouTubeTVController: NSObject, WKNavigationDelegate, WKUIDelegate {
     })();
     """
 
-    /// Mantiene YouTube TV 100 % borde a borde sin bandas negras y sube miniaturas de baja res a hq720.jpg.
+    /// Keeps YouTube TV 100% edge to edge without black bars and upgrades low-res thumbnails to hq720.jpg.
     private static let fullBleedAndThumbnailScript = """
         (function() {
             let style = document.getElementById('slumber-yt-fullbleed');
@@ -236,7 +236,7 @@ final class YouTubeTVController: NSObject, WKNavigationDelegate, WKUIDelegate {
         window.makeFirstResponder(webView)
     }
 
-    /// Bloquea `navigator.getGamepads()` y el foco de teclado dentro del WKWebView mientras el Menú rápido está abierto.
+    /// Blocks `navigator.getGamepads()` and keyboard focus inside the WKWebView while the Quick Menu is open.
     func setQuickMenuOpen(_ open: Bool, restoreFocus: Bool = false) {
         let flag = open ? "true" : "false"
         webView?.evaluateJavaScript("window.__slumberQuickMenuOpen = \(flag);", completionHandler: nil)

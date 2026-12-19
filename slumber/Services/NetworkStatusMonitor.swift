@@ -12,10 +12,10 @@ enum NetworkQualityTier: Equatable, Sendable {
 
     var color: Color {
         switch self {
-        case .good: Color(hex: 0x4ADE80)     // Verde (>= 35 Mb/s reales)
-        case .moderate: Color(hex: 0xFB923C) // Naranja (10–34 Mb/s reales)
-        case .poor: Color(hex: 0xF87171)     // Rojo (< 10 Mb/s reales)
-        case .offline: Color(hex: 0xEF4444)  // Rojo (sin conexión)
+        case .good: Color(hex: 0x4ADE80)     // Green (>= 35 actual Mb/s)
+        case .moderate: Color(hex: 0xFB923C) // Orange (10–34 actual Mb/s)
+        case .poor: Color(hex: 0xF87171)     // Red (< 10 actual Mb/s)
+        case .offline: Color(hex: 0xEF4444)  // Red (offline)
         }
     }
 }
@@ -27,8 +27,8 @@ enum NetworkConnectionKind: Equatable, Sendable {
     case offline
 }
 
-/// Delegado ligero que extrae el tiempo puro de transferencia (`responseStartDate` → `responseEndDate`)
-/// excluyendo DNS y TLS para medir Mbps reales con solo ~1,5 MB.
+/// Lightweight delegate that extracts the actual transfer time (`responseStartDate` → `responseEndDate`),
+/// excluding DNS and TLS to measure real Mbps with only ~1.5 MB.
 nonisolated private final class SpeedProbeMetricsDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private var transferDuration: TimeInterval?
@@ -53,12 +53,12 @@ nonisolated private final class SpeedProbeMetricsDelegate: NSObject, URLSessionT
     }
 }
 
-/// Monitor ligero de red para la barra superior del Hub:
-/// - Detecta al instante Cable Ethernet vs Wi-Fi vs Sin red (`NWPathMonitor`).
-/// - Mide **velocidad real de bajada en Mb/s** descargando una sonda mínima de ~1,5 MB
-///   (dura ~0,1 s en fibra) **solo cuando Slumber está visible en el Hub**, cada 90 s,
-///   al cambiar de red o al hacer clic en el icono — consumiendo **0 % de red y CPU**
-///   mientras ves Infuse, YouTube, Plex o juegas.
+/// Lightweight network monitor for the Hub's top bar:
+/// - Instantly detects Ethernet vs. Wi-Fi vs. no network (`NWPathMonitor`).
+/// - Measures **actual download speed in Mb/s** by downloading a tiny ~1.5 MB probe
+///   (~0.1 s on fiber) **only while Slumber is visible in the Hub**, every 90 s,
+///   when the network changes, or when the icon is clicked — using **0% network and CPU**
+///   while viewing Infuse, YouTube, Plex, or playing games.
 @MainActor
 @Observable
 final class NetworkStatusMonitor {
@@ -89,7 +89,7 @@ final class NetworkStatusMonitor {
         }
     }
 
-    /// Solo dispara mediciones periódicas mientras el usuario está viendo el Hub en primer plano.
+    /// Only triggers periodic measurements while the user is viewing the Hub in the foreground.
     var isHubVisibleAndActive: Bool = true {
         didSet {
             if isHubVisibleAndActive {
@@ -164,7 +164,7 @@ final class NetworkStatusMonitor {
         pollGeneration &+= 1
         let generation = pollGeneration
         pollTask = Task { @MainActor [weak self] in
-            // Pequeña pausa al arrancar para no competir con la carga inicial de Slumber
+            // Brief pause at startup to avoid competing with Slumber's initial load
             try? await Task.sleep(for: .milliseconds(1600))
             while !Task.isCancelled {
                 guard let self,
@@ -258,7 +258,7 @@ final class NetworkStatusMonitor {
                 self.lastMeasuredDate = Date()
                 self.applyRealSpeed(measured)
             } else {
-                // Si la sonda falló temporalmente, reintentar en el siguiente ciclo sin bloquear
+                // If the probe failed temporarily, retry on the next cycle without blocking
                 self.lastMeasuredDate = Date().addingTimeInterval(-(Self.probeIntervalSeconds - 30))
                 self.updateConnectionKind()
             }

@@ -2,8 +2,8 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// Ventana principal que permite ocupar `screen.frame` de borde a borde (incluyendo
-/// los laterales del notch en MacBook Air/Pro) sin la banda negra del modo fullscreen nativo.
+/// Main window that spans `screen.frame` edge to edge (including
+/// the sides of the MacBook Air/Pro notch) without the black bar from native full screen.
 final class SlumberMainWindow: NSWindow {
     var allowsEdgeToEdgeFullScreen = false
     var onToggleFullScreen: (() -> Void)?
@@ -93,7 +93,7 @@ final class WindowController {
         setupCursorAutoHide()
     }
 
-    /// Oculta el cursor al instante al usar el mando; reaparece automáticamente al mover el ratón/trackpad.
+    /// Hides the cursor immediately when using the controller; it reappears automatically when the mouse/trackpad moves.
     func hideCursorForGamepad() {
         guard NSApplication.shared.isActive else { return }
         cursorIdleTask?.cancel()
@@ -256,7 +256,7 @@ final class WindowController {
         }
     }
 
-    /// Espera a que la ventana esté visible y activa en macOS para aplicar pantalla completa al arrancar.
+    /// Waits until the window is visible and active in macOS before applying full screen at launch.
     private func scheduleInitialFullScreen(for window: NSWindow) {
         initialFullScreenTask?.cancel()
         initialFullScreenTask = Task { @MainActor [weak self, weak window] in
@@ -344,7 +344,7 @@ final class WindowController {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.isTransitioningFullScreen = true
-                // Respaldo de seguridad si macOS cancela la transición sin emitir didEnterFullScreen
+                // Safety fallback if macOS cancels the transition without emitting didEnterFullScreen
                 try? await Task.sleep(for: .seconds(2))
                 if self.isTransitioningFullScreen && !self.isFullScreen {
                     self.isTransitioningFullScreen = false

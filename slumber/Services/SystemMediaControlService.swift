@@ -5,9 +5,9 @@ import Foundation
 import IOKit.hidsystem
 import Observation
 
-/// Puente ligero hacia `DisplayServices.framework` (usado por macOS en Apple Silicon) para leer
-/// y ajustar el brillo real de la pantalla integrada o pantallas Apple compatibles. Si la pantalla
-/// activa no admite control por software (p. ej. una TV HDMI sin DDC), devuelve `nil` sin inventar %.
+/// Lightweight bridge to `DisplayServices.framework` (used by macOS on Apple Silicon) to read
+/// and adjust the actual brightness of the built-in display or compatible Apple displays. If the active display
+/// does not support software control (e.g. an HDMI TV without DDC), returns `nil` rather than inventing a percentage.
 nonisolated private final class DisplayServicesBridge: @unchecked Sendable {
     typealias GetBrightnessFn = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
     typealias SetBrightnessFn = @convention(c) (CGDirectDisplayID, Float) -> Int32
@@ -39,9 +39,9 @@ nonisolated private final class DisplayServicesBridge: @unchecked Sendable {
     }
 }
 
-/// Despacha teclas multimedia / hardware nativas de macOS (volumen, brillo, silenciar,
-/// play/pausa, siguiente y anterior) usando `NSEvent.otherEvent(.systemDefined, subtype: 8)`
-/// con timestamp real `systemUptime`, y expone el brillo real de la pantalla activa para el Menú rápido.
+/// Dispatches native macOS media/hardware keys (volume, brightness, mute,
+/// play/pause, next, and previous) using `NSEvent.otherEvent(.systemDefined, subtype: 8)`
+/// with the actual `systemUptime` timestamp, and exposes the active display's actual brightness to the Quick Menu.
 @MainActor
 @Observable
 final class SystemMediaControlService {

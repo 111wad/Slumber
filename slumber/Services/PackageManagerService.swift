@@ -88,7 +88,7 @@ struct PlexLibrarySection: Identifiable, Sendable, Equatable {
     }
 }
 
-/// Descargador nativo con URLSessionDownloadTask (streaming directo a disco a máxima velocidad, sin timeouts).
+/// Native downloader using URLSessionDownloadTask (streams directly to disk at maximum speed, without timeouts).
 private final class NativeFileDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let destinationURL: URL
     private let onProgress: @Sendable (Double, Int64, Int64, Double) -> Void
@@ -234,7 +234,7 @@ final class PackageManagerService {
     var isPlexDesktopInstalled: Bool = false
     var isPlexServerRunning: Bool = false
 
-    /// Carpeta personalizada donde instalar apps/paquetes (`nil` = `/Applications`).
+    /// Custom folder for installing apps/packages (`nil` = `/Applications`).
     var customInstallDirectoryPath: String?
 
     var effectiveInstallDirectoryPath: String {
@@ -249,17 +249,17 @@ final class PackageManagerService {
         Self.inspectInstallDirectory(effectiveInstallDirectoryPath)
     }
 
-    /// Resultado y estado de la ventana de detección de apps (primera vez y tras cada actualización).
+    /// Result and state of the app detection window (first launch and after each update).
     var lastSeenAppVersion: String?
     var initialScanEntries: [SupportedAppScanEntry] = []
     var isShowingDetectionModal: Bool = false
     var appDetectionTrigger: AppDetectionTrigger?
 
-    /// Versiones más nuevas encontradas al pulsar «Buscar actualizaciones».
+    /// Newer versions found when clicking "Check for Updates."
     var availableUpdates: [ManagedPackageID: String] = [:]
     var isCheckingUpdates: Bool = false
 
-    /// Bibliotecas activas leídas del Plex Media Server local (mostradas en Opciones de Plex).
+    /// Active libraries read from the local Plex Media Server (shown in Plex Options).
     var plexLibraries: [PlexLibrarySection] = []
     var isLoadingPlexLibraries: Bool = false
 
@@ -281,8 +281,8 @@ final class PackageManagerService {
         refreshLocalStatus()
     }
 
-    /// Devuelve el motivo para mostrar la ventana emergente de detección en el arranque:
-    /// solo en la primera ejecución o cuando cambia la versión/build de Slumber.
+    /// Returns the reason for showing the detection popup at startup:
+    /// only on first launch or when the Slumber version/build changes.
     var pendingStartupDetectionTrigger: AppDetectionTrigger? {
         let current = Self.currentAppVersionIdentifier
         guard let previous = lastSeenAppVersion, !previous.isEmpty else {
@@ -382,12 +382,12 @@ final class PackageManagerService {
         }
     }
 
-    /// Detecta qué apps del catálogo están instaladas y su versión sin escanear el disco.
+    /// Detects which catalog apps are installed and their versions without scanning the disk.
     func refreshLocalStatus() {
         applyLocalStatus(Self.collectLocalStatus(customDir: customInstallDirectoryPath))
     }
 
-    /// Variante asíncrona fuera del hilo principal para abrir modales (p. ej. `View (-)`) sin micro-congelaciones.
+    /// Asynchronous variant that runs off the main thread to open modals (e.g. `View (-)`) without brief freezes.
     func refreshLocalStatusAsync() async {
         let customDir = customInstallDirectoryPath
         let snapshot = await Task.detached(priority: .userInitiated) {
@@ -402,8 +402,8 @@ final class PackageManagerService {
         let isExternal = normalized.hasPrefix("/Volumes/")
         let fm = FileManager.default
 
-        // Protección macOS: si apunta a /Volumes/<Disco>/..., verificar que el volumen esté realmente montado
-        // antes de comprobar o crear carpetas (evita crear carpetas fantasma dentro de /Volumes/).
+        // macOS protection: if the path points to /Volumes/<Disk>/..., verify that the volume is actually mounted
+        // before checking or creating folders (prevents phantom folders from being created inside /Volumes/).
         if isExternal {
             let components = normalized.split(separator: "/").map(String.init)
             guard components.count >= 2 else {
@@ -511,7 +511,7 @@ final class PackageManagerService {
         }
     }
 
-    /// Abre la ventana emergente de detección instantánea (LaunchServices, sin leer todo el disco).
+    /// Opens the instant app detection popup (LaunchServices, without reading the whole disk).
     func presentDetectionModal(trigger: AppDetectionTrigger) {
         refreshLocalStatus()
         rebuildSupportedAppsScanEntries()
@@ -640,7 +640,7 @@ final class PackageManagerService {
         ]
     }
 
-    // MARK: - Buscar actualizaciones
+    // MARK: - Check for Updates
 
     func checkForUpdates() async {
         guard !isCheckingUpdates && !isBusy else { return }
@@ -711,7 +711,7 @@ final class PackageManagerService {
         }
     }
 
-    // MARK: - Package Preparation (con confirmación previa de versión y peso exacto)
+    // MARK: - Package Preparation (with prior confirmation of version and exact size)
 
     func preparePackage(_ packageID: ManagedPackageID) async {
         guard !isBusy else { return }
@@ -922,7 +922,7 @@ final class PackageManagerService {
         pendingConfirmation = nil
     }
 
-    // MARK: - Plex Media Server Actions (usados desde Opciones de Plex HTPC en el Hub)
+    // MARK: - Plex Media Server Actions (used from Plex HTPC Options in the Hub)
 
     func togglePlexMediaServer() {
         refreshLocalStatus()
@@ -950,7 +950,7 @@ final class PackageManagerService {
 
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(900))
-            // Si aún sigue vivo tras terminate(), forzamos cierre limpio
+            // If it is still running after terminate(), force a clean shutdown
             let stillRunning = NSRunningApplication.runningApplications(
                 withBundleIdentifier: AppLauncherService.plexServerBundleID
             )
@@ -1303,8 +1303,8 @@ final class PackageManagerService {
 
     // MARK: - Private Network & Install Implementation
 
-    /// Obtiene la URL directa oficial de Plex HTPC (`downloads.plex.tv/htpc/.../PlexHTPC-...-universal.zip`)
-    /// evitando la confusión con `7.json` (que apunta a Plex escritorio).
+    /// Gets the official direct Plex HTPC URL (`downloads.plex.tv/htpc/.../PlexHTPC-...-universal.zip`),
+    /// avoiding confusion with `7.json` (which points to Plex desktop).
     private func fetchPlexHTPCRelease() async -> (version: String, url: URL)? {
         guard let caskURL = URL(string: "https://formulae.brew.sh/api/cask/plex-htpc.json"),
               let (data, _) = try? await URLSession.shared.data(from: caskURL),
@@ -1366,7 +1366,7 @@ final class PackageManagerService {
 
         let tag = ((root["tag_name"] as? String) ?? "latest").trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
 
-        // Prioridad estricta macOS Apple Silicon: .dmg primero (exclusivo macOS), evitando siempre "Portable" (Windows) o Linux
+        // Strict macOS Apple Silicon priority: .dmg first (macOS only), always skipping "Portable" (Windows) or Linux builds
         let preferredAsset = assets.first(where: { asset in
             let name = (asset["name"] as? String ?? "").lowercased()
             return name.contains("arm64") && name.hasSuffix(".dmg")
@@ -1794,7 +1794,7 @@ final class PackageManagerService {
            !short.isEmpty {
             return short
         }
-        // Algunas apps (p. ej. Steam.app) omiten CFBundleShortVersionString y solo declaran CFBundleVersion.
+        // Some apps (e.g. Steam.app) omit CFBundleShortVersionString and declare only CFBundleVersion.
         if let build = (bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines),
            !build.isEmpty {
