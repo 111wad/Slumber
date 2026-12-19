@@ -51,6 +51,31 @@
 - [ ] **Voice Gemini and ChatGPT** (voice assistant directly inside Slumber).
 - [ ] **8BitDo Software** (support/access to 8BitDo Ultimate Software).
 
+### Kodi Support
+- [ ] Add Kodi detection to the app scanner by checking its **Bundle Identifier** or `/Applications/Kodi.app`, then show it in the launcher as a media center. The key integration is a **passthrough mode** that monitors the foreground app through `NSWorkspace.shared.frontmostApplication`: while Kodi is active, Slumber should automatically pause its mouse and keyboard emulation so it does not interfere with Kodi's native controller support, matching the behavior used with Steam Big Picture.
+- **Future improvement:** evaluate connecting to Kodi's local JSON-RPC API to show recently watched movies or TV shows directly in Slumber.
+
+### Cover Art Pack System
+- [ ] Create a manager for visual packs stored in `~/Library/Application Support/Slumber/Packs/`. Each pack can be a folder or a `.zip` file that Slumber automatically extracts on import. A pack should include a `pack.json` file with basic metadata (name, author, and version) and a mapping from each app's **Bundle Identifier** to its image (`.png` or `.webp`). Add a Settings selector to switch between installed packs or return to the default appearance.
+- **Card image priority:** define a clear rendering order for each app: **1) User-selected manual cover → 2) Image from the active pack → 3) Native icon obtained through `NSWorkspace`**.
+
+### Cloud Sync with a Google Account (Google Drive)
+- [ ] Implement Google sign-in with OAuth 2.0 using `ASWebAuthenticationSession`, requesting only the `drive.appdata` permission. This allows Slumber to save and restore settings in the user's hidden Google Drive `appDataFolder`, enabling free sync across Macs without maintaining servers or accessing the user's other files. As a first step, centralize settings in a `Codable` model with local export/import (`slumber-backup.json`), referencing apps by **Bundle Identifier** rather than absolute paths so that restoring on another Mac enables only apps that are installed there.
+- **Initial sync scope (full list to be defined later):** start by saving only 2 or 3 essentials—the visual theme, pinned apps and launcher order, and key preferences (such as Spotify vs. Spotifast). Leave out large local files and Mac-specific settings until the final scope is decided.
+- **Publication note:** when Slumber becomes publicly available, move the Google Cloud project from *Testing* to *Production* and add a simple privacy policy (for example, on GitHub Pages).
+
+### Assisted Navigation in Infuse (Computer Vision)
+- [ ] Implement a dedicated mode while Infuse is in the foreground. Use `ScreenCaptureKit` to capture the active window and process it locally with Apple's `Vision` framework. With `VNDetectRectanglesRequest`, detect movie-cover rectangles in real time without loading large AI models or using significant resources. From the detected coordinates, when the user moves the controller's D-pad or stick, Slumber should find the center of the nearest cover in that direction and move the cursor there using `CGWarpMouseCursorPosition` (or mouse events through `CGEvent`). Keep a lightweight CoreML model (such as YOLO) as a future improvement only if small, non-rectangular UI buttons need to be detected.
+
+### Modular First-Run Onboarding
+- [ ] Create a modular guided setup flow for Slumber's first launch, with independent steps so more configuration can be added later without rebuilding the view. The first version should include:
+  - **Quick access with the Home button (Xbox / 8BitDo):** guide users step by step through configuring macOS (*System Settings → Game Controllers*) so pressing the controller's Guide button opens Slumber instead of the Games app or Spotlight. Pair this with an option to keep Slumber resident in the menu bar (`MenuBarExtra`) so it appears immediately.
+  - **Initial app detector / scanner:** automatically scan `/Applications` for compatible apps and games, then let users choose which ones to add to the launcher when setup is complete.
+  - **Extensible structure:** prepare onboarding to accommodate future steps such as Accessibility permissions, theme selection, and pack imports.
+
+### Icon Extraction and Spotify / Spotifast Support
+- [ ] Get application icons with `NSWorkspace.shared.icon(forFile:)` instead of searching manually for `.icns` files inside app bundles. This avoids failures with modern apps whose icons are stored in `.car` catalogs and provides high-resolution icons. For Spotify and Spotifast, check which paths or **Bundle Identifiers** are installed: if the user has only one, show its icon and link to that app automatically; if both are installed, provide a Settings selector (saved with `@AppStorage`) to choose which app and logo to show.
+
 ### Global System Controls, Remapping & 3D Controller Catalog
 - [ ] **Expand future remappable actions:** add any new user-requested actions (e.g., launch a specific app, mute microphone, night mode, screenshot).
 - [ ] **3D controller database and catalog by brand and colorway (flagship future idea):**
