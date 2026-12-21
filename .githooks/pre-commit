@@ -3,7 +3,7 @@
 #
 # - Every commit: Slumber patch version +1 (MARKETING_VERSION 0.1.0 -> 0.1.1) and build number +1
 #   (CURRENT_PROJECT_VERSION), shown at the top right of Settings.
-# - Commits that change Spotify Console files: Spotify Console patch version +1
+# - Commits that change Spontrol (formerly Spotify Console) files: Spontrol patch version +1
 #   (spotifyConsoleVersion in slumber/App/AppVersion.swift), shown in the console's Settings tab.
 # - A version already changed by hand in the commit is kept (e.g. a manual 0.2.0 for a bigger update).
 # - Only the staged copy and the file on disk are bumped, so other unstaged edits in those files stay unstaged.
@@ -62,17 +62,17 @@ if git cat-file -e ":$project" 2>/dev/null; then
     fi
 fi
 
-# --- Spotify Console (only when its files change) ---
+# --- Spontrol (only when its files change) ---
 if git diff --cached --name-only "$base" | grep -Eq '^slumber/(Services/Spotify|Views/SpotifyConsole)' \
     && git cat-file -e ":$version_file" 2>/dev/null; then
     if git diff --cached "$base" -- "$version_file" | grep -q '^[-+].*spotifyConsoleVersion = '; then
-        echo "pre-commit: Spotify Console version edited by hand, keeping it." >&2
+        echo "pre-commit: Spontrol version edited by hand, keeping it." >&2
     else
         version=$(git show ":$version_file" | sed -n 's/.*spotifyConsoleVersion = "\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' | head -n 1)
         if [ -n "$version" ]; then
             next_version=$(bump_patch "$version")
             rewrite_file "$version_file" "s/spotifyConsoleVersion = \"$version\"/spotifyConsoleVersion = \"$next_version\"/"
-            echo "pre-commit: Spotify Console $version -> $next_version" >&2
+            echo "pre-commit: Spontrol $version -> $next_version" >&2
         fi
     fi
 fi

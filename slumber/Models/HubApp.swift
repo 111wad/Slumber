@@ -72,7 +72,7 @@ struct HubAppItem: Identifiable, Sendable, Equatable {
         ),
         HubAppItem(
             id: "spotify",
-            title: "Spotify",
+            title: "Spontrol",
             systemImage: "waveform",
             accentIndex: 4,
             action: .openSpotify

@@ -41,11 +41,22 @@
 ### Deep App Integrations & Built-in Package Manager
 - **YouTube TV:** Modular choice (nothing preinstalled by default) supporting **VacuumTube** (recommended, with automatic controller configuration), built-in WebKit YouTube TV (with AdBlock), or **Brave TV**.
 - **Infuse & Plex HTPC:** Dedicated per-app controller profiles, automatic fullscreen enforcement, Plex Media Server controls, library refresh, and 4K UI resolution inspection.
-- **Spotify Console (Optional, 0 MB):** Native 10-foot Spotify Premium interface powered by OAuth 2.0 PKCE (loopback callback, tokens stored exclusively in macOS Keychain), live synced lyrics via LRCLIB, and Spotify Connect device switching.
+- **Spontrol for Spotify (Optional, 0 MB):** Native 10-foot interface for Spotify (Free & Premium; formerly *Spotify Console*; its Hub tile can show the Spontrol, Spotify or Spotifast icon) powered by OAuth 2.0 PKCE (loopback callback, tokens stored exclusively in macOS Keychain), live synced lyrics via LRCLIB, and Spotify Connect device switching.
 - **Package Manager:** Native download, installation, update detection, and custom install directory support (including external APFS/HFS+ drives) for living-room apps.
 
 ### Portable Configuration
 - **Full JSON Backup & Restore:** Export and import all themes, dock layout, custom apps, controller profiles/macros, and dark/light custom cover art (OAuth credentials are never exported and stay in macOS Keychain).
+
+---
+
+## Installation
+
+> [!WARNING]
+> The Slumber `.dmg` is **not signed with a Developer ID and not notarized** by Apple, so macOS blocks it the first time you open it. Only install it if you downloaded it from this repository's [Releases](https://github.com/111wad/slumber/releases) page.
+
+1. Open the `.dmg` and drag **Slumber** to `/Applications`.
+2. Open Slumber once and dismiss the warning.
+3. Go to **System Settings → Privacy & Security**, scroll down to *Security* and click **Open Anyway**.
 
 ---
 
@@ -62,4 +73,4 @@ slumber/
 ├── Services/      # CoreAudio, Accessibility, DisplayServices, Battery, Network, Packages, Spotify
 ├── Shaders/       # Custom Metal shaders (SlumberShaders.metal)
 ├── UI/            # Themes, backdrops, localization, reusable 10-foot components
-└── Views/         # Hub, Settings, Package Manager, Quick Menu, YouTube TV, Spotify Console
+└── Views/         # Hub, Settings, Package Manager, Quick Menu, YouTube TV, Spontrol

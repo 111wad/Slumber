@@ -974,6 +974,7 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
     var spotifyClientID: String? = nil
     var spotifyLocalModeEnabled: Bool? = nil
     var spotifyHomeLayout: String? = nil
+    var spontrolHubIcon: String? = nil
     var updateCheckFrequency: String? = nil
     var controllerLayout: String? = nil
     var packageInstallDirectoryPath: String? = nil
@@ -1004,6 +1005,7 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         spotifyClientID: String? = nil,
         spotifyLocalModeEnabled: Bool? = nil,
         spotifyHomeLayout: String? = nil,
+        spontrolHubIcon: String? = nil,
         updateCheckFrequency: String? = nil,
         controllerLayout: String? = nil,
         packageInstallDirectoryPath: String? = nil,
@@ -1033,6 +1035,7 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.spotifyClientID = spotifyClientID
         self.spotifyLocalModeEnabled = spotifyLocalModeEnabled
         self.spotifyHomeLayout = spotifyHomeLayout
+        self.spontrolHubIcon = spontrolHubIcon
         self.updateCheckFrequency = updateCheckFrequency
         self.controllerLayout = controllerLayout
         self.packageInstallDirectoryPath = packageInstallDirectoryPath
@@ -1065,6 +1068,7 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.spotifyClientID = try c.decodeIfPresent(String.self, forKey: .spotifyClientID)
         self.spotifyLocalModeEnabled = try c.decodeIfPresent(Bool.self, forKey: .spotifyLocalModeEnabled)
         self.spotifyHomeLayout = try c.decodeIfPresent(String.self, forKey: .spotifyHomeLayout)
+        self.spontrolHubIcon = try c.decodeIfPresent(String.self, forKey: .spontrolHubIcon)
         self.updateCheckFrequency = try c.decodeIfPresent(String.self, forKey: .updateCheckFrequency)
         self.controllerLayout = try c.decodeIfPresent(String.self, forKey: .controllerLayout)
         self.packageInstallDirectoryPath = try c.decodeIfPresent(String.self, forKey: .packageInstallDirectoryPath)
@@ -1271,6 +1275,7 @@ final class ControllerProfileStore {
             spotifyClientID: settings.spotifyClientID.isEmpty ? nil : settings.spotifyClientID,
             spotifyLocalModeEnabled: settings.spotifyLocalModeEnabled ? true : nil,
             spotifyHomeLayout: settings.spotifyHomeLayout.rawValue,
+            spontrolHubIcon: settings.spontrolHubIcon.rawValue,
             updateCheckFrequency: settings.updateCheckFrequency.rawValue,
             controllerLayout: settings.controllerLayout.rawValue,
             packageInstallDirectoryPath: settings.customPackageInstallDirectoryPath,
@@ -1353,6 +1358,9 @@ final class ControllerProfileStore {
             }
             if let layout = doc.spotifyHomeLayout.flatMap(SpotifyHomeLayout.init(rawValue:)) {
                 settings.spotifyHomeLayout = layout
+            }
+            if let hubIcon = doc.spontrolHubIcon.flatMap(SpontrolHubIcon.init(rawValue:)) {
+                settings.spontrolHubIcon = hubIcon
             }
             if let frequency = doc.updateCheckFrequency.flatMap(UpdateCheckFrequency.init(rawValue:)) {
                 settings.updateCheckFrequency = frequency

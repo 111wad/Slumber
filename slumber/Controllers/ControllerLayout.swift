@@ -6,7 +6,7 @@ import os
 //
 // Apple's GameController framework maps buttons by position (the south button is always `buttonA`, which is Cross on
 // a DualSense), so navigation never changes: only the labels do. Everything Slumber draws (the Hub, Settings, the
-// Quick Menu, and native modules such as Spotify Console) names buttons through `buttonName(_:)` or
+// Quick Menu, and native modules such as Spontrol) names buttons through `buttonName(_:)` or
 // `ConsoleKeycapHint`, so a new native module gets the right labels by using them too.
 
 /// Labels of the controller in use.

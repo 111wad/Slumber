@@ -345,7 +345,7 @@ struct QuickExitMenuView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(track?.name ?? "Spotify")
+                    Text(track?.name ?? "Spontrol")
                         .font(.system(size: 14, weight: .bold, design: .default))
                         .foregroundStyle(theme.textPrimary)
                         .lineLimit(1)
@@ -799,7 +799,7 @@ struct QuickExitMenuView: View {
 
         let (label, icon): (String, String) = switch option {
         case .resume: (tr("Resume", "Continuar"), "play.fill")
-        case .spotifyWidget: ("Spotify", "waveform")
+        case .spotifyWidget: ("Spontrol", "waveform")
         case .reload: (tr("Reload Page", "Recargar página"), "arrow.clockwise")
         case .returnToHub: (tr("Back to Hub", "Volver al Hub"), "square.grid.2x2.fill")
         case .quitApp: (state.quitAppLabel, "xmark.circle.fill")

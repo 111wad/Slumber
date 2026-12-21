@@ -523,7 +523,36 @@ enum SpotifyAudioReceiverPreference: String, CaseIterable, Identifiable, Sendabl
     }
 }
 
-/// Spotify Console Home layout.
+/// Icon on Spontrol's Hub tile (App Options → Hub Icon). Spotify and Spotifast use the real icon of the app
+/// installed on this Mac; a choice whose app is missing falls back to Spontrol's own mark.
+enum SpontrolHubIcon: String, CaseIterable, Identifiable, Sendable {
+    case spontrol
+    case spotify
+    case spotifast
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .spontrol: "Spontrol"
+        case .spotify: "Spotify"
+        case .spotifast: "Spotifast"
+        }
+    }
+
+    /// Choices that can be shown right now: Spontrol always, Spotify and Spotifast only when installed.
+    static func available(spotifyInstalled: Bool, spotifastInstalled: Bool) -> [SpontrolHubIcon] {
+        allCases.filter { icon in
+            switch icon {
+            case .spontrol: true
+            case .spotify: spotifyInstalled
+            case .spotifast: spotifastInstalled
+            }
+        }
+    }
+}
+
+/// Spontrol Home layout.
 enum SpotifyHomeLayout: String, CaseIterable, Identifiable, Sendable {
     /// Greeting + shortcut tiles + recently played songs row + top artists row.
     case minimized
@@ -602,6 +631,7 @@ final class AppSettingsStore {
     private static let spotifyAudioReceiverKey = "slumber.spotifyAudioReceiver"
     private static let spotifyLocalModeKey = "slumber.spotifyLocalModeEnabled"
     private static let spotifyHomeLayoutKey = "slumber.spotifyHomeLayout"
+    private static let spontrolHubIconKey = "slumber.spontrolHubIcon"
     private static let updateCheckFrequencyKey = "slumber.updateCheckFrequency"
     private static let packageInstallDirectoryKey = "slumber.packageInstallDirectoryPath"
     private static let displayModeKey = "slumber.displayModePreference"
@@ -724,7 +754,7 @@ final class AppSettingsStore {
         }
     }
 
-    /// Optional Spotify Console module (Spotify Free or Premium, 0 MB extra). It is not installed by default.
+    /// Optional Spontrol module (Spotify Free or Premium, 0 MB extra). It is not installed by default.
     var isSpotifyModuleInstalled: Bool {
         didSet {
             UserDefaults.standard.set(isSpotifyModuleInstalled, forKey: Self.spotifyModuleInstalledKey)
@@ -756,11 +786,27 @@ final class AppSettingsStore {
         }
     }
 
-    /// Spotify Console Home layout (Minimized by default).
+    /// Spontrol Home layout (Minimized by default).
     var spotifyHomeLayout: SpotifyHomeLayout {
         didSet {
             UserDefaults.standard.set(spotifyHomeLayout.rawValue, forKey: Self.spotifyHomeLayoutKey)
         }
+    }
+
+    /// Icon on Spontrol's Hub tile (Spontrol's own mark by default).
+    var spontrolHubIcon: SpontrolHubIcon {
+        didSet {
+            UserDefaults.standard.set(spontrolHubIcon.rawValue, forKey: Self.spontrolHubIconKey)
+        }
+    }
+
+    /// Moves to the next (`step` 1) or previous (`step` -1) icon among `available`. A saved choice whose app is
+    /// no longer installed counts as Spontrol.
+    func cycleSpontrolHubIcon(step: Int, available: [SpontrolHubIcon]) {
+        guard !available.isEmpty else { return }
+        let current = available.firstIndex(of: spontrolHubIcon) ?? 0
+        let count = available.count
+        spontrolHubIcon = available[((current + step) % count + count) % count]
     }
 
     /// Automatic checks for new Slumber releases on GitHub (weekly by default).
@@ -880,6 +926,8 @@ final class AppSettingsStore {
         self.spotifyLocalModeEnabled = UserDefaults.standard.bool(forKey: Self.spotifyLocalModeKey)
         self.spotifyHomeLayout = UserDefaults.standard.string(forKey: Self.spotifyHomeLayoutKey)
             .flatMap(SpotifyHomeLayout.init(rawValue:)) ?? .minimized
+        self.spontrolHubIcon = UserDefaults.standard.string(forKey: Self.spontrolHubIconKey)
+            .flatMap(SpontrolHubIcon.init(rawValue:)) ?? .spontrol
         self.updateCheckFrequency = UserDefaults.standard.string(forKey: Self.updateCheckFrequencyKey)
             .flatMap(UpdateCheckFrequency.init(rawValue:)) ?? .weekly
 

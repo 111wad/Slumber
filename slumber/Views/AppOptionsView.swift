@@ -255,6 +255,8 @@ struct AppOptionsView: View {
             let spotifastLabel = packageManager.installedSpotifastVersion.map {
                 tr("Open (v\($0))", "Abrir (v\($0))")
             } ?? tr("Install", "Instalar")
+            let hubIconChoices = launcher.availableSpontrolHubIcons
+            let hubIcon = hubIconChoices.contains(settings.spontrolHubIcon) ? settings.spontrolHubIcon : .spontrol
             result = [
                 AppOptionActionItem(
                     id: 0,
@@ -293,11 +295,11 @@ struct AppOptionsView: View {
                 AppOptionActionItem(
                     id: 2,
                     title: settings.isSpotifyModuleInstalled
-                        ? tr("Disable Spotify Console", "Desactivar Spotify Consola")
-                        : tr("Install Spotify Console (0 MB)", "Instalar Spotify Consola (0 MB)"),
+                        ? tr("Disable Spontrol", "Desactivar Spontrol")
+                        : tr("Install Spontrol (0 MB)", "Instalar Spontrol (0 MB)"),
                     subtitle: tr(
-                        "Native 10-foot Slumber module (never modifies your installed apps)",
-                        "Módulo nativo 10-foot de Slumber (no modifica tus apps instaladas)"
+                        "Native 10-foot Slumber module for Spotify (never modifies your installed apps)",
+                        "Módulo nativo 10-foot de Slumber para Spotify (no modifica tus apps instaladas)"
                     ),
                     systemImage: "waveform",
                     trailingLabel: settings.isSpotifyModuleInstalled ? tr("Installed", "Instalado") : tr("Install", "Instalar"),
@@ -305,7 +307,27 @@ struct AppOptionsView: View {
                 ),
                 AppOptionActionItem(
                     id: 3,
-                    title: tr("Open Spotify Console", "Abrir Spotify Consola"),
+                    title: tr("Hub Icon", "Icono en el Hub"),
+                    subtitle: hubIconChoices.count > 1
+                        ? tr(
+                            "Cycle with \(buttonName(.a)) or ←→ between Spontrol and the icons of your installed apps",
+                            "Alterna con \(buttonName(.a)) o ←→ entre Spontrol y los iconos de tus apps instaladas"
+                        )
+                        : tr(
+                            "Install Spotify or Spotifast to use its icon on this tile",
+                            "Instala Spotify o Spotifast para usar su icono en esta tarjeta"
+                        ),
+                    systemImage: "app.fill",
+                    trailingLabel: hubIcon.label,
+                    perform: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                            settings.cycleSpontrolHubIcon(step: 1, available: hubIconChoices)
+                        }
+                    }
+                ),
+                AppOptionActionItem(
+                    id: 4,
+                    title: tr("Open Spontrol", "Abrir Spontrol"),
                     subtitle: tr(
                         "Native TV/console interface 100% controllable with a gamepad",
                         "Interfaz nativa estilo TV/consola controlable al 100 % con mando"

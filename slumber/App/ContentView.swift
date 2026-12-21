@@ -95,6 +95,7 @@ struct ContentView: View {
                         macBatteryMonitor: macBatteryMonitor,
                         launcher: launcher,
                         packageManager: packageManager,
+                        spontrolHubIcon: settings.spontrolHubIcon,
                         toastMessage: toastMessage,
                         onSelectItem: activateHubItem,
                         onOpenAppOptions: openAppOptions,
@@ -876,8 +877,8 @@ struct ContentView: View {
         guard settings.isSpotifyModuleInstalled else {
             openPackages(initialFocus: .spotifyModulePackage)
             packageManager.statusBanner = tr(
-                "Spotify Console isn't preinstalled. Press \(buttonName(.a)) to enable it (0 MB extra · works with Spotify Free and Premium).",
-                "Spotify Consola no está instalado de fábrica. Pulsa \(buttonName(.a)) para activarlo (0 MB extra · funciona con Spotify Free y Premium)."
+                "Spontrol isn't preinstalled. Press \(buttonName(.a)) to enable it (0 MB extra · works with Spotify Free and Premium).",
+                "Spontrol no está instalado de fábrica. Pulsa \(buttonName(.a)) para activarlo (0 MB extra · funciona con Spotify Free y Premium)."
             )
             return
         }
@@ -1248,12 +1249,20 @@ struct ContentView: View {
                 appOptionsFocusedIndex += 1
             }
         case .left:
+            if item.action == .openSpotify && appOptionsFocusedIndex == Self.spontrolHubIconOptionIndex {
+                settings.cycleSpontrolHubIcon(step: -1, available: launcher.availableSpontrolHubIcons)
+                return
+            }
             let coverIdx = appOptionsFocusedIndex - baseAppOptionCount(for: item)
             let rows = HubCoverStore.shared.optionRows(for: item.id)
             if rows.indices.contains(coverIdx), case .select(let appearance) = rows[coverIdx] {
                 HubCoverStore.shared.cycleCover(for: item.id, appearance: appearance, step: -1)
             }
         case .right:
+            if item.action == .openSpotify && appOptionsFocusedIndex == Self.spontrolHubIconOptionIndex {
+                settings.cycleSpontrolHubIcon(step: 1, available: launcher.availableSpontrolHubIcons)
+                return
+            }
             let coverIdx = appOptionsFocusedIndex - baseAppOptionCount(for: item)
             let rows = HubCoverStore.shared.optionRows(for: item.id)
             if rows.indices.contains(coverIdx), case .select(let appearance) = rows[coverIdx] {
@@ -1272,10 +1281,14 @@ struct ContentView: View {
         nativeAppOptionCount(for: item) + 2
     }
 
+    /// Row of Spontrol's App Options that picks its Hub icon (same order as `AppOptionsView`).
+    private static let spontrolHubIconOptionIndex = 3
+
     private func nativeAppOptionCount(for item: HubAppItem) -> Int {
         switch item.action {
         case .launchExternal(.plex): launcher.isPlexHTPCInstalled ? 5 : 4
-        case .openYouTubeTV, .openSpotify, .launchExternal(.infuse): 4
+        case .openSpotify: 5
+        case .openYouTubeTV, .launchExternal(.infuse): 4
         case .launchExternal(.steamBigPicture): 2
         case .launchCustomApp: 3
         default: 1
@@ -1388,7 +1401,9 @@ struct ContentView: View {
                 }
             case 2:
                 Task { await packageManager.preparePackage(.spotifyModule) }
-            case 3:
+            case Self.spontrolHubIconOptionIndex:
+                settings.cycleSpontrolHubIcon(step: 1, available: launcher.availableSpontrolHubIcons)
+            case 4:
                 closeAppOptions()
                 openSpotify()
             default: break

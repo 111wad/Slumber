@@ -156,6 +156,9 @@ final class AppLauncherService {
     /// Cache of real icons (.icns) extracted from /Applications for Hub cards.
     var appIcons: [ExternalAppTarget: NSImage] = [:]
     var customAppIcons: [String: NSImage] = [:]
+    /// Real icons of Spotify and Spotifast, for Spontrol's Hub tile (`nil` when not installed).
+    var spotifyAppIcon: NSImage?
+    var spotifastAppIcon: NSImage?
 
     /// Notification when passthrough state changes so GamepadManager can disable/enable global shortcuts.
     @ObservationIgnored var onPassthroughChange: ((Bool) -> Void)?
@@ -228,17 +231,41 @@ final class AppLauncherService {
             customInstallDirectory: customInstallDirectoryPath
         ) != nil
         isVacuumTubeInstalled = Self.resolvedVacuumTubeAppURL(customInstallDirectory: customInstallDirectoryPath) != nil
-        isSpotifastInstalled = Self.resolvedAppURL(
+        let spotifastURL = Self.resolvedAppURL(
             bundleIDs: [Self.spotifastBundleID],
             appBundleName: "Spotifast.app",
             customInstallDirectory: customInstallDirectoryPath
-        ) != nil
-        isSpotifyOfficialInstalled = Self.resolvedAppURL(
+        )
+        isSpotifastInstalled = spotifastURL != nil
+        spotifastAppIcon = spotifastURL.map { Self.hubIcon(forAppAt: $0) }
+        let spotifyURL = Self.resolvedAppURL(
             bundleIDs: [Self.spotifyBundleID],
             appBundleName: "Spotify.app",
             customInstallDirectory: customInstallDirectoryPath
-        ) != nil
+        )
+        isSpotifyOfficialInstalled = spotifyURL != nil
+        spotifyAppIcon = spotifyURL.map { Self.hubIcon(forAppAt: $0) }
         resolvedPlexDisplayName = "Plex HTPC"
+    }
+
+    private static func hubIcon(forAppAt url: URL) -> NSImage {
+        let icon = NSWorkspace.shared.icon(forFile: url.path)
+        icon.size = NSSize(width: 256, height: 256)
+        return icon
+    }
+
+    /// Icon choices for Spontrol's Hub tile that can be shown on this Mac.
+    var availableSpontrolHubIcons: [SpontrolHubIcon] {
+        SpontrolHubIcon.available(spotifyInstalled: isSpotifyOfficialInstalled, spotifastInstalled: isSpotifastInstalled)
+    }
+
+    /// Image for Spontrol's Hub tile, or `nil` for Spontrol's own mark (also when the chosen app is not installed).
+    func spontrolHubIconImage(for choice: SpontrolHubIcon) -> NSImage? {
+        switch choice {
+        case .spontrol: nil
+        case .spotify: spotifyAppIcon
+        case .spotifast: spotifastAppIcon
+        }
     }
 
     func isInstalled(_ target: ExternalAppTarget) -> Bool {

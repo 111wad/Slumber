@@ -568,8 +568,8 @@ final class PackageManagerService {
                 id: ManagedPackageID.spotifyModule.rawValue,
                 packageID: .spotifyModule,
                 group: .music,
-                name: tr("Spotify Console", "Spotify Consola"),
-                detail: tr("Native Slumber 10-foot UI (Free & Premium · 0 MB extra)", "Interfaz nativa 10-foot de Slumber (Free y Premium · 0 MB extra)"),
+                name: tr("Spontrol", "Spontrol"),
+                detail: tr("Native Slumber 10-foot UI for Spotify (Free & Premium · 0 MB extra)", "Interfaz nativa 10-foot de Slumber para Spotify (Free y Premium · 0 MB extra)"),
                 isInstalled: isSpotifyModuleInstalled,
                 isRecommended: true,
                 isExternalStore: false,
@@ -692,7 +692,7 @@ final class PackageManagerService {
                 case .plexMediaServer: "Plex Media Server"
                 case .vacuumTube: "VacuumTube"
                 case .braveTV: "Brave Browser"
-                case .spotifyModule: tr("Spotify Console", "Spotify Consola")
+                case .spotifyModule: tr("Spontrol", "Spontrol")
                 case .spotifast: "Spotifast"
                 case .spotifyOfficial: "Spotify"
                 case .infuse: "Infuse"
@@ -747,9 +747,9 @@ final class PackageManagerService {
                 pendingConfirmation = PendingPackageConfirmation(
                     id: "spotify-module-remove",
                     packageID: .spotifyModule,
-                    title: tr("Disable Spotify Console", "Desactivar Spotify Consola"),
+                    title: tr("Disable Spontrol", "Desactivar Spontrol"),
                     version: tr("Native Slumber module", "Módulo nativo de Slumber"),
-                    summary: tr("Disables the console-style Spotify client inside Slumber. Does not delete or modify Spotifast or Spotify.app.", "Desactiva el cliente estilo consola de Spotify dentro de Slumber. No borra ni modifica Spotifast ni Spotify.app."),
+                    summary: tr("Disables Spontrol, the console-style Spotify client inside Slumber. Does not delete or modify Spotifast or Spotify.app.", "Desactiva Spontrol, el cliente estilo consola de Spotify dentro de Slumber. No borra ni modifica Spotifast ni Spotify.app."),
                     sourceName: tr("Optional Slumber module", "Módulo opcional de Slumber"),
                     sizeText: "0 MB",
                     destinationNote: tr("Local Slumber preference", "Preferencia local de Slumber"),
@@ -760,7 +760,7 @@ final class PackageManagerService {
                 pendingConfirmation = PendingPackageConfirmation(
                     id: "spotify-module-install",
                     packageID: .spotifyModule,
-                    title: tr("Install Spotify Console", "Instalar Spotify Consola"),
+                    title: tr("Install Spontrol", "Instalar Spontrol"),
                     version: tr("Native SwiftUI module (PKCE + Connect)", "Módulo nativo SwiftUI (PKCE + Connect)"),
                     summary: tr("Enables the gamepad-navigable 10-foot Spotify UI inside Slumber. With Premium it uses Spotifast, Spotify, or any Spotify Connect device; with Spotify Free it controls the official Spotify app on this Mac. It never modifies your apps.", "Activa la interfaz 10-foot de Spotify navegable con mando dentro de Slumber. Con Premium usa Spotifast, Spotify o cualquier dispositivo Spotify Connect; con Spotify Free controla la app oficial de Spotify de este Mac. Nunca modifica tus apps."),
                     sourceName: tr("Optional built-in Slumber module", "Integrado opcional en Slumber"),
@@ -782,7 +782,7 @@ final class PackageManagerService {
                 packageID: .spotifyOfficial,
                 title: tr("Official Spotify (macOS)", "Spotify oficial (macOS)"),
                 version: installedSpotifyOfficialVersion.map { tr("Installed v\($0) · Open official site", "Instalada v\($0) · Abrir web oficial") } ?? tr("Official macOS download", "Descarga oficial macOS"),
-                summary: tr("Opens the official Spotify download page for macOS (can run as a hidden audio receiver for Spotify Console).", "Abre la página oficial de Spotify para descargar su app de macOS (puede actuar como receptor de audio oculto para Spotify Consola)."),
+                summary: tr("Opens the official Spotify download page for macOS (can run as a hidden audio receiver for Spontrol).", "Abre la página oficial de Spotify para descargar su app de macOS (puede actuar como receptor de audio oculto para Spontrol)."),
                 sourceName: "spotify.com",
                 sizeText: tr("~170 MB (per official site)", "~170 MB (según web oficial)"),
                 destinationNote: destinationPath(forAppName: "Spotify.app"),
@@ -877,8 +877,8 @@ final class PackageManagerService {
         case .setSpotifyModule(let installed):
             setSpotifyModuleInstalled(installed, notify: true)
             statusBanner = installed
-                ? tr("Spotify Console enabled (0 MB extra).", "Spotify Consola activado (0 MB extra).")
-                : tr("Spotify Console disabled.", "Spotify Consola desactivado.")
+                ? tr("Spontrol enabled (0 MB extra).", "Spontrol activado (0 MB extra).")
+                : tr("Spontrol disabled.", "Spontrol desactivado.")
             if installed {
                 onPackageInstalled?(.spotifyModule)
             }
@@ -1206,7 +1206,7 @@ final class PackageManagerService {
                 packageID: .spotifast,
                 title: tr("Spotifast (Rust Spotify Client)", "Spotifast (Cliente Spotify Rust)"),
                 version: versionLabel,
-                summary: tr("Lightweight librespot-based Spotify client (requires Premium). Can run hidden as the audio receiver for Spotify Console.", "Cliente ligero de Spotify basado en librespot (requiere Premium). Puede ejecutarse oculto como receptor de audio de Spotify Consola."),
+                summary: tr("Lightweight librespot-based Spotify client (requires Premium). Can run hidden as the audio receiver for Spontrol.", "Cliente ligero de Spotify basado en librespot (requiere Premium). Puede ejecutarse oculto como receptor de audio de Spontrol."),
                 sourceName: "GitHub (crmne/spotifast)",
                 sizeText: sizeText,
                 destinationNote: destinationPath(forAppName: "Spotifast.app"),

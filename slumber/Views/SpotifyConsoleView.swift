@@ -10,7 +10,7 @@ enum SpotifyConsoleTab: Int, CaseIterable, Identifiable, Equatable, Sendable {
     case liked = 2
     case albums = 3
     case search = 4
-    /// Spotify Console settings: audio engine, Spotify Connect devices, account, and the module version.
+    /// Spontrol settings: audio engine, Spotify Connect devices, account, and the module version.
     case settings = 5
 
     var id: Int { rawValue }
@@ -38,7 +38,7 @@ enum SpotifyConsoleTab: Int, CaseIterable, Identifiable, Equatable, Sendable {
     }
 }
 
-/// Rows of the Spotify Console Settings tab, in focus order.
+/// Rows of the Spontrol Settings tab, in focus order.
 enum SpotifySettingsEntry: Identifiable, Equatable, Sendable {
     case homeLayout
     case audioEngine
@@ -926,7 +926,7 @@ struct SpotifyConsoleView: View {
                             .foregroundStyle(.black)
                     }
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(tr("Connect Spotify Console", "Conectar Spotify Consola"))
+                        Text(tr("Connect Spontrol to Spotify", "Conectar Spontrol con Spotify"))
                             .font(.system(size: 24, weight: .bold, design: .default))
                             .foregroundStyle(theme.textPrimary)
                         Text(tr("Spotify Free or Premium · Local OAuth PKCE · Does not modify Spotify or Spotifast", "Spotify Free o Premium · OAuth PKCE local · No modifica tu app de Spotify ni Spotifast"))
@@ -1153,7 +1153,7 @@ struct SpotifyConsoleView: View {
                         .foregroundStyle(.black)
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Spotify")
+                    Text("Spontrol")
                         .font(theme.titleFont(size: 18, weight: .bold))
                         .foregroundStyle(theme.textPrimary)
                     if let user = service.userProfile {
@@ -1855,7 +1855,7 @@ struct SpotifyConsoleView: View {
         }
     }
 
-    /// Spotify Console settings (formerly "Devices"): audio engine, Spotify Connect devices, account,
+    /// Spontrol settings (formerly "Devices"): audio engine, Spotify Connect devices, account,
     /// and the module version at the top right.
     private var settingsTabView: some View {
         let receiverLabel = effectiveReceiverLabel
@@ -2014,13 +2014,13 @@ struct SpotifyConsoleView: View {
         }
     }
 
-    /// Spotify Console module version (raised by `.githooks/pre-commit` on commits that change Spotify files).
+    /// Spontrol module version (raised by `.githooks/pre-commit` on commits that change Spotify files).
     private var spotifyConsoleVersionBadge: some View {
         HStack(spacing: 7) {
             Image(systemName: "waveform")
                 .font(.system(size: 11, weight: .heavy))
                 .foregroundStyle(Self.spotifyGreen)
-            Text("Spotify Console \(SlumberVersion.spotifyConsoleVersion)")
+            Text("Spontrol \(SlumberVersion.spotifyConsoleVersion)")
                 .font(.system(size: 12.5, weight: .bold, design: .default))
                 .foregroundStyle(theme.textPrimary)
         }

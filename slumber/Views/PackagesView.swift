@@ -368,7 +368,7 @@ struct PackagesView: View {
             .id(PackagesFocusItem.braveTVPackage)
 
             packageRow(
-                title: tr("Spotify Console (Recommended · Free & Premium)", "Spotify Consola (Recomendado · Free y Premium)"),
+                title: tr("Spontrol for Spotify (Recommended · Free & Premium)", "Spontrol para Spotify (Recomendado · Free y Premium)"),
                 subtitle: packageManager.isSpotifyModuleInstalled
                     ? tr(
                         "Native 10-foot module enabled (0 MB extra) · Uses Spotifast, Spotify, or any Connect device without modifying them",
@@ -391,8 +391,8 @@ struct PackagesView: View {
                 title: tr("Spotifast (Spotify Audio Engine · Rust)", "Spotifast (Motor de audio Spotify · Rust)"),
                 subtitle: packageManager.installedSpotifastVersion != nil
                     ? tr(
-                        "Detected on your Mac · Slumber can launch it in the background for Spotify Console",
-                        "Detectado en tu Mac · Slumber puede iniciarlo en segundo plano para Spotify Consola"
+                        "Detected on your Mac · Slumber can launch it in the background for Spontrol",
+                        "Detectado en tu Mac · Slumber puede iniciarlo en segundo plano para Spontrol"
                     )
                     : tr(
                         "Not preinstalled · Lightweight librespot-based client (requires Spotify Premium)",

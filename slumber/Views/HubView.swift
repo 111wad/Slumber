@@ -629,6 +629,7 @@ struct HubView: View {
     let macBatteryMonitor: MacBatteryMonitor
     let launcher: AppLauncherService
     let packageManager: PackageManagerService
+    let spontrolHubIcon: SpontrolHubIcon
     let toastMessage: String?
     let onSelectItem: (HubAppItem) -> Void
     let onOpenAppOptions: (HubAppItem) -> Void
@@ -884,7 +885,9 @@ struct HubView: View {
             return launcher.icon(for: target)
         case .launchCustomApp(let customApp):
             return launcher.icon(forAppPath: customApp.appPath)
-        case .openYouTubeTV, .openSpotify, .openPackages, .openRadar, .openSettings:
+        case .openSpotify:
+            return launcher.spontrolHubIconImage(for: spontrolHubIcon)
+        case .openYouTubeTV, .openPackages, .openRadar, .openSettings:
             return nil
         }
     }
@@ -1582,7 +1585,7 @@ private struct AppleTVAppTile: View {
     private var shortBannerTitle: String {
         switch item.action {
         case .openYouTubeTV: "YouTube"
-        case .openSpotify: "Spotify"
+        case .openSpotify: "Spontrol"
         case .launchExternal(.infuse): "Infuse"
         case .launchExternal(.plex): "Plex HTPC"
         case .launchExternal(.steamBigPicture): "Steam"
@@ -1727,19 +1730,24 @@ private struct AppleTVAppTile: View {
                         titleColor: theme.textPrimary,
                         fontDesign: theme.bodyDesign
                     ) {
-                        ZStack {
-                            Circle()
-                                .fill(Color(hex: 0x1DB954))
-                                .frame(width: isTVMode ? 58 : 48, height: isTVMode ? 58 : 48)
-                            Image(systemName: "waveform")
-                                .font(.system(size: isTVMode ? 26 : 21, weight: .heavy))
-                                .foregroundStyle(.black)
+                        // Icon picked in App Options (Spotify / Spotifast), otherwise Spontrol's own mark.
+                        if let appIcon {
+                            appIconMark(appIcon)
+                        } else {
+                            ZStack {
+                                Circle()
+                                    .fill(Color(hex: 0x1DB954))
+                                    .frame(width: isTVMode ? 58 : 48, height: isTVMode ? 58 : 48)
+                                Image(systemName: "waveform")
+                                    .font(.system(size: isTVMode ? 26 : 21, weight: .heavy))
+                                    .foregroundStyle(.black)
+                            }
+                            .shadow(
+                                color: (isFocused || isGrabbed) ? Color.black.opacity(0.24) : .clear,
+                                radius: (isFocused || isGrabbed) ? 5 : 0,
+                                y: (isFocused || isGrabbed) ? 2 : 0
+                            )
                         }
-                        .shadow(
-                            color: (isFocused || isGrabbed) ? Color.black.opacity(0.24) : .clear,
-                            radius: (isFocused || isGrabbed) ? 5 : 0,
-                            y: (isFocused || isGrabbed) ? 2 : 0
-                        )
                     }
 
                 case .launchExternal, .launchCustomApp:
@@ -1749,21 +1757,7 @@ private struct AppleTVAppTile: View {
                         fontDesign: theme.bodyDesign
                     ) {
                         if let appIcon {
-                            Image(nsImage: appIcon)
-                                .resizable()
-                                .interpolation(.high)
-                                .aspectRatio(contentMode: .fit)
-                                .frame(width: isTVMode ? 68 : 54, height: isTVMode ? 68 : 54)
-                                .clipShape(RoundedRectangle(cornerRadius: isTVMode ? 16 : 13, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: isTVMode ? 16 : 13, style: .continuous)
-                                        .strokeBorder(Color.white.opacity(theme.isLight ? 0.55 : 0.12), lineWidth: 1)
-                                )
-                                .shadow(
-                                    color: (isFocused || isGrabbed) ? Color.black.opacity(0.26) : .clear,
-                                    radius: (isFocused || isGrabbed) ? 6 : 0,
-                                    y: (isFocused || isGrabbed) ? 2 : 0
-                                )
+                            appIconMark(appIcon)
                         } else {
                             Image(systemName: item.systemImage)
                                 .font(.system(size: isTVMode ? 26 : 21, weight: .semibold))
@@ -1795,6 +1789,25 @@ private struct AppleTVAppTile: View {
                 }
             }
         }
+    }
+
+    /// Real app icon (`.icns` via `NSWorkspace`) as drawn on a tile.
+    private func appIconMark(_ icon: NSImage) -> some View {
+        Image(nsImage: icon)
+            .resizable()
+            .interpolation(.high)
+            .aspectRatio(contentMode: .fit)
+            .frame(width: isTVMode ? 68 : 54, height: isTVMode ? 68 : 54)
+            .clipShape(RoundedRectangle(cornerRadius: isTVMode ? 16 : 13, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: isTVMode ? 16 : 13, style: .continuous)
+                    .strokeBorder(Color.white.opacity(theme.isLight ? 0.55 : 0.12), lineWidth: 1)
+            )
+            .shadow(
+                color: (isFocused || isGrabbed) ? Color.black.opacity(0.26) : .clear,
+                radius: (isFocused || isGrabbed) ? 6 : 0,
+                y: (isFocused || isGrabbed) ? 2 : 0
+            )
     }
 
     private func bannerLockup<Mark: View>(
