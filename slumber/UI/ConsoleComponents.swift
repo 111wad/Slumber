@@ -12,24 +12,74 @@ extension EnvironmentValues {
     }
 }
 
+/// One piece of a keycap: a controller button (named for the active Xbox/PlayStation layout) or plain text.
+enum ConsoleKeycapPart {
+    case button(ControllerButton)
+    /// Short name for combos ("View" instead of "View (-)").
+    case compactButton(ControllerButton)
+    case text(String)
+}
+
+/// Bottom-bar hint: a keycap ("A", "✕", "LB / RB", "↑↓", "Esc") followed by what it does.
+/// Controller buttons follow `ControllerLayoutStore`, so the hint switches between Xbox and PlayStation by itself.
 struct ConsoleKeycapHint: View {
-    let key: String
+    let parts: [ConsoleKeycapPart]
     let label: String
     let theme: SlumberTheme
     var emphasized: Bool = false
 
+    /// A keycap that is not a controller button (arrows, keyboard keys).
+    init(key: String, label: String, theme: SlumberTheme, emphasized: Bool = false) {
+        self.init([.text(key)], label: label, theme: theme, emphasized: emphasized)
+    }
+
+    init(button: ControllerButton, label: String, theme: SlumberTheme, emphasized: Bool = false) {
+        self.init([.button(button)], label: label, theme: theme, emphasized: emphasized)
+    }
+
+    init(_ parts: [ConsoleKeycapPart], label: String, theme: SlumberTheme, emphasized: Bool = false) {
+        self.parts = parts
+        self.label = label
+        self.theme = theme
+        self.emphasized = emphasized
+    }
+
     var body: some View {
+        let style = ControllerLayoutStore.shared.style
         HStack(spacing: 7) {
-            Text(key)
-                .font(.system(size: 11, weight: .semibold, design: theme.bodyDesign))
-                .foregroundStyle(emphasized ? theme.activeBadgeForeground : theme.textPrimary)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .slumberMacOSPillSurface(theme: theme, isEmphasized: emphasized)
+            HStack(spacing: 3) {
+                ForEach(parts.indices, id: \.self) { index in
+                    partView(parts[index], style: style)
+                }
+            }
+            .font(.system(size: 11, weight: .semibold, design: theme.bodyDesign))
+            .foregroundStyle(emphasized ? theme.activeBadgeForeground : theme.textPrimary)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .slumberMacOSPillSurface(theme: theme, isEmphasized: emphasized)
 
             Text(label)
                 .font(.system(size: 12, weight: .medium, design: theme.bodyDesign))
                 .foregroundStyle(theme.textSecondary)
+        }
+    }
+
+    @ViewBuilder
+    private func partView(_ part: ConsoleKeycapPart, style: ControllerGlyphStyle) -> some View {
+        switch part {
+        case .text(let text):
+            Text(text)
+        case .compactButton(let button):
+            Text(button.compactName(for: style))
+        case .button(let button):
+            if let symbol = button.symbolName(for: style) {
+                Image(systemName: symbol)
+                    .font(.system(size: 9.5, weight: .heavy))
+                    .frame(minWidth: 10)
+                    .accessibilityLabel(button.name(for: style))
+            } else {
+                Text(button.name(for: style))
+            }
         }
     }
 }

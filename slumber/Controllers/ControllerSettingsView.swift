@@ -181,8 +181,8 @@ struct ControllerSettingsView: View {
                 }
 
                 Text(tr(
-                    "Click any button or press A to assign an action · Choose Detect Button and press it on your controller",
-                    "Haz clic en cualquier botón o pulsa A para elegir su acción · Puedes pulsar «Detectar botón» y tocarlo en el mando"
+                    "Click any button or press \(buttonName(.a)) to assign an action · Choose Detect Button and press it on your controller",
+                    "Haz clic en cualquier botón o pulsa \(buttonName(.a)) para elegir su acción · Puedes pulsar «Detectar botón» y tocarlo en el mando"
                 ))
                     .font(.system(size: 12, weight: .medium, design: .default))
                     .foregroundStyle(theme.textSecondary)
@@ -310,14 +310,14 @@ struct ControllerSettingsView: View {
                 .foregroundStyle(theme.textMuted)
 
             fixedChip("D-pad / Left Stick", tr("Move", "Moverse"))
-            fixedChip("A", tr("Confirm (in menus)", "Confirmar (en menús)"))
-            fixedChip("B", selectedScopeKey == ControllerBindingScope.infuseKey ? tr("Escape / Back", "Escape / Atrás") : tr("Back (in menus)", "Atrás (en menús)"))
+            fixedChip(buttonName(.a), tr("Confirm (in menus)", "Confirmar (en menús)"))
+            fixedChip(buttonName(.b), selectedScopeKey == ControllerBindingScope.infuseKey ? tr("Escape / Back", "Escape / Atrás") : tr("Back (in menus)", "Atrás (en menús)"))
             if selectedScopeKey == ControllerBindingScope.infuseKey {
-                fixedChip("R3", tr("Click", "Clic"))
+                fixedChip(buttonName(.r3), tr("Click", "Clic"))
             }
             fixedChip(tr("Right Stick", "Stick Der."), tr("Rescue pointer", "Puntero de rescate"))
-            fixedChip(tr("Hold View + Menu", "Mantener View + Menú"), tr("Return to Hub", "Volver al Hub"))
-            fixedChip("View + Y", tr("Full Screen", "Pantalla completa"))
+            fixedChip(tr("Hold \(buttonComboName(.view, .menu))", "Mantener \(buttonComboName(.view, .menu))"), tr("Return to Hub", "Volver al Hub"))
+            fixedChip("\(ControllerButton.view.compactName(for: activeControllerGlyphStyle())) + \(buttonName(.y))", tr("Full Screen", "Pantalla completa"))
             Spacer()
         }
         .padding(.horizontal, 12)
@@ -459,8 +459,8 @@ struct ControllerSettingsView: View {
                         HStack(spacing: 10) {
                             telemetryChip("LS", String(format: "%.1f,%.1f", gamepadManager.state.leftX, gamepadManager.state.leftY))
                             telemetryChip("RS", String(format: "%.1f,%.1f", gamepadManager.state.rightX, gamepadManager.state.rightY))
-                            telemetryChip("LT", "\(Int(gamepadManager.state.leftTrigger * 100))%")
-                            telemetryChip("RT", "\(Int(gamepadManager.state.rightTrigger * 100))%")
+                            telemetryChip(buttonName(.lt), "\(Int(gamepadManager.state.leftTrigger * 100))%")
+                            telemetryChip(buttonName(.rt), "\(Int(gamepadManager.state.rightTrigger * 100))%")
                             Spacer()
                             if let latest = gamepadManager.eventLog.first {
                                 Text(latest)
@@ -536,7 +536,7 @@ struct ControllerSettingsView: View {
             }
 
             if scopeMacros.isEmpty {
-                Text(tr("Create custom combos (e.g. LB + RB or LT + A) with “+ Add”.", "Crea tus propios combos (ej. LB + RB o LT + A) con «+ Añadir»."))
+                Text(tr("Create custom combos (e.g. \(buttonName(.lb)) + \(buttonName(.rb)) or \(buttonName(.lt)) + \(buttonName(.a))) with “+ Add”.", "Crea tus propios combos (ej. \(buttonName(.lb)) + \(buttonName(.rb)) o \(buttonName(.lt)) + \(buttonName(.a))) con «+ Añadir»."))
                     .font(.system(size: 10.5, weight: .medium, design: .default))
                     .foregroundStyle(theme.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -673,7 +673,7 @@ struct ControllerSettingsView: View {
             }
             .frame(maxHeight: 178)
 
-            Text(tr("R2 + ↑: next audio track · ←: toggle subtitles · →: next subtitle track · ↓: configure.", "R2 + ↑: siguiente audio · ←: subtítulos on/off · →: pista siguiente · ↓: configurar."))
+            Text(tr("\(buttonName(.rt)) + ↑: next audio track · ←: toggle subtitles · →: next subtitle track · ↓: configure.", "\(buttonName(.rt)) + ↑: siguiente audio · ←: subtítulos on/off · →: pista siguiente · ↓: configurar."))
                 .font(.system(size: 9, weight: .medium, design: .default))
                 .foregroundStyle(theme.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1108,9 +1108,9 @@ struct ControllerSettingsView: View {
             Spacer()
 
             HStack(spacing: 14) {
-                ConsoleKeycapHint(key: "A", label: tr("Assign", "Asignar"), theme: theme, emphasized: true)
-                ConsoleKeycapHint(key: "Y", label: tr("Detect", "Detectar"), theme: theme)
-                ConsoleKeycapHint(key: "B", label: tr("Back", "Volver"), theme: theme)
+                ConsoleKeycapHint(button: .a, label: tr("Assign", "Asignar"), theme: theme, emphasized: true)
+                ConsoleKeycapHint(button: .y, label: tr("Detect", "Detectar"), theme: theme)
+                ConsoleKeycapHint(button: .b, label: tr("Back", "Volver"), theme: theme)
             }
         }
         .padding(.horizontal, 16)
@@ -1276,8 +1276,8 @@ struct ControllerSettingsView: View {
 
                 HStack(spacing: 16) {
                     ConsoleKeycapHint(key: "↑↓", label: tr("Choose", "Elegir"), theme: theme)
-                    ConsoleKeycapHint(key: "A", label: tr("Save", "Guardar"), theme: theme, emphasized: true)
-                    ConsoleKeycapHint(key: "B / Esc", label: tr("Cancel", "Cancelar"), theme: theme)
+                    ConsoleKeycapHint(button: .a, label: tr("Save", "Guardar"), theme: theme, emphasized: true)
+                    ConsoleKeycapHint([.button(.b), .text("/ Esc")], label: tr("Cancel", "Cancelar"), theme: theme)
                 }
             }
             .padding(22)

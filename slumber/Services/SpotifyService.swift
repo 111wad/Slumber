@@ -17,6 +17,8 @@ nonisolated struct SpotifyTrack: Identifiable, Equatable, Hashable, Sendable, Co
     let durationMs: Int
     var isPlayable: Bool = true
     var collectionOffsetURI: String? = nil
+    /// Playlist/album the track was played from (recently played only); builds the Home shortcuts.
+    var playContextURI: String? = nil
 
     var durationFormatted: String {
         Self.formatMilliseconds(durationMs)
@@ -41,13 +43,37 @@ nonisolated struct SpotifyCollection: Identifiable, Equatable, Hashable, Sendabl
     let thumbnailURL: URL?
     let isAlbum: Bool
 
+    /// Liked Songs as a play context (`spotify:user:{id}:collection`), as recently played reports it.
+    var isLikedSongs: Bool { Self.isLikedSongsURI(uri) }
+    /// An artist shown as a Home tile (Maximized recently played).
+    var isArtist: Bool { uri.hasPrefix("spotify:artist:") }
+
+    static func isLikedSongsURI(_ uri: String) -> Bool {
+        uri.hasSuffix(":collection") || uri.hasPrefix("spotify:collection")
+    }
+
     var subtitle: String {
+        if isLikedSongs {
+            return tr("Your saved songs", "Tus canciones guardadas")
+        }
+        if isArtist {
+            return tr("Artist", "Artista")
+        }
         if isAlbum {
             return detail.isEmpty ? tr("Album", "Álbum") : detail
         }
         guard let trackCount else { return detail }
         return tr("\(detail) · \(trackCount) songs", "\(detail) · \(trackCount) canciones")
     }
+}
+
+/// Artist from "Your top artists" (`/me/top/artists`). Popularity/followers are no longer returned on the Personal tier.
+nonisolated struct SpotifyArtist: Identifiable, Equatable, Hashable, Sendable, Codable {
+    let id: String
+    let uri: String
+    let name: String
+    let imageURL: URL?
+    let thumbnailURL: URL?
 }
 
 nonisolated struct SpotifyDevice: Identifiable, Equatable, Hashable, Sendable {
@@ -57,6 +83,23 @@ nonisolated struct SpotifyDevice: Identifiable, Equatable, Hashable, Sendable {
     let isActive: Bool
     let isRestricted: Bool
     let volumePercent: Int?
+
+    /// Spotifast's Soloist player, the receiver Slumber starts on this Mac. Its Spotify Connect name is fixed inside
+    /// Spotifast ("Spotifast Soloist (1a2b3c4d)", no setting or flag changes it), so Slumber shows it as "Slumber".
+    /// Other Spotify apps (phone, desktop) still see the original name.
+    var isSlumberReceiver: Bool {
+        name.hasPrefix("Spotifast Soloist")
+    }
+
+    /// Name shown in Slumber.
+    var displayName: String {
+        isSlumberReceiver ? "Slumber" : name
+    }
+
+    /// Second line in device lists: the type, or where Slumber's receiver really comes from.
+    var displayDetail: String {
+        isSlumberReceiver ? tr("This Mac · Spotifast \(localizedType)", "Este Mac · \(localizedType) de Spotifast") : localizedType
+    }
 
     var systemImage: String {
         switch type.lowercased() {
@@ -214,6 +257,10 @@ private nonisolated struct SpotifyLibraryCache: Codable, Sendable {
     var playlists: [SpotifyCollection]
     var likedTracks: [SpotifyTrack]
     var albums: [SpotifyCollection]
+    /// Optional so caches written before top artists existed still load.
+    var topArtists: [SpotifyArtist]? = nil
+    /// Names and covers of recently played playlists/artists that are not in the library lists.
+    var contextInfo: [SpotifyCollection]? = nil
 
     static var fileURL: URL? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
@@ -454,6 +501,7 @@ final class SpotifyService {
         "user-modify-playback-state",
         "user-read-currently-playing",
         "user-read-recently-played",
+        "user-top-read",
         "playlist-read-private",
         "playlist-read-collaborative",
         "user-library-read",
@@ -475,6 +523,14 @@ final class SpotifyService {
     var playlists: [SpotifyCollection] = []
     var likedTracks: [SpotifyTrack] = []
     var albums: [SpotifyCollection] = []
+    var topArtists: [SpotifyArtist] = []
+    /// The account was linked before Slumber asked for `user-top-read`: top artists need a one-time reconnect.
+    var topArtistsNeedsReconnect: Bool = false
+    /// Recently played playlists/artists outside the library lists (followed playlists past the first page, artists
+    /// outside the top list), looked up by URI so Maximized Home can show their real name and cover.
+    var recentContextInfo: [String: SpotifyCollection] = [:]
+    /// Context lookups that failed this session (editorial playlists are not readable in Personal mode).
+    @ObservationIgnored private var failedContextLookups: Set<String> = []
 
     var selectedCollection: SpotifyCollection?
     var selectedCollectionTracks: [SpotifyTrack] = []
@@ -616,7 +672,7 @@ final class SpotifyService {
         }
     }
 
-    /// Called by the console when the Devices tab or the floating device list is shown or hidden,
+    /// Called by the console when the Settings tab (device list) or the floating device list is shown or hidden,
     /// so the full device list is only polled while someone is looking at it.
     func setDeviceListVisible(_ visible: Bool) {
         guard wantsDeviceList != visible else { return }
@@ -721,6 +777,11 @@ final class SpotifyService {
         playlists = cache.playlists
         likedTracks = cache.likedTracks
         albums = cache.albums
+        topArtists = cache.topArtists ?? []
+        recentContextInfo = Dictionary(
+            (cache.contextInfo ?? []).map { ($0.uri, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
     }
 
     private func saveLibraryCache() {
@@ -730,7 +791,9 @@ final class SpotifyService {
             recentTracks: recentTracks,
             playlists: playlists,
             likedTracks: likedTracks,
-            albums: albums
+            albums: albums,
+            topArtists: topArtists,
+            contextInfo: Array(recentContextInfo.values)
         )
         librarySavedAt = cache.savedAt
         Task.detached(priority: .utility) {
@@ -824,6 +887,10 @@ final class SpotifyService {
         playlists = []
         likedTracks = []
         albums = []
+        topArtists = []
+        topArtistsNeedsReconnect = false
+        recentContextInfo = [:]
+        failedContextLookups = []
         selectedCollection = nil
         selectedCollectionTracks = []
         selectedCollectionNote = nil
@@ -999,21 +1066,25 @@ final class SpotifyService {
         async let playlistsTask = fetchUserPlaylists()
         async let likedTask = fetchLikedTracks()
         async let albumsTask = fetchSavedAlbums()
+        async let topArtistsTask = fetchTopArtists()
 
         // Only write arrays that actually changed (avoids re-rendering lists that are already on screen from the cache).
         let newRecent = await recentTask
         let newPlaylists = await playlistsTask
         let newLiked = await likedTask
         let newAlbums = await albumsTask
+        let newTopArtists = await topArtistsTask
         if newRecent != recentTracks { recentTracks = newRecent }
         if newPlaylists != playlists { playlists = newPlaylists }
         if newLiked != likedTracks { likedTracks = newLiked }
         if newAlbums != albums { albums = newAlbums }
+        if newTopArtists != topArtists { topArtists = newTopArtists }
+        await resolveRecentContextInfo()
         saveLibraryCache()
     }
 
     private func fetchRecentTracks() async -> [SpotifyTrack] {
-        guard let (data, status) = try? await apiRequest(path: "/me/player/recently-played?limit=20"),
+        guard let (data, status) = try? await apiRequest(path: "/me/player/recently-played?limit=50"),
               (200...299).contains(status),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let items = root["items"] as? [[String: Any]] else {
@@ -1023,12 +1094,179 @@ final class SpotifyService {
         var result: [SpotifyTrack] = []
         for entry in items {
             if let trackDict = entry["track"] as? [String: Any],
-               let track = Self.parseTrack(trackDict),
+               var track = Self.parseTrack(trackDict),
                seen.insert(track.id).inserted {
+                track.playContextURI = (entry["context"] as? [String: Any])?["uri"] as? String
                 result.append(track)
             }
         }
         return result
+    }
+
+    /// Spotify-style Home shortcuts (the "Good afternoon" grid): playlists played most recently first, then the rest of
+    /// the user's playlists and saved albums. Albums whose songs are in the first `recentShown` songs of "Recently
+    /// played" are left out, so the grid and the songs row below never show the same thing twice.
+    func homeShortcuts(limit: Int, recentShown: Int) -> [SpotifyCollection] {
+        let playlistsByURI = Dictionary(playlists.map { ($0.uri, $0) }, uniquingKeysWith: { first, _ in first })
+        let recentAlbumURIs = Set(recentTracks.prefix(recentShown).compactMap(\.albumURI))
+        var seen: Set<String> = []
+        var result: [SpotifyCollection] = []
+        func add(_ collection: SpotifyCollection) {
+            guard result.count < limit, seen.insert(collection.uri).inserted else { return }
+            result.append(collection)
+        }
+
+        for track in recentTracks where result.count < limit {
+            if let context = track.playContextURI, let playlist = playlistsByURI[context] {
+                add(playlist)
+            }
+        }
+        for playlist in playlists where result.count < limit {
+            add(playlist)
+        }
+        for album in albums where result.count < limit && !recentAlbumURIs.contains(album.uri) {
+            add(album)
+        }
+        return result
+    }
+
+    /// Maximized Home: what was played recently, as things you can open again (playlists, albums, Liked Songs,
+    /// artists) instead of single songs. Newest first, one tile per context; a song played outside any context counts
+    /// as its album. With a short history the rest is filled with the user's playlists and saved albums.
+    func recentContexts(limit: Int) -> [SpotifyCollection] {
+        var seen: Set<String> = []
+        var result: [SpotifyCollection] = []
+        func add(_ collection: SpotifyCollection?) {
+            guard let collection, result.count < limit, seen.insert(collection.uri).inserted else { return }
+            result.append(collection)
+        }
+
+        let lookup = contextLookupTables()
+        for track in recentTracks where result.count < limit {
+            add(recentContext(for: track, lookup: lookup))
+        }
+        for playlist in playlists where result.count < limit {
+            add(playlist)
+        }
+        for album in albums where result.count < limit {
+            add(album)
+        }
+        return result
+    }
+
+    private struct ContextLookupTables {
+        let playlists: [String: SpotifyCollection]
+        let albums: [String: SpotifyCollection]
+        let artists: [String: SpotifyArtist]
+    }
+
+    private func contextLookupTables() -> ContextLookupTables {
+        ContextLookupTables(
+            playlists: Dictionary(playlists.map { ($0.uri, $0) }, uniquingKeysWith: { first, _ in first }),
+            albums: Dictionary(albums.map { ($0.uri, $0) }, uniquingKeysWith: { first, _ in first }),
+            artists: Dictionary(topArtists.map { ($0.uri, $0) }, uniquingKeysWith: { first, _ in first })
+        )
+    }
+
+    /// The tile a recently played song stands for. Unknown playlist/artist contexts fall back to the song's album
+    /// until `resolveRecentContextInfo()` has looked them up.
+    private func recentContext(for track: SpotifyTrack, lookup: ContextLookupTables) -> SpotifyCollection? {
+        if let context = track.playContextURI {
+            if SpotifyCollection.isLikedSongsURI(context) {
+                return likedSongsCollection(uri: context)
+            }
+            if let playlist = lookup.playlists[context] ?? recentContextInfo[context] {
+                return playlist
+            }
+            if let artist = lookup.artists[context] {
+                return Self.artistCollection(artist)
+            }
+            if let album = lookup.albums[context] {
+                return album
+            }
+        }
+        guard let albumURI = track.albumURI, albumURI.hasPrefix("spotify:album:") else { return nil }
+        if let album = lookup.albums[albumURI] {
+            return album
+        }
+        return SpotifyCollection(
+            id: Self.spotifyID(fromURI: albumURI),
+            uri: albumURI,
+            name: track.albumName,
+            detail: track.artistsText,
+            trackCount: nil,
+            artworkURL: track.artworkURL,
+            thumbnailURL: track.thumbnailURL,
+            isAlbum: true
+        )
+    }
+
+    /// Liked Songs as a Home tile. It has no cover: the view draws Spotify's gradient heart.
+    private func likedSongsCollection(uri: String) -> SpotifyCollection {
+        SpotifyCollection(
+            id: "liked-songs",
+            uri: uri,
+            name: tr("Liked Songs", "Canciones que te gustan"),
+            detail: "",
+            trackCount: nil,
+            artworkURL: nil,
+            thumbnailURL: nil,
+            isAlbum: false
+        )
+    }
+
+    private static func artistCollection(_ artist: SpotifyArtist) -> SpotifyCollection {
+        SpotifyCollection(
+            id: artist.id,
+            uri: artist.uri,
+            name: artist.name,
+            detail: "",
+            trackCount: nil,
+            artworkURL: artist.imageURL,
+            thumbnailURL: artist.thumbnailURL,
+            isAlbum: false
+        )
+    }
+
+    private static func spotifyID(fromURI uri: String) -> String {
+        uri.split(separator: ":").last.map(String.init) ?? uri
+    }
+
+    /// Looks up the playlists and artists among the newest recently played contexts that the library lists do not
+    /// cover, so Maximized Home shows their real name and cover. At most a handful of small requests per refresh;
+    /// failures are remembered for the session.
+    private func resolveRecentContextInfo() async {
+        let lookup = contextLookupTables()
+        var distinctContexts: Set<String> = []
+        var pending: [String] = []
+        for track in recentTracks {
+            guard let context = track.playContextURI ?? track.albumURI else { continue }
+            guard distinctContexts.insert(context).inserted else { continue }
+            // Maximized shows 8 tiles; look a little further so skipped contexts still leave 8.
+            if distinctContexts.count > 12 { break }
+            let isPlaylist = context.hasPrefix("spotify:playlist:")
+            let isArtist = context.hasPrefix("spotify:artist:")
+            guard isPlaylist || isArtist,
+                  lookup.playlists[context] == nil,
+                  lookup.artists[context] == nil,
+                  recentContextInfo[context] == nil,
+                  !failedContextLookups.contains(context) else { continue }
+            pending.append(context)
+        }
+
+        for context in pending {
+            let id = Self.spotifyID(fromURI: context)
+            let isArtist = context.hasPrefix("spotify:artist:")
+            let path = isArtist ? "/artists/\(id)" : "/playlists/\(id)?fields=id,uri,name,images,owner(display_name)"
+            guard let (data, status) = try? await apiRequest(path: path),
+                  (200...299).contains(status),
+                  let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let collection = isArtist ? Self.parseArtist(dict).map(Self.artistCollection) : Self.parsePlaylist(dict) else {
+                failedContextLookups.insert(context)
+                continue
+            }
+            recentContextInfo[context] = collection
+        }
     }
 
     private func fetchUserPlaylists() async -> [SpotifyCollection] {
@@ -1063,6 +1301,29 @@ final class SpotifyService {
         return items.compactMap { entry in
             (entry["album"] as? [String: Any]).flatMap(Self.parseAlbum)
         }
+    }
+
+    /// "Your top artists" like stats.fm / the Spotify app: last ~4 weeks, falling back to ~6 months for new accounts.
+    /// Accounts linked before `user-top-read` was requested answer 401/403 until they reconnect once.
+    private func fetchTopArtists() async -> [SpotifyArtist] {
+        for range in ["short_term", "medium_term"] {
+            guard let (data, status) = try? await apiRequest(path: "/me/top/artists?limit=12&time_range=\(range)") else {
+                return topArtists
+            }
+            if status == 401 || status == 403 {
+                topArtistsNeedsReconnect = true
+                return topArtists
+            }
+            guard (200...299).contains(status),
+                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let items = root["items"] as? [[String: Any]] else {
+                return topArtists
+            }
+            topArtistsNeedsReconnect = false
+            let parsed = items.compactMap(Self.parseArtist)
+            if !parsed.isEmpty { return parsed }
+        }
+        return []
     }
 
     func openCollection(_ collection: SpotifyCollection) async {
@@ -1568,8 +1829,8 @@ final class SpotifyService {
 
         if receiverName == "Spotifast" {
             statusMessage = tr(
-                "Spotifast started, but Spotify doesn't see it in the cloud. Open Spotifast once to sign in, or switch the receiver to official Spotify (View (-) on Hub).",
-                "Spotifast arrancó, pero Spotify no lo ve en la nube. Ábrelo una vez para iniciar sesión en Spotifast o cambia el receptor a Spotify oficial (View (-) en el Hub)."
+                "Spotifast started, but Spotify doesn't see it in the cloud. Open Spotifast once to sign in, or switch the receiver to official Spotify (\(buttonName(.view)) on Hub).",
+                "Spotifast arrancó, pero Spotify no lo ve en la nube. Ábrelo una vez para iniciar sesión en Spotifast o cambia el receptor a Spotify oficial (\(buttonName(.view)) en el Hub)."
             )
         } else {
             statusMessage = tr(
@@ -1713,6 +1974,15 @@ final class SpotifyService {
     }
 
     func playCollection(_ collection: SpotifyCollection, shuffle: Bool = false) async {
+        await playContext(uri: collection.uri, shuffle: shuffle)
+    }
+
+    /// Plays an artist as a context (their popular songs), like pressing play on an artist in Spotify.
+    func playArtist(_ artist: SpotifyArtist) async {
+        await playContext(uri: artist.uri, shuffle: false)
+    }
+
+    private func playContext(uri: String, shuffle: Bool) async {
         await routePlayback(
             web: {
                 guard let deviceID = await self.resolveTargetDeviceID() else {
@@ -1722,14 +1992,14 @@ final class SpotifyService {
                 if shuffle {
                     _ = try? await self.apiRequest(method: "PUT", path: "/me/player/shuffle?state=true&device_id=\(deviceID)")
                 }
-                return await self.sendPlayWithTransferFallback(deviceID: deviceID, payload: ["context_uri": collection.uri])
+                return await self.sendPlayWithTransferFallback(deviceID: deviceID, payload: ["context_uri": uri])
             },
             local: {
                 await self.performLocal(launchIfNeeded: true) { player in
                     if shuffle {
                         try await player.setShuffling(true)
                     }
-                    try await player.play(uri: collection.uri)
+                    try await player.play(uri: uri)
                 }
             }
         )
@@ -1929,7 +2199,7 @@ final class SpotifyService {
         let payload: [String: Any] = ["device_ids": [device.id], "play": play]
         let ok = await sendPlaybackCommand(method: "PUT", path: "/me/player", jsonBody: payload)
         if ok {
-            showTransientStatus(tr("Playing on \(device.name)", "Reproduciendo en \(device.name)"))
+            showTransientStatus(tr("Playing on \(device.displayName)", "Reproduciendo en \(device.displayName)"))
         }
     }
 
@@ -2362,5 +2632,21 @@ final class SpotifyService {
             thumbnailURL: thumb,
             isAlbum: true
         )
+    }
+
+    private static func parseArtist(_ dict: [String: Any]) -> SpotifyArtist? {
+        guard let id = dict["id"] as? String, !id.isEmpty,
+              let uri = dict["uri"] as? String,
+              let name = dict["name"] as? String else {
+            return nil
+        }
+        let images = dict["images"] as? [[String: Any]] ?? []
+        let image = bestImageURL(from: images)
+        // Artist photos come as 640/320/160 px: the 320 px one stays sharp in the ~150 pt circles.
+        let medium = images
+            .sorted { (($0["width"] as? NSNumber)?.intValue ?? 0) < (($1["width"] as? NSNumber)?.intValue ?? 0) }
+            .first { (($0["width"] as? NSNumber)?.intValue ?? 0) >= 300 }
+            .flatMap { ($0["url"] as? String).flatMap(URL.init(string:)) }
+        return SpotifyArtist(id: id, uri: uri, name: name, imageURL: image, thumbnailURL: medium ?? image)
     }
 }

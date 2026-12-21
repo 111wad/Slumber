@@ -10,6 +10,7 @@ enum SettingsFocusItem: Equatable, Hashable, Sendable {
     case toggleFullScreenNow
     case requestAccessibility
     case openControllerSettings
+    case cycleControllerLayout
     case restartControllerDetection
     case chooseInstallDirectory
     case resetInstallDirectory
@@ -18,6 +19,9 @@ enum SettingsFocusItem: Equatable, Hashable, Sendable {
     case exportManualJSON
     case importManualJSON
     case revealICloudFolder
+    case cycleUpdateFrequency
+    case checkForUpdatesNow
+    case installUpdate
 
     static func paletteItem(for palette: SlumberPalette) -> SettingsFocusItem {
         .palette(palette)
@@ -32,6 +36,7 @@ struct SettingsView: View {
     let gamepadManager: GamepadManager
     let profileStore: ControllerProfileStore
     let packageManager: PackageManagerService
+    let updateService: SlumberUpdateService
     let isFullScreen: Bool
     let toastMessage: String?
     @Binding var focusedItem: SettingsFocusItem
@@ -68,6 +73,7 @@ struct SettingsView: View {
                             controllerSection
                             storageSection
                             cloudSyncSection
+                            updatesSection
                         }
                         .frame(maxWidth: 980, alignment: .leading)
                         .padding(.horizontal, 44)
@@ -137,8 +143,8 @@ struct SettingsView: View {
 
                 Text(
                     tr(
-                        "Language, themes, display mode, permissions, and controllers · Per-app options for Plex or YouTube open with View (-) on each tile",
-                        "Idioma, paletas, modo de pantalla, permisos y mandos · Los ajustes propios de Plex o YouTube están con View (-) sobre cada app"
+                        "Language, themes, display mode, permissions, and controllers · Per-app options for Plex or YouTube open with \(buttonName(.view)) on each tile",
+                        "Idioma, paletas, modo de pantalla, permisos y mandos · Los ajustes propios de Plex o YouTube están con \(buttonName(.view)) sobre cada app"
                     )
                 )
                     .font(.system(size: 13, weight: .medium, design: .default))
@@ -146,7 +152,50 @@ struct SettingsView: View {
             }
 
             Spacer()
+
+            if let release = updateService.availableRelease {
+                Button {
+                    focusedItem = .installUpdate
+                } label: {
+                    Label(tr("\(release.version) available", "\(release.version) disponible"), systemImage: "arrow.down.circle.fill")
+                        .font(.system(size: 12.5, weight: .bold, design: .default))
+                        .foregroundStyle(theme.activeBadgeForeground)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .slumberMacOSPillSurface(theme: theme, isEmphasized: true)
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+            }
+
+            versionBadge
         }
+    }
+
+    /// Slumber version at the top right (raised on every commit by `.githooks/pre-commit`).
+    private var versionBadge: some View {
+        HStack(spacing: 8) {
+            if SlumberVersion.isBeta {
+                Text("BETA")
+                    .font(.system(size: 10, weight: .heavy, design: .default))
+                    .tracking(0.8)
+                    .foregroundStyle(theme.activeBadgeForeground)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(theme.activeBadgeBackground, in: Capsule())
+            }
+            Text("Slumber \(SlumberVersion.marketing)")
+                .font(.system(size: 13, weight: .bold, design: .default))
+                .foregroundStyle(theme.textPrimary)
+            Text(tr("build \(SlumberVersion.build)", "compilación \(SlumberVersion.build)"))
+                .font(.system(size: 11.5, weight: .medium, design: .default))
+                .foregroundStyle(theme.textMuted)
+        }
+        .padding(.leading, SlumberVersion.isBeta ? 8 : 14)
+        .padding(.trailing, 14)
+        .padding(.vertical, 7)
+        .slumberMacOSPillSurface(theme: theme)
+        .fixedSize()
     }
 
     private var languageSection: some View {
@@ -377,8 +426,8 @@ struct SettingsView: View {
                 settingsRow(
                     title: tr("Force Full Screen When Launching Apps", "Forzar pantalla completa al abrir apps"),
                     subtitle: tr(
-                        "Automatically switches Infuse, Plex HTPC, and custom apps to full screen (also toggleable via View (-) + Y)",
-                        "Pasa automáticamente a pantalla completa Infuse, Plex HTPC y tus apps (también con View (-) + Y)"
+                        "Automatically switches Infuse, Plex HTPC, and custom apps to full screen (also toggleable via \(buttonName(.view)) + \(buttonName(.y)))",
+                        "Pasa automáticamente a pantalla completa Infuse, Plex HTPC y tus apps (también con \(buttonName(.view)) + \(buttonName(.y)))"
                     ),
                     systemImage: "rectangle.inset.filled.and.person.filled",
                     focusTarget: .toggleForceExternalFullScreen,
@@ -440,8 +489,8 @@ struct SettingsView: View {
 
         let accessibilitySubtitle = accessibilityControl.isAccessibilityGranted
             ? tr(
-                "Granted · Forced full screen, View (-) + Y shortcut, and Infuse controller + rescue cursor active",
-                "Concedido · Pantalla completa forzada, atajo View (-) + Y y mando + puntero de rescate en Infuse activos"
+                "Granted · Forced full screen, \(buttonName(.view)) + \(buttonName(.y)) shortcut, and Infuse controller + rescue cursor active",
+                "Concedido · Pantalla completa forzada, atajo \(buttonName(.view)) + \(buttonName(.y)) y mando + puntero de rescate en Infuse activos"
             )
             : tr(
                 "Pending · Required to force full screen on external apps and control Infuse with a gamepad",
@@ -495,6 +544,26 @@ struct SettingsView: View {
                 SlumberHairlineDivider(theme: theme)
 
                 settingsRow(
+                    title: tr("Button Layout", "Disposición de botones"),
+                    subtitle: controllerLayoutSubtitle,
+                    systemImage: ControllerLayoutStore.shared.style.isPlayStation ? "playstation.logo" : "xbox.logo",
+                    focusTarget: .cycleControllerLayout,
+                    action: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                            settings.controllerLayout = settings.controllerLayout.next
+                        }
+                    }
+                ) {
+                    actionCapsule(
+                        title: settings.controllerLayout.label,
+                        isFocused: focusedItem == .cycleControllerLayout
+                    )
+                }
+                .id(SettingsFocusItem.cycleControllerLayout)
+
+                SlumberHairlineDivider(theme: theme)
+
+                settingsRow(
                     title: tr("Restart Controller Detection", "Reiniciar detección del mando"),
                     subtitle: tr(
                         "Restarts Slumber's GameController callbacks, HID monitor, and a short wireless discovery.",
@@ -522,6 +591,28 @@ struct SettingsView: View {
             }
             .padding(6)
             .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)
+        }
+    }
+
+    /// "Automatic · DualSense detected: ✕ ○ □ △, L1/R1…" — shows the labels in use right in the row.
+    private var controllerLayoutSubtitle: String {
+        let layout = ControllerLayoutStore.shared
+        let style = layout.style
+        let face = [ControllerButton.a, .b, .x, .y].map { $0.name(for: style) }.joined(separator: " ")
+        let shoulders = "\(ControllerButton.lb.name(for: style))/\(ControllerButton.rb.name(for: style))"
+        let center = "\(ControllerButton.view.name(for: style)) · \(ControllerButton.menu.name(for: style))"
+        let labels = "\(face) · \(shoulders) · \(center)"
+        switch settings.controllerLayout {
+        case .automatic:
+            return tr(
+                "Follows the controller in use (\(layout.detectedStyle.familyName) now) · \(labels)",
+                "Sigue al mando que estés usando (ahora \(layout.detectedStyle.familyName)) · \(labels)"
+            )
+        case .xbox, .playStation:
+            return tr(
+                "Always \(style.familyName) labels in Slumber and its apps · \(labels)",
+                "Siempre los botones de \(style.familyName) en Slumber y sus apps · \(labels)"
+            )
         }
     }
 
@@ -726,6 +817,139 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - Updates
+
+    private var updatesSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle(tr("Updates", "Actualizaciones"), systemImage: "arrow.triangle.2.circlepath")
+
+            VStack(spacing: 2) {
+                settingsRow(
+                    title: tr("Check for Updates Automatically", "Buscar actualizaciones automáticamente"),
+                    subtitle: tr(
+                        "Looks for new releases on \(SlumberUpdateService.repositoryLabel) · Last check: \(lastUpdateCheckText)",
+                        "Busca nuevas versiones en \(SlumberUpdateService.repositoryLabel) · Última comprobación: \(lastUpdateCheckText)"
+                    ),
+                    systemImage: "clock.arrow.circlepath",
+                    focusTarget: .cycleUpdateFrequency,
+                    action: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                            settings.updateCheckFrequency = settings.updateCheckFrequency.next
+                        }
+                    }
+                ) {
+                    actionCapsule(
+                        title: settings.updateCheckFrequency.label,
+                        isFocused: focusedItem == .cycleUpdateFrequency
+                    )
+                }
+                .id(SettingsFocusItem.cycleUpdateFrequency)
+
+                SlumberHairlineDivider(theme: theme)
+
+                settingsRow(
+                    title: tr("Check for Updates Now", "Buscar actualizaciones ahora"),
+                    subtitle: updateStatusText,
+                    systemImage: "arrow.clockwise.circle.fill",
+                    focusTarget: .checkForUpdatesNow,
+                    action: {
+                        Task { await updateService.checkForUpdates(userInitiated: true) }
+                    }
+                ) {
+                    if updateService.status == .checking {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        actionCapsule(title: tr("Check", "Buscar"), isFocused: focusedItem == .checkForUpdatesNow)
+                    }
+                }
+                .id(SettingsFocusItem.checkForUpdatesNow)
+
+                if let release = updateService.availableRelease {
+                    let installable = updateService.canInstall(release)
+                    SlumberHairlineDivider(theme: theme)
+
+                    settingsRow(
+                        title: installable
+                            ? tr("Install Slumber \(release.version)", "Instalar Slumber \(release.version)")
+                            : tr("View Slumber \(release.version) on GitHub", "Ver Slumber \(release.version) en GitHub"),
+                        subtitle: installDetailText(for: release, installable: installable),
+                        systemImage: installable ? "arrow.down.app.fill" : "safari.fill",
+                        focusTarget: .installUpdate,
+                        action: {
+                            Task { await updateService.installAvailableUpdate() }
+                        }
+                    ) {
+                        switch updateService.status {
+                        case .downloading(let progress):
+                            ProgressView(value: progress)
+                                .frame(width: 120)
+                        case .installing:
+                            ProgressView().controlSize(.small)
+                        default:
+                            actionCapsule(
+                                title: installable ? tr("Install", "Instalar") : tr("Open", "Abrir"),
+                                isFocused: focusedItem == .installUpdate
+                            )
+                        }
+                    }
+                    .id(SettingsFocusItem.installUpdate)
+                }
+            }
+            .padding(6)
+            .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)
+        }
+    }
+
+    private var lastUpdateCheckText: String {
+        guard let date = updateService.lastCheckedAt else { return tr("never", "nunca") }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = settings.appLanguage.locale
+        formatter.unitsStyle = .full
+        return formatter.localizedString(for: date, relativeTo: Date())
+    }
+
+    private var updateStatusText: String {
+        let current = SlumberVersion.isBeta ? "Beta \(SlumberVersion.marketing)" : SlumberVersion.marketing
+        switch updateService.status {
+        case .idle:
+            return tr("You have Slumber \(current)", "Tienes Slumber \(current)")
+        case .checking:
+            return tr("Checking GitHub…", "Consultando GitHub…")
+        case .upToDate:
+            return tr("Slumber \(current) is the latest version", "Slumber \(current) es la última versión")
+        case .noReleases:
+            return tr("No releases published on GitHub yet · You have \(current)", "Aún no hay versiones publicadas en GitHub · Tienes \(current)")
+        case .available(let release):
+            return tr("Slumber \(release.version) is available (you have \(current))", "Slumber \(release.version) está disponible (tienes \(current))")
+        case .downloading, .installing:
+            return updateService.downloadDetailText ?? tr("Updating…", "Actualizando…")
+        case .failed(let message):
+            return message
+        }
+    }
+
+    private func installDetailText(for release: SlumberRelease, installable: Bool) -> String {
+        switch updateService.status {
+        case .downloading, .installing:
+            return updateService.downloadDetailText ?? tr("Updating…", "Actualizando…")
+        default:
+            break
+        }
+        var parts: [String] = [release.name]
+        if let summary = release.notesSummary, summary != release.name {
+            parts.append(summary)
+        }
+        if installable, let size = release.asset?.sizeBytes {
+            parts.append(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+            parts.append(tr("Slumber restarts when done", "Slumber se reinicia al terminar"))
+        } else if SlumberUpdateService.isDevelopmentBuild {
+            parts.append(tr("This is an Xcode build: get the release from GitHub", "Es una compilación de Xcode: descarga la versión desde GitHub"))
+        } else if release.asset == nil {
+            parts.append(tr("This release has no .zip or .dmg to install", "Esta versión no tiene .zip ni .dmg para instalar"))
+        }
+        return parts.joined(separator: " · ")
+    }
+
     private func actionCapsule(title: String, isFocused: Bool) -> some View {
         Text(title)
             .font(.system(size: 12, weight: .semibold, design: .default))
@@ -820,8 +1044,8 @@ struct SettingsView: View {
     private var footerBar: some View {
         HStack(spacing: 22) {
             ConsoleKeycapHint(key: "↑↓←→", label: tr("Navigate", "Navegar"), theme: theme)
-            ConsoleKeycapHint(key: "A", label: tr("Select", "Seleccionar"), theme: theme, emphasized: true)
-            ConsoleKeycapHint(key: "B", label: tr("Back to Hub", "Volver al Hub"), theme: theme)
+            ConsoleKeycapHint(button: .a, label: tr("Select", "Seleccionar"), theme: theme, emphasized: true)
+            ConsoleKeycapHint(button: .b, label: tr("Back to Hub", "Volver al Hub"), theme: theme)
             Spacer()
         }
         .padding(.horizontal, 20)

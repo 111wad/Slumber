@@ -232,8 +232,8 @@ struct PackagesView: View {
 
         let plexHTPCSubtitle: String = if let version = packageManager.installedPlexHTPCVersion {
             tr(
-                "Detected in /Applications (v\(version)) · Plex Server options available via View (-) on Plex in the Hub",
-                "Detectado en /Applications (v\(version)) · Opciones de Plex Server disponibles con View (-) sobre Plex en el Hub"
+                "Detected in /Applications (v\(version)) · Plex Server options available via \(buttonName(.view)) on Plex in the Hub",
+                "Detectado en /Applications (v\(version)) · Opciones de Plex Server disponibles con \(buttonName(.view)) sobre Plex en el Hub"
             )
         } else {
             tr(
@@ -309,8 +309,8 @@ struct PackagesView: View {
                 title: tr("VacuumTube (Recommended · YouTube + AdBlock)", "VacuumTube (Recomendado · YouTube + AdBlock)"),
                 subtitle: packageManager.installedVacuumTubeVersion != nil
                     ? tr(
-                        "Detected on your Mac · Recommended option for YouTube (switch engines via View (-) on YouTube)",
-                        "Detectado en tu Mac · Opción recomendada para YouTube (cambia de motor con View (-) sobre YouTube)"
+                        "Detected on your Mac · Recommended option for YouTube (switch engines via \(buttonName(.view)) on YouTube)",
+                        "Detectado en tu Mac · Opción recomendada para YouTube (cambia de motor con \(buttonName(.view)) sobre YouTube)"
                     )
                     : tr(
                         "Not preinstalled · Recommended YouTube TV client for macOS ARM64 with AdBlock, SponsorBlock, and managed gamepad",
@@ -330,8 +330,8 @@ struct PackagesView: View {
                 title: tr("Integrated YouTube + Native AdBlock (Optional)", "YouTube Integrado + AdBlock nativo (Opcional)"),
                 subtitle: packageManager.isIntegratedYouTubeInstalled
                     ? tr(
-                        "WKWebView module enabled (0 MB extra) · Press to disable or switch engines via View (-) on YouTube",
-                        "Módulo WKWebView activado (0 MB extra) · Pulsa para desactivar o cambia de motor con View (-) en YouTube"
+                        "WKWebView module enabled (0 MB extra) · Press to disable or switch engines via \(buttonName(.view)) on YouTube",
+                        "Módulo WKWebView activado (0 MB extra) · Pulsa para desactivar o cambia de motor con \(buttonName(.view)) en YouTube"
                     )
                     : tr(
                         "Not preinstalled · Optional web module (0 MB extra) with WebKit ad blocking",
@@ -636,8 +636,8 @@ struct PackagesView: View {
     private var footerBar: some View {
         HStack(spacing: 22) {
             ConsoleKeycapHint(key: "↑↓", label: tr("Navigate", "Navegar"), theme: theme)
-            ConsoleKeycapHint(key: "A", label: tr("Select", "Seleccionar"), theme: theme, emphasized: true)
-            ConsoleKeycapHint(key: "B", label: tr("Back to Hub", "Volver al Hub"), theme: theme)
+            ConsoleKeycapHint(button: .a, label: tr("Select", "Seleccionar"), theme: theme, emphasized: true)
+            ConsoleKeycapHint(button: .b, label: tr("Back to Hub", "Volver al Hub"), theme: theme)
             Spacer()
         }
         .padding(.horizontal, 20)

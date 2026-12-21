@@ -171,8 +171,8 @@ struct AppDetectionModalView: View {
 
                 HStack(spacing: 18) {
                     ConsoleKeycapHint(key: "↑↓", label: tr("Select", "Elegir"), theme: theme)
-                    ConsoleKeycapHint(key: "A", label: tr("Install / Confirm", "Instalar / Confirmar"), theme: theme, emphasized: true)
-                    ConsoleKeycapHint(key: "B", label: tr("Go to Hub", "Ir al Hub"), theme: theme)
+                    ConsoleKeycapHint(button: .a, label: tr("Install / Confirm", "Instalar / Confirmar"), theme: theme, emphasized: true)
+                    ConsoleKeycapHint(button: .b, label: tr("Go to Hub", "Ir al Hub"), theme: theme)
                     Spacer()
                 }
             }
@@ -445,8 +445,8 @@ struct QuitSlumberModalView: View {
 
                 HStack(spacing: 18) {
                     ConsoleKeycapHint(key: "←→", label: tr("Choose", "Elegir"), theme: theme)
-                    ConsoleKeycapHint(key: "A", label: tr("Confirm", "Confirmar"), theme: theme, emphasized: true)
-                    ConsoleKeycapHint(key: "B", label: tr("Cancel", "Cancelar"), theme: theme)
+                    ConsoleKeycapHint(button: .a, label: tr("Confirm", "Confirmar"), theme: theme, emphasized: true)
+                    ConsoleKeycapHint(button: .b, label: tr("Cancel", "Cancelar"), theme: theme)
                 }
             }
             .padding(28)

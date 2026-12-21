@@ -1,6 +1,7 @@
 <div align="center">
 
-<!-- Replace this block with your AppIcon or banner once ready -->
+<img src="icons/slumber-icon.png" alt="Slumber app icon" width="180" />
+
 <h1>Slumber</h1>
 <p><strong>A native, controller-first macOS hub built for living-room & TV setups.</strong></p>
 

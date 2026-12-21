@@ -1,0 +1,80 @@
+#!/bin/sh
+# Slumber version bump, run by git before every commit (enabled with `git config core.hooksPath .githooks`).
+#
+# - Every commit: Slumber patch version +1 (MARKETING_VERSION 0.1.0 -> 0.1.1) and build number +1
+#   (CURRENT_PROJECT_VERSION), shown at the top right of Settings.
+# - Commits that change Spotify Console files: Spotify Console patch version +1
+#   (spotifyConsoleVersion in slumber/App/AppVersion.swift), shown in the console's Settings tab.
+# - A version already changed by hand in the commit is kept (e.g. a manual 0.2.0 for a bigger update).
+# - Only the staged copy and the file on disk are bumped, so other unstaged edits in those files stay unstaged.
+#
+# Skip it once with `git commit --no-verify` or `SLUMBER_SKIP_VERSION_BUMP=1 git commit ...`.
+
+set -e
+
+[ "${SLUMBER_SKIP_VERSION_BUMP:-0}" = "1" ] && exit 0
+
+cd "$(git rev-parse --show-toplevel)"
+
+project="slumber.xcodeproj/project.xcproj"
+version_file="slumber/App/AppVersion.swift"
+
+# Nothing staged: git will refuse the commit anyway, do not turn it into a version-only commit.
+git diff --cached --quiet && exit 0
+
+# When amending, compare against the parent so an amended commit is not bumped twice.
+base="HEAD"
+if ps -o args= -p "$PPID" 2>/dev/null | grep -q -- "--amend"; then
+    base="HEAD~1"
+fi
+git rev-parse --verify -q "$base" >/dev/null || exit 0
+
+bump_patch() {
+    echo "$1" | awk -F. '{ printf "%d.%d.%d", $1, $2, $3 + 1 }'
+}
+
+# Applies the same sed expression to the staged copy and to the file on disk.
+rewrite_file() {
+    file=$1
+    expression=$2
+    mode=$(git ls-files -s -- "$file" | cut -d' ' -f1)
+    blob=$(git show ":$file" | sed "$expression" | git hash-object -w --stdin)
+    git update-index --cacheinfo "$mode,$blob,$file"
+    sed -i '' "$expression" "$file"
+}
+
+# --- Slumber (every commit) ---
+if git cat-file -e ":$project" 2>/dev/null; then
+    if git diff --cached "$base" -- "$project" | grep -q '^[-+].*"MARKETING_VERSION"'; then
+        echo "pre-commit: Slumber version edited by hand, keeping it." >&2
+    else
+        staged=$(git show ":$project")
+        version=$(echo "$staged" | sed -n 's/.*"MARKETING_VERSION": "\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' | head -n 1)
+        build=$(echo "$staged" | sed -n 's/.*"CURRENT_PROJECT_VERSION": "\([0-9]*\)".*/\1/p' | head -n 1)
+        if [ -n "$version" ] && [ -n "$build" ]; then
+            next_version=$(bump_patch "$version")
+            next_build=$((build + 1))
+            rewrite_file "$project" "s/\"MARKETING_VERSION\": \"$version\"/\"MARKETING_VERSION\": \"$next_version\"/;s/\"CURRENT_PROJECT_VERSION\": \"$build\"/\"CURRENT_PROJECT_VERSION\": \"$next_build\"/"
+            echo "pre-commit: Slumber $version -> $next_version (build $next_build)" >&2
+        else
+            echo "pre-commit: MARKETING_VERSION (x.y.z) or CURRENT_PROJECT_VERSION not found in $project, not bumped." >&2
+        fi
+    fi
+fi
+
+# --- Spotify Console (only when its files change) ---
+if git diff --cached --name-only "$base" | grep -Eq '^slumber/(Services/Spotify|Views/SpotifyConsole)' \
+    && git cat-file -e ":$version_file" 2>/dev/null; then
+    if git diff --cached "$base" -- "$version_file" | grep -q '^[-+].*spotifyConsoleVersion = '; then
+        echo "pre-commit: Spotify Console version edited by hand, keeping it." >&2
+    else
+        version=$(git show ":$version_file" | sed -n 's/.*spotifyConsoleVersion = "\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' | head -n 1)
+        if [ -n "$version" ]; then
+            next_version=$(bump_patch "$version")
+            rewrite_file "$version_file" "s/spotifyConsoleVersion = \"$version\"/spotifyConsoleVersion = \"$next_version\"/"
+            echo "pre-commit: Spotify Console $version -> $next_version" >&2
+        fi
+    fi
+fi
+
+exit 0

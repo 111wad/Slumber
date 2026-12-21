@@ -1372,8 +1372,8 @@ struct HubView: View {
                     .font(.system(size: 12.5, weight: .semibold, design: .default))
                     .foregroundStyle(theme.textPrimary)
                 ConsoleKeycapHint(key: "↑↓←→", label: tr("Move (top = Dock)", "Mover (arriba = Dock)"), theme: theme)
-                ConsoleKeycapHint(key: "A", label: tr("Drop", "Soltar"), theme: theme, emphasized: true)
-                ConsoleKeycapHint(key: "B", label: tr("Cancel", "Cancelar"), theme: theme)
+                ConsoleKeycapHint(button: .a, label: tr("Drop", "Soltar"), theme: theme, emphasized: true)
+                ConsoleKeycapHint(button: .b, label: tr("Cancel", "Cancelar"), theme: theme)
 
                 Spacer()
 
@@ -1395,20 +1395,20 @@ struct HubView: View {
             } else {
                 ConsoleKeycapHint(key: "↑↓←→", label: tr("Move", "Mover"), theme: theme)
                 ConsoleKeycapHint(
-                    key: "A",
+                    button: .a,
                     label: isQuitButtonFocused ? tr("Quit Slumber", "Cerrar Slumber") : tr("Open", "Abrir"),
                     theme: theme,
                     emphasized: true
                 )
-                ConsoleKeycapHint(key: tr("Hold A", "Mantener A"), label: tr("Organize", "Organizar"), theme: theme)
-                ConsoleKeycapHint(key: "View (-)", label: tr("Options", "Opciones"), theme: theme)
-                ConsoleKeycapHint(key: "X", label: tr("Theme", "Paleta"), theme: theme)
-                ConsoleKeycapHint(key: "Y", label: tr("Settings", "Ajustes"), theme: theme)
-                ConsoleKeycapHint(key: tr("Menu (+)", "Menú (+)"), label: tr("Audio / Quit", "Audio / Salir"), theme: theme)
+                ConsoleKeycapHint([.text(tr("Hold", "Mantener")), .button(.a)], label: tr("Organize", "Organizar"), theme: theme)
+                ConsoleKeycapHint(button: .view, label: tr("Options", "Opciones"), theme: theme)
+                ConsoleKeycapHint(button: .x, label: tr("Theme", "Paleta"), theme: theme)
+                ConsoleKeycapHint(button: .y, label: tr("Settings", "Ajustes"), theme: theme)
+                ConsoleKeycapHint(button: .menu, label: tr("Audio / Quit", "Audio / Salir"), theme: theme)
 
                 Spacer()
 
-                ConsoleKeycapHint(key: tr("View + Menu", "View + Menú"), label: tr("Back to Hub", "Volver al Hub"), theme: theme)
+                ConsoleKeycapHint([.compactButton(.view), .text("+"), .compactButton(.menu)], label: tr("Back to Hub", "Volver al Hub"), theme: theme)
             }
         }
         .padding(.horizontal, 16)

@@ -89,7 +89,8 @@ struct PlexLibrarySection: Identifiable, Sendable, Equatable {
 }
 
 /// Native downloader using URLSessionDownloadTask (streams directly to disk at maximum speed, without timeouts).
-private final class NativeFileDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+/// Also used by `SlumberUpdateService` to download Slumber releases.
+final class NativeFileDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let destinationURL: URL
     private let onProgress: @Sendable (Double, Int64, Int64, Double) -> Void
     private var continuation: CheckedContinuation<URL, Error>?
@@ -1551,7 +1552,7 @@ final class PackageManagerService {
                 }
             }
 
-            let extractedAppURL = try await extractAppBundle(
+            let extractedAppURL = try await Self.extractAppBundle(
                 from: archiveURL,
                 in: tempRoot,
                 preferredAppName: targetAppName
@@ -1561,7 +1562,7 @@ final class PackageManagerService {
             if FileManager.default.fileExists(atPath: destinationURL.path) {
                 try FileManager.default.removeItem(at: destinationURL)
             }
-            try await runProcess("/usr/bin/ditto", arguments: [extractedAppURL.path, destinationURL.path])
+            try await Self.runProcess("/usr/bin/ditto", arguments: [extractedAppURL.path, destinationURL.path])
 
             availableUpdates.removeValue(forKey: packageID)
             refreshLocalStatus()
@@ -1572,7 +1573,8 @@ final class PackageManagerService {
         }
     }
 
-    private func extractAppBundle(
+    /// Extracts the `.app` from a `.zip` or `.dmg` into `tempRoot` (also used by `SlumberUpdateService`).
+    static func extractAppBundle(
         from archiveURL: URL,
         in tempRoot: URL,
         preferredAppName: String
@@ -1582,8 +1584,8 @@ final class PackageManagerService {
         if ext == "zip" {
             let extractDir = tempRoot.appendingPathComponent("extracted", isDirectory: true)
             try FileManager.default.createDirectory(at: extractDir, withIntermediateDirectories: true)
-            try await runProcess("/usr/bin/ditto", arguments: ["-xk", archiveURL.path, extractDir.path])
-            if let app = findAppBundle(in: extractDir, preferredName: preferredAppName) {
+            try await Self.runProcess("/usr/bin/ditto", arguments: ["-xk", archiveURL.path, extractDir.path])
+            if let app = Self.findAppBundle(in: extractDir, preferredName: preferredAppName) {
                 return app
             }
             throw NSError(domain: "SlumberPackages", code: 1, userInfo: [
@@ -1594,7 +1596,7 @@ final class PackageManagerService {
         if ext == "dmg" {
             let mountDir = tempRoot.appendingPathComponent("mount", isDirectory: true)
             try FileManager.default.createDirectory(at: mountDir, withIntermediateDirectories: true)
-            try await runProcess(
+            try await Self.runProcess(
                 "/usr/bin/hdiutil",
                 arguments: ["attach", "-nobrowse", "-quiet", "-mountpoint", mountDir.path, archiveURL.path]
             )
@@ -1606,14 +1608,14 @@ final class PackageManagerService {
                 detach.waitUntilExit()
             }
 
-            guard let mountedApp = findAppBundle(in: mountDir, preferredName: preferredAppName) else {
+            guard let mountedApp = Self.findAppBundle(in: mountDir, preferredName: preferredAppName) else {
                 throw NSError(domain: "SlumberPackages", code: 2, userInfo: [
                     NSLocalizedDescriptionKey: tr("No .app bundle was found inside the DMG image.", "No se encontró ninguna app .app dentro de la imagen DMG.")
                 ])
             }
 
             let stagedCopy = tempRoot.appendingPathComponent(mountedApp.lastPathComponent)
-            try await runProcess("/usr/bin/ditto", arguments: [mountedApp.path, stagedCopy.path])
+            try await Self.runProcess("/usr/bin/ditto", arguments: [mountedApp.path, stagedCopy.path])
             return stagedCopy
         }
 
@@ -1622,7 +1624,7 @@ final class PackageManagerService {
         ])
     }
 
-    private func findAppBundle(in directory: URL, preferredName: String, maxDepth: Int = 3) -> URL? {
+    static func findAppBundle(in directory: URL, preferredName: String, maxDepth: Int = 3) -> URL? {
         guard maxDepth >= 0,
               let entries = try? FileManager.default.contentsOfDirectory(
                   at: directory,
@@ -1642,14 +1644,14 @@ final class PackageManagerService {
         guard maxDepth > 0 else { return nil }
         for entry in entries {
             let isDir = (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-            if isDir, let nested = findAppBundle(in: entry, preferredName: preferredName, maxDepth: maxDepth - 1) {
+            if isDir, let nested = Self.findAppBundle(in: entry, preferredName: preferredName, maxDepth: maxDepth - 1) {
                 return nested
             }
         }
         return nil
     }
 
-    private func runProcess(_ executablePath: String, arguments: [String]) async throws {
+    static func runProcess(_ executablePath: String, arguments: [String]) async throws {
         try await withCheckedThrowingContinuation { continuation in
             let process = Process()
             process.executableURL = URL(fileURLWithPath: executablePath)

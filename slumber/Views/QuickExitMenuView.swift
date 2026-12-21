@@ -131,21 +131,21 @@ struct QuickExitMenuView: View {
             HStack(spacing: 14) {
                 if state.selectedOption == .spotifyWidget {
                     ConsoleKeycapHint(key: "←→", label: tr("Track", "Pista"), theme: theme, emphasized: true)
-                    ConsoleKeycapHint(key: "L2/R2", label: "±10 s", theme: theme)
-                    ConsoleKeycapHint(key: "A", label: spotifyService.playback?.isPlaying == true ? tr("Pause", "Pausar") : "Play", theme: theme)
-                    ConsoleKeycapHint(key: "B", label: tr("Close", "Cerrar"), theme: theme)
+                    ConsoleKeycapHint([.button(.lt), .text("/"), .button(.rt)], label: "±10 s", theme: theme)
+                    ConsoleKeycapHint(button: .a, label: spotifyService.playback?.isPlaying == true ? tr("Pause", "Pausar") : "Play", theme: theme)
+                    ConsoleKeycapHint(button: .b, label: tr("Close", "Cerrar"), theme: theme)
                 } else if state.selectedOption == .volume {
                     ConsoleKeycapHint(key: "←→", label: tr("Adjust", "Ajustar"), theme: theme, emphasized: true)
-                    ConsoleKeycapHint(key: "A", label: audioOutput.isMuted ? tr("Unmute", "Activar sonido") : tr("Mute", "Silenciar"), theme: theme)
-                    ConsoleKeycapHint(key: "B", label: tr("Close", "Cerrar"), theme: theme)
+                    ConsoleKeycapHint(button: .a, label: audioOutput.isMuted ? tr("Unmute", "Activar sonido") : tr("Mute", "Silenciar"), theme: theme)
+                    ConsoleKeycapHint(button: .b, label: tr("Close", "Cerrar"), theme: theme)
                 } else if state.selectedOption == .brightness {
                     ConsoleKeycapHint(key: "←→", label: tr("Adjust", "Ajustar"), theme: theme, emphasized: true)
                     ConsoleKeycapHint(key: "↑↓", label: tr("Select", "Elegir"), theme: theme)
-                    ConsoleKeycapHint(key: "B", label: tr("Close", "Cerrar"), theme: theme)
+                    ConsoleKeycapHint(button: .b, label: tr("Close", "Cerrar"), theme: theme)
                 } else {
                     ConsoleKeycapHint(key: "↑↓", label: tr("Select", "Elegir"), theme: theme)
-                    ConsoleKeycapHint(key: "A", label: tr("Open / Confirm", "Abrir / Confirmar"), theme: theme, emphasized: true)
-                    ConsoleKeycapHint(key: "B", label: tr("Close", "Cerrar"), theme: theme)
+                    ConsoleKeycapHint(button: .a, label: tr("Open / Confirm", "Abrir / Confirmar"), theme: theme, emphasized: true)
+                    ConsoleKeycapHint(button: .b, label: tr("Close", "Cerrar"), theme: theme)
                 }
             }
             .padding(.top, 2)
@@ -351,9 +351,9 @@ struct QuickExitMenuView: View {
                         .lineLimit(1)
                     let subtitleParts: [String] = [
                         track.flatMap { $0.artistsText.isEmpty ? nil : $0.artistsText },
-                        playback?.device?.name,
+                        playback?.device?.displayName,
                     ].compactMap { $0 }
-                    Text(subtitleParts.isEmpty ? tr("Press A to play", "Pulsa A para reproducir") : subtitleParts.joined(separator: " · "))
+                    Text(subtitleParts.isEmpty ? tr("Press \(buttonName(.a)) to play", "Pulsa \(buttonName(.a)) para reproducir") : subtitleParts.joined(separator: " · "))
                         .font(.system(size: 11.5, weight: .medium, design: .default))
                         .foregroundStyle(theme.textSecondary)
                         .lineLimit(1)
@@ -786,8 +786,8 @@ struct QuickExitMenuView: View {
 
             HStack(spacing: 18) {
                 ConsoleKeycapHint(key: "↑↓", label: tr("Select output", "Elegir salida"), theme: theme)
-                ConsoleKeycapHint(key: "A", label: tr("Activate", "Activar"), theme: theme, emphasized: true)
-                ConsoleKeycapHint(key: "B", label: tr("Back to menu", "Volver al menú"), theme: theme)
+                ConsoleKeycapHint(button: .a, label: tr("Activate", "Activar"), theme: theme, emphasized: true)
+                ConsoleKeycapHint(button: .b, label: tr("Back to menu", "Volver al menú"), theme: theme)
             }
         }
     }

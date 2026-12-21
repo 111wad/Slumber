@@ -45,8 +45,8 @@ struct AppOptionsView: View {
                         ? tr("Stop Plex Media Server", "Apagar Plex Media Server")
                         : tr("Start Plex Media Server", "Iniciar Plex Media Server"),
                     subtitle: tr(
-                        "Current status: \(serverStatus) (\(serverVersion)) · Press A to toggle",
-                        "Estado actual: \(serverStatus) (\(serverVersion)) · Pulsa A para alternar"
+                        "Current status: \(serverStatus) (\(serverVersion)) · Press \(buttonName(.a)) to toggle",
+                        "Estado actual: \(serverStatus) (\(serverVersion)) · Pulsa \(buttonName(.a)) para alternar"
                     ),
                     systemImage: packageManager.isPlexServerRunning ? "power.circle.fill" : "server.rack",
                     trailingLabel: packageManager.isPlexServerRunning
@@ -685,8 +685,8 @@ struct AppOptionsView: View {
 
                 HStack(spacing: 18) {
                     ConsoleKeycapHint(key: "↑↓", label: tr("Move", "Mover"), theme: theme)
-                    ConsoleKeycapHint(key: "A", label: tr("Select", "Seleccionar"), theme: theme, emphasized: true)
-                    ConsoleKeycapHint(key: "B", label: tr("Close", "Cerrar"), theme: theme)
+                    ConsoleKeycapHint(button: .a, label: tr("Select", "Seleccionar"), theme: theme, emphasized: true)
+                    ConsoleKeycapHint(button: .b, label: tr("Close", "Cerrar"), theme: theme)
                     Spacer()
                 }
             }
@@ -972,7 +972,7 @@ struct PackageConfirmationModal: View {
                         .padding(.vertical, 10)
                         .background(theme.surfacePill, in: Capsule())
 
-                    Button(tr("Download & Install (A)", "Descargar e instalar (A)"), action: onConfirm)
+                    Button(tr("Download & Install (\(buttonName(.a)))", "Descargar e instalar (\(buttonName(.a)))"), action: onConfirm)
                         .buttonStyle(.plain)
                         .font(.system(size: 14, weight: .bold, design: .default))
                         .foregroundStyle(theme.activeBadgeForeground)

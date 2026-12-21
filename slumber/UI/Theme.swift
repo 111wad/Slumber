@@ -523,6 +523,66 @@ enum SpotifyAudioReceiverPreference: String, CaseIterable, Identifiable, Sendabl
     }
 }
 
+/// Spotify Console Home layout.
+enum SpotifyHomeLayout: String, CaseIterable, Identifiable, Sendable {
+    /// Greeting + shortcut tiles + recently played songs row + top artists row.
+    case minimized
+    /// Greeting + recently played as big Hub-style covers.
+    case maximized
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .minimized: tr("Minimized", "Minimizado")
+        case .maximized: tr("Maximized", "Maximizado")
+        }
+    }
+
+    var next: SpotifyHomeLayout {
+        self == .minimized ? .maximized : .minimized
+    }
+}
+
+/// How often Slumber looks for new GitHub releases on its own.
+enum UpdateCheckFrequency: String, CaseIterable, Identifiable, Sendable {
+    case never
+    case weekly
+    case monthly
+    /// On every launch (and once a day while Slumber stays open).
+    case always
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .never: tr("No", "No")
+        case .weekly: tr("Weekly", "Semanal")
+        case .monthly: tr("Monthly", "Mensual")
+        case .always: tr("Yes", "Sí")
+        }
+    }
+
+    /// Minimum time between automatic checks (`nil` = never check automatically).
+    var interval: TimeInterval? {
+        switch self {
+        case .never: nil
+        case .weekly: 7 * 24 * 3600
+        case .monthly: 30 * 24 * 3600
+        case .always: 24 * 3600
+        }
+    }
+
+    var next: UpdateCheckFrequency {
+        switch self {
+        case .never: .weekly
+        case .weekly: .monthly
+        case .monthly: .always
+        case .always: .never
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class AppSettingsStore {
@@ -539,6 +599,8 @@ final class AppSettingsStore {
     private static let spotifyClientIDKey = "slumber.spotifyClientID"
     private static let spotifyAudioReceiverKey = "slumber.spotifyAudioReceiver"
     private static let spotifyLocalModeKey = "slumber.spotifyLocalModeEnabled"
+    private static let spotifyHomeLayoutKey = "slumber.spotifyHomeLayout"
+    private static let updateCheckFrequencyKey = "slumber.updateCheckFrequency"
     private static let packageInstallDirectoryKey = "slumber.packageInstallDirectoryPath"
     private static let displayModeKey = "slumber.displayModePreference"
     private static let forceExternalFullScreenKey = "slumber.forceExternalAppsFullScreen"
@@ -547,6 +609,14 @@ final class AppSettingsStore {
     var appLanguage: AppLanguage {
         didSet {
             LocalizationStore.shared.setLanguage(appLanguage)
+        }
+    }
+
+    /// Button names and glyphs: Automatic (follows the controller in use), Xbox, or PlayStation.
+    /// Persisted by `ControllerLayoutStore`, which the whole UI reads.
+    var controllerLayout: ControllerLayoutPreference {
+        didSet {
+            ControllerLayoutStore.shared.setPreference(controllerLayout)
         }
     }
 
@@ -670,6 +740,20 @@ final class AppSettingsStore {
         }
     }
 
+    /// Spotify Console Home layout (Minimized by default).
+    var spotifyHomeLayout: SpotifyHomeLayout {
+        didSet {
+            UserDefaults.standard.set(spotifyHomeLayout.rawValue, forKey: Self.spotifyHomeLayoutKey)
+        }
+    }
+
+    /// Automatic checks for new Slumber releases on GitHub (weekly by default).
+    var updateCheckFrequency: UpdateCheckFrequency {
+        didSet {
+            UserDefaults.standard.set(updateCheckFrequency.rawValue, forKey: Self.updateCheckFrequencyKey)
+        }
+    }
+
     /// Custom folder for installing apps/packages (e.g. an external SSD). `nil` = `/Applications`.
     var customPackageInstallDirectoryPath: String? {
         didSet {
@@ -701,6 +785,7 @@ final class AppSettingsStore {
 
     init() {
         self.appLanguage = LocalizationStore.shared.language
+        self.controllerLayout = ControllerLayoutStore.shared.preference
         if let raw = UserDefaults.standard.string(forKey: Self.paletteKey) {
             if raw == "carbon_tweed" {
                 self.selectedPalette = .carbonPatchwork
@@ -773,6 +858,10 @@ final class AppSettingsStore {
         self.spotifyAudioReceiver = UserDefaults.standard.string(forKey: Self.spotifyAudioReceiverKey)
             .flatMap(SpotifyAudioReceiverPreference.init(rawValue:))
         self.spotifyLocalModeEnabled = UserDefaults.standard.bool(forKey: Self.spotifyLocalModeKey)
+        self.spotifyHomeLayout = UserDefaults.standard.string(forKey: Self.spotifyHomeLayoutKey)
+            .flatMap(SpotifyHomeLayout.init(rawValue:)) ?? .minimized
+        self.updateCheckFrequency = UserDefaults.standard.string(forKey: Self.updateCheckFrequencyKey)
+            .flatMap(UpdateCheckFrequency.init(rawValue:)) ?? .weekly
 
         if let savedDir = UserDefaults.standard.string(forKey: Self.packageInstallDirectoryKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines),

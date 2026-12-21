@@ -106,8 +106,8 @@ struct GamepadRadarView: View {
                         HStack(spacing: 14) {
                             analogPill(title: "LS", text: String(format: "%.2f, %.2f", manager.state.leftX, manager.state.leftY), active: abs(manager.state.leftX) > 0.15 || abs(manager.state.leftY) > 0.15 || manager.state.leftStickClick)
                             analogPill(title: "RS", text: String(format: "%.2f, %.2f", manager.state.rightX, manager.state.rightY), active: abs(manager.state.rightX) > 0.15 || abs(manager.state.rightY) > 0.15 || manager.state.rightStickClick)
-                            analogPill(title: "LT", text: "\(Int(manager.state.leftTrigger * 100))%", active: manager.state.leftTrigger > 0.08)
-                            analogPill(title: "RT", text: "\(Int(manager.state.rightTrigger * 100))%", active: manager.state.rightTrigger > 0.08)
+                            analogPill(title: buttonName(.lt), text: "\(Int(manager.state.leftTrigger * 100))%", active: manager.state.leftTrigger > 0.08)
+                            analogPill(title: buttonName(.rt), text: "\(Int(manager.state.rightTrigger * 100))%", active: manager.state.rightTrigger > 0.08)
                             Spacer()
                             miniStatusPill("L4", active: manager.state.buttonL4)
                             miniStatusPill("R4", active: manager.state.buttonR4)
@@ -298,7 +298,7 @@ struct GamepadRadarView: View {
 
     private var footerBar: some View {
         HStack(spacing: 18) {
-            ConsoleKeycapHint(key: tr("Hold B", "Mantén B"), label: tr("Back with controller", "Volver con mando"), theme: theme)
+            ConsoleKeycapHint([.text(tr("Hold", "Mantén")), .button(.b)], label: tr("Back with controller", "Volver con mando"), theme: theme)
 
             if holdBackProgress > 0 {
                 ProgressView(value: holdBackProgress, total: 1.0)
@@ -306,7 +306,7 @@ struct GamepadRadarView: View {
                     .frame(width: 90)
             }
 
-            ConsoleKeycapHint(key: "LB+RB", label: tr("Change 3D angle", "Cambiar ángulo 3D"), theme: theme)
+            ConsoleKeycapHint([.button(.lb), .text("+"), .button(.rb)], label: tr("Change 3D angle", "Cambiar ángulo 3D"), theme: theme)
             ConsoleKeycapHint(key: "Esc", label: tr("Back with keyboard", "Volver con teclado"), theme: theme)
 
             Spacer()

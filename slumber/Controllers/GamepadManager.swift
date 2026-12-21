@@ -76,6 +76,8 @@ struct ConnectedGamepadInfo: Identifiable, Equatable, Sendable {
     let totalButtonCount: Int
     var battery: ControllerBatteryStatus? = nil
     var isWired: Bool = false
+    /// Button labels for this controller (Xbox for anything that is not a PlayStation controller).
+    var glyphStyle: ControllerGlyphStyle = .xbox
 
     /// Compact name intended to show 2 or 3 controllers side by side without overcrowding the top bar.
     var shortName: String {
@@ -262,7 +264,13 @@ final class GamepadManager {
     @ObservationIgnored private var previousState = GamepadSnapshot()
     @ObservationIgnored private var lastGCSnapshotByID: [String: GamepadSnapshot] = [:]
     @ObservationIgnored private var lastHIDExtras = HIDExtraButtonsState()
-    private(set) var activeControllerID: String?
+    private(set) var activeControllerID: String? {
+        didSet {
+            if oldValue != activeControllerID {
+                syncControllerLayout()
+            }
+        }
+    }
     @ObservationIgnored private var confirmHoldTask: Task<Void, Never>?
     @ObservationIgnored private var confirmLongPressFired: Bool = false
     @ObservationIgnored private var currentProfile: ControllerProfile = .fallbackProfile
@@ -619,9 +627,11 @@ final class GamepadManager {
                 detectedExtras: extras,
                 totalButtonCount: buttonCount,
                 battery: battery,
-                isWired: wired
+                isWired: wired,
+                glyphStyle: Self.glyphStyle(for: controller)
             )
         }
+        syncControllerLayout()
 
         if let current = connectedControllers.first(where: { $0.id == activeControllerID }) ?? connectedControllers.first {
             let previousName = activeControllerName
@@ -976,6 +986,33 @@ final class GamepadManager {
             && (window.styleMask.contains(.fullScreen) || isEdgeToEdge)
             && window.isOnActiveSpace
             && window.occlusionState.contains(.visible)
+    }
+
+    /// PlayStation labels for DualSense / DualShock 4 (also when macOS only reports their product name);
+    /// Xbox labels for Xbox, 8BitDo and generic controllers.
+    private static func glyphStyle(for controller: GCController) -> ControllerGlyphStyle {
+        if controller.extendedGamepad is GCDualSenseGamepad {
+            return .dualSense
+        }
+        if controller.extendedGamepad is GCDualShockGamepad {
+            return .dualShock4
+        }
+        let names = [controller.productCategory, controller.vendorName ?? ""].joined(separator: " ").lowercased()
+        if names.contains("dualsense") || names.contains("ps5") {
+            return .dualSense
+        }
+        if names.contains("dualshock") || names.contains("ps4") {
+            return .dualShock4
+        }
+        return .xbox
+    }
+
+    /// Tells `ControllerLayoutStore` which labels the controller in use has (Automatic layout follows it live).
+    private func syncControllerLayout() {
+        let style = connectedControllers.first(where: { $0.id == activeControllerID })?.glyphStyle
+            ?? connectedControllers.first?.glyphStyle
+            ?? .xbox
+        ControllerLayoutStore.shared.setDetectedStyle(style)
     }
 
     private static func resolvedDisplayName(for controller: GCController) -> String {
@@ -1597,11 +1634,11 @@ final class GamepadManager {
 
         if aliases.contains(GCInputLeftTrigger) {
             let value = button.pressedInput.value
-            return value > 0.5 ? String(format: tr("LT Trigger (%.0f%%)", "Gatillo LT (%.0f%%)"), value * 100) : nil
+            return value > 0.5 ? String(format: tr("\(buttonName(.lt)) Trigger (%.0f%%)", "Gatillo \(buttonName(.lt)) (%.0f%%)"), value * 100) : nil
         }
         if aliases.contains(GCInputRightTrigger) {
             let value = button.pressedInput.value
-            return value > 0.5 ? String(format: tr("RT Trigger (%.0f%%)", "Gatillo RT (%.0f%%)"), value * 100) : nil
+            return value > 0.5 ? String(format: tr("\(buttonName(.rt)) Trigger (%.0f%%)", "Gatillo \(buttonName(.rt)) (%.0f%%)"), value * 100) : nil
         }
 
         guard button.pressedInput.isPressed else { return nil }
@@ -1610,10 +1647,10 @@ final class GamepadManager {
         if aliases.contains(GCInputButtonB) { return tr("B button pressed", "Botón B pulsado") }
         if aliases.contains(GCInputButtonX) { return tr("X button pressed", "Botón X pulsado") }
         if aliases.contains(GCInputButtonY) { return tr("Y button pressed", "Botón Y pulsado") }
-        if aliases.contains(GCInputLeftShoulder) { return tr("LB / L1 pressed", "LB / L1 pulsado") }
-        if aliases.contains(GCInputRightShoulder) { return tr("RB / R1 pressed", "RB / R1 pulsado") }
-        if aliases.contains(GCInputButtonMenu) { return tr("Menu (+) button pressed", "Botón Menú (+) pulsado") }
-        if aliases.contains(GCInputButtonOptions) { return tr("View (-) button pressed", "Botón View (-) pulsado") }
+        if aliases.contains(GCInputLeftShoulder) { return tr("\(buttonName(.lb)) pressed", "\(buttonName(.lb)) pulsado") }
+        if aliases.contains(GCInputRightShoulder) { return tr("\(buttonName(.rb)) pressed", "\(buttonName(.rb)) pulsado") }
+        if aliases.contains(GCInputButtonMenu) { return tr("\(buttonName(.menu)) button pressed", "Botón \(buttonName(.menu)) pulsado") }
+        if aliases.contains(GCInputButtonOptions) { return tr("\(buttonName(.view)) button pressed", "Botón \(buttonName(.view)) pulsado") }
         if aliases.contains(GCInputButtonHome) { return tr("Home button pressed", "Botón Home pulsado") }
         if aliases.contains(GCInputButtonShare) { return tr("Square (Share) button pressed", "Botón Square (Share) pulsado") }
         if aliases.contains(GCInputLeftThumbstickButton) { return tr("Left Stick Click (LSB)", "Clic Stick Izq (LSB)") }

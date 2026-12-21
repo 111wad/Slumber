@@ -23,6 +23,7 @@ struct ContentView: View {
     @State private var windowController = WindowController()
     @State private var launcher = AppLauncherService()
     @State private var packageManager = PackageManagerService()
+    @State private var updateService = SlumberUpdateService()
     @State private var accessibilityControl = AccessibilityControlService()
     @State private var mediaControl = SystemMediaControlService()
     @State private var audioOutput = AudioOutputService()
@@ -149,6 +150,7 @@ struct ContentView: View {
                     gamepadManager: gamepadManager,
                     profileStore: profileStore,
                     packageManager: packageManager,
+                    updateService: updateService,
                     isFullScreen: windowController.isFullScreen,
                     toastMessage: toastMessage,
                     focusedItem: $settingsFocusedItem,
@@ -317,6 +319,9 @@ struct ContentView: View {
         }
         .onChange(of: settings.captureHomeButton) { _, newValue in
             gamepadManager.captureHomeButton = newValue
+        }
+        .onChange(of: settings.updateCheckFrequency) { _, frequency in
+            updateService.startAutomaticChecks(frequency: frequency)
         }
         .onChange(of: settings.infuseGyroMouseEnabled) { _, enabled in
             gamepadManager.infuseGyroMouseEnabled = enabled
@@ -499,6 +504,7 @@ struct ContentView: View {
     }
 
     private func configureServices() {
+        configureUpdates()
         gamepadManager.captureHomeButton = settings.captureHomeButton
         gamepadManager.infuseGyroMouseEnabled = settings.infuseGyroMouseEnabled
         accessibilityControl.isInfuseGyroMouseEnabled = settings.infuseGyroMouseEnabled
@@ -791,8 +797,8 @@ struct ContentView: View {
         guard settings.isSpotifyModuleInstalled else {
             openPackages(initialFocus: .spotifyModulePackage)
             packageManager.statusBanner = tr(
-                "Spotify Console isn't preinstalled. Press A to enable it (0 MB extra · works with Spotify Free and Premium).",
-                "Spotify Consola no está instalado de fábrica. Pulsa A para activarlo (0 MB extra · funciona con Spotify Free y Premium)."
+                "Spotify Console isn't preinstalled. Press \(buttonName(.a)) to enable it (0 MB extra · works with Spotify Free and Premium).",
+                "Spotify Consola no está instalado de fábrica. Pulsa \(buttonName(.a)) para activarlo (0 MB extra · funciona con Spotify Free y Premium)."
             )
             return
         }
@@ -833,8 +839,8 @@ struct ContentView: View {
             guard settings.isIntegratedYouTubeInstalled else {
                 openPackages(initialFocus: .youtubePackage)
                 packageManager.statusBanner = tr(
-                    "Integrated YouTube isn't enabled yet. Press A to enable it (0 MB extra) or choose VacuumTube / Brave TV.",
-                    "El módulo YouTube Integrado no está instalado. Pulsa A para activarlo (0 MB extra) o elige VacuumTube / Brave TV."
+                    "Integrated YouTube isn't enabled yet. Press \(buttonName(.a)) to enable it (0 MB extra) or choose VacuumTube / Brave TV.",
+                    "El módulo YouTube Integrado no está instalado. Pulsa \(buttonName(.a)) para activarlo (0 MB extra) o elige VacuumTube / Brave TV."
                 )
                 return
             }
@@ -847,8 +853,8 @@ struct ContentView: View {
             guard launcher.isBraveInstalled else {
                 openPackages(initialFocus: .braveTVPackage)
                 packageManager.statusBanner = tr(
-                    "Brave Browser isn't installed. Press A to install it or choose VacuumTube / Integrated YouTube.",
-                    "Brave Browser no está instalado. Pulsa A para instalarlo o elige VacuumTube / YouTube Integrado."
+                    "Brave Browser isn't installed. Press \(buttonName(.a)) to install it or choose VacuumTube / Integrated YouTube.",
+                    "Brave Browser no está instalado. Pulsa \(buttonName(.a)) para instalarlo o elige VacuumTube / YouTube Integrado."
                 )
                 return
             }
@@ -859,8 +865,8 @@ struct ContentView: View {
             if !launcher.isVacuumTubeInstalled {
                 openPackages(initialFocus: .vacuumTubePackage)
                 packageManager.statusBanner = tr(
-                    "VacuumTube (recommended) isn't installed yet. Press A to download it, or choose Integrated YouTube / Brave TV.",
-                    "VacuumTube (recomendado) no está instalado todavía. Pulsa A para descargarlo, o elige YouTube Integrado / Brave TV."
+                    "VacuumTube (recommended) isn't installed yet. Press \(buttonName(.a)) to download it, or choose Integrated YouTube / Brave TV.",
+                    "VacuumTube (recomendado) no está instalado todavía. Pulsa \(buttonName(.a)) para descargarlo, o elige YouTube Integrado / Brave TV."
                 )
                 return
             }
@@ -919,8 +925,8 @@ struct ContentView: View {
                 if !launcher.isPlexHTPCInstalled {
                     openPackages(initialFocus: .plexHTPCPackage)
                     packageManager.statusBanner = tr(
-                        "Plex HTPC isn't installed yet (only desktop Plex without gamepad support was found). Press A to download official Plex HTPC.",
-                        "Plex HTPC no está instalado todavía (solo tienes Plex de escritorio sin mando). Pulsa A para descargar Plex HTPC oficial."
+                        "Plex HTPC isn't installed yet (only desktop Plex without gamepad support was found). Press \(buttonName(.a)) to download official Plex HTPC.",
+                        "Plex HTPC no está instalado todavía (solo tienes Plex de escritorio sin mando). Pulsa \(buttonName(.a)) para descargar Plex HTPC oficial."
                     )
                     return
                 }
@@ -970,6 +976,23 @@ struct ContentView: View {
             }
         case .notInstalled(let message), .failed(let message):
             showToast(message)
+        }
+    }
+
+    /// GitHub release checks: toast when an automatic check finds a new version, and the result of an install restart.
+    private func configureUpdates() {
+        updateService.onUpdateFound = { release in
+            showToast(tr(
+                "Slumber \(release.version) is available · Settings → Updates",
+                "Slumber \(release.version) está disponible · Ajustes → Actualizaciones"
+            ))
+        }
+        updateService.startAutomaticChecks(frequency: settings.updateCheckFrequency)
+        if let message = updateService.consumeInstallResultMessage() {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(3))
+                showToast(message)
+            }
         }
     }
 
@@ -2042,12 +2065,24 @@ struct ContentView: View {
         case .openControllerSettings:
             switch direction {
             case .up: .requestAccessibility
-            case .down: .restartControllerDetection
+            case .down: .cycleControllerLayout
             case .left, .right: .openControllerSettings
+            }
+        case .cycleControllerLayout:
+            switch direction {
+            case .up: .openControllerSettings
+            case .down: .restartControllerDetection
+            case .left, .right:
+                {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                        settings.controllerLayout = settings.controllerLayout.next
+                    }
+                    return .cycleControllerLayout
+                }()
             }
         case .restartControllerDetection:
             switch direction {
-            case .up: .openControllerSettings
+            case .up: .cycleControllerLayout
             case .down: .chooseInstallDirectory
             case .left, .right: .restartControllerDetection
             }
@@ -2090,7 +2125,31 @@ struct ContentView: View {
         case .revealICloudFolder:
             switch direction {
             case .up: .importManualJSON
-            case .down, .left, .right: .revealICloudFolder
+            case .down: .cycleUpdateFrequency
+            case .left, .right: .revealICloudFolder
+            }
+        case .cycleUpdateFrequency:
+            switch direction {
+            case .up: .revealICloudFolder
+            case .down: .checkForUpdatesNow
+            case .left, .right:
+                {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                        settings.updateCheckFrequency = settings.updateCheckFrequency.next
+                    }
+                    return .cycleUpdateFrequency
+                }()
+            }
+        case .checkForUpdatesNow:
+            switch direction {
+            case .up: .cycleUpdateFrequency
+            case .down: updateService.availableRelease != nil ? .installUpdate : .checkForUpdatesNow
+            case .left, .right: .checkForUpdatesNow
+            }
+        case .installUpdate:
+            switch direction {
+            case .up: .checkForUpdatesNow
+            case .down, .left, .right: updateService.availableRelease != nil ? .installUpdate : .checkForUpdatesNow
             }
         }
 
@@ -2135,6 +2194,10 @@ struct ContentView: View {
             accessibilityControl.requestAccessibilityPermission()
         case .openControllerSettings:
             openControllerSettings(returnToSettings: true)
+        case .cycleControllerLayout:
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                settings.controllerLayout = settings.controllerLayout.next
+            }
         case .restartControllerDetection:
             Task {
                 let restarted = await gamepadManager.restartControllerDetection()
@@ -2183,6 +2246,18 @@ struct ContentView: View {
             }
         case .revealICloudFolder:
             profileStore.revealICloudFolderInFinder()
+        case .cycleUpdateFrequency:
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                settings.updateCheckFrequency = settings.updateCheckFrequency.next
+            }
+        case .checkForUpdatesNow:
+            Task { await updateService.checkForUpdates(userInitiated: true) }
+        case .installUpdate:
+            if updateService.availableRelease != nil {
+                Task { await updateService.installAvailableUpdate() }
+            } else {
+                settingsFocusedItem = .checkForUpdatesNow
+            }
         }
     }
 

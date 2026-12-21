@@ -103,47 +103,47 @@ nonisolated enum MappableControllerButton: String, CaseIterable, Codable, Identi
 
     var badge: String {
         switch self {
-        case .lb: "LB / L1"
-        case .lt: "LT / L2"
+        case .lb: buttonName(.lb)
+        case .lt: buttonName(.lt)
         case .l4: "L4"
-        case .rb: "RB / R1"
-        case .rt: "RT / R2"
+        case .rb: buttonName(.rb)
+        case .rt: buttonName(.rt)
         case .r4: "R4"
-        case .l3: "L3"
-        case .r3: "R3"
+        case .l3: buttonName(.l3)
+        case .r3: buttonName(.r3)
         case .pl: "PL"
         case .pr: "PR"
-        case .view: "View (-)"
-        case .home: "Home"
-        case .menu: tr("Menu (+)", "Menú (+)")
+        case .view: buttonName(.view)
+        case .home: buttonName(.home)
+        case .menu: buttonName(.menu)
         case .square: "Square"
-        case .y: "Y"
-        case .x: "X"
-        case .b: "B"
-        case .a: "A"
+        case .y: buttonName(.y)
+        case .x: buttonName(.x)
+        case .b: buttonName(.b)
+        case .a: buttonName(.a)
         }
     }
 
     var displayName: String {
         switch self {
-        case .lb: tr("LB / L1 Shoulder Button", "Botón superior LB / L1")
-        case .lt: tr("Left Trigger LT / L2", "Gatillo izquierdo LT / L2")
+        case .lb: tr("\(buttonName(.lb)) Shoulder Button", "Botón superior \(buttonName(.lb))")
+        case .lt: tr("Left Trigger \(buttonName(.lt))", "Gatillo izquierdo \(buttonName(.lt))")
         case .l4: tr("Extra Left Shoulder Button L4", "Botón extra superior L4")
-        case .rb: tr("RB / R1 Shoulder Button", "Botón superior RB / R1")
-        case .rt: tr("Right Trigger RT / R2", "Gatillo derecho RT / R2")
+        case .rb: tr("\(buttonName(.rb)) Shoulder Button", "Botón superior \(buttonName(.rb))")
+        case .rt: tr("Right Trigger \(buttonName(.rt))", "Gatillo derecho \(buttonName(.rt))")
         case .r4: tr("Extra Right Shoulder Button R4", "Botón extra superior R4")
         case .l3: tr("Left Stick Click (L3)", "Click stick izquierdo (L3)")
         case .r3: tr("Right Stick Click (R3)", "Click stick derecho (R3)")
         case .pl: tr("Left Back Paddle (PL)", "Palanca trasera izquierda (PL)")
         case .pr: tr("Right Back Paddle (PR)", "Palanca trasera derecha (PR)")
-        case .view: tr("View Button (-)", "Botón View (-)")
-        case .home: tr("Home Button", "Botón Home")
-        case .menu: tr("Menu Button (+)", "Botón Menú (+)")
+        case .view: tr("\(buttonName(.view)) Button", "Botón \(buttonName(.view))")
+        case .home: tr("\(buttonName(.home)) Button", "Botón \(buttonName(.home))")
+        case .menu: tr("\(buttonName(.menu)) Button", "Botón \(buttonName(.menu))")
         case .square: tr("Square / Share Button", "Botón Square / Compartir")
-        case .y: tr("Y / Triangle Button", "Botón Y / Triángulo")
-        case .x: tr("X / Square Button", "Botón X / Cuadrado")
-        case .b: tr("B / Circle Button", "Botón B / Círculo")
-        case .a: tr("A / Cross Button", "Botón A / Equis")
+        case .y: ControllerButton.y.buttonTitle(for: activeControllerGlyphStyle())
+        case .x: ControllerButton.x.buttonTitle(for: activeControllerGlyphStyle())
+        case .b: ControllerButton.b.buttonTitle(for: activeControllerGlyphStyle())
+        case .a: ControllerButton.a.buttonTitle(for: activeControllerGlyphStyle())
         }
     }
 
@@ -190,23 +190,23 @@ nonisolated enum MacroTriggerKey: String, CaseIterable, Codable, Identifiable, H
 
     var label: String {
         switch self {
-        case .lb: "LB"
-        case .rb: "RB"
-        case .lt: "LT"
-        case .rt: "RT"
+        case .lb: buttonName(.lb)
+        case .rb: buttonName(.rb)
+        case .lt: buttonName(.lt)
+        case .rt: buttonName(.rt)
         case .l4: "L4"
         case .r4: "R4"
         case .pl: "PL"
         case .pr: "PR"
-        case .l3: "L3"
-        case .r3: "R3"
-        case .a: "A"
-        case .b: "B"
-        case .x: "X"
-        case .y: "Y"
-        case .view: "View"
-        case .menu: tr("Menu", "Menú")
-        case .home: "Home"
+        case .l3: buttonName(.l3)
+        case .r3: buttonName(.r3)
+        case .a: buttonName(.a)
+        case .b: buttonName(.b)
+        case .x: buttonName(.x)
+        case .y: buttonName(.y)
+        case .view: ControllerButton.view.compactName(for: activeControllerGlyphStyle())
+        case .menu: ControllerButton.menu.compactName(for: activeControllerGlyphStyle())
+        case .home: buttonName(.home)
         case .square: "Square"
         case .dpadUp: "↑"
         case .dpadDown: "↓"
@@ -955,6 +955,9 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
     var spotifyAudioReceiver: String? = nil
     var spotifyClientID: String? = nil
     var spotifyLocalModeEnabled: Bool? = nil
+    var spotifyHomeLayout: String? = nil
+    var updateCheckFrequency: String? = nil
+    var controllerLayout: String? = nil
     var packageInstallDirectoryPath: String? = nil
     var youtubeAdBlockerEnabled: Bool
     var autoSyncICloud: Bool? = nil
@@ -982,6 +985,9 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         spotifyAudioReceiver: String? = nil,
         spotifyClientID: String? = nil,
         spotifyLocalModeEnabled: Bool? = nil,
+        spotifyHomeLayout: String? = nil,
+        updateCheckFrequency: String? = nil,
+        controllerLayout: String? = nil,
         packageInstallDirectoryPath: String? = nil,
         youtubeAdBlockerEnabled: Bool,
         autoSyncICloud: Bool? = nil,
@@ -1008,6 +1014,9 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.spotifyAudioReceiver = spotifyAudioReceiver
         self.spotifyClientID = spotifyClientID
         self.spotifyLocalModeEnabled = spotifyLocalModeEnabled
+        self.spotifyHomeLayout = spotifyHomeLayout
+        self.updateCheckFrequency = updateCheckFrequency
+        self.controllerLayout = controllerLayout
         self.packageInstallDirectoryPath = packageInstallDirectoryPath
         self.youtubeAdBlockerEnabled = youtubeAdBlockerEnabled
         self.autoSyncICloud = autoSyncICloud
@@ -1037,6 +1046,9 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.spotifyAudioReceiver = try c.decodeIfPresent(String.self, forKey: .spotifyAudioReceiver)
         self.spotifyClientID = try c.decodeIfPresent(String.self, forKey: .spotifyClientID)
         self.spotifyLocalModeEnabled = try c.decodeIfPresent(Bool.self, forKey: .spotifyLocalModeEnabled)
+        self.spotifyHomeLayout = try c.decodeIfPresent(String.self, forKey: .spotifyHomeLayout)
+        self.updateCheckFrequency = try c.decodeIfPresent(String.self, forKey: .updateCheckFrequency)
+        self.controllerLayout = try c.decodeIfPresent(String.self, forKey: .controllerLayout)
         self.packageInstallDirectoryPath = try c.decodeIfPresent(String.self, forKey: .packageInstallDirectoryPath)
         self.youtubeAdBlockerEnabled = try c.decodeIfPresent(Bool.self, forKey: .youtubeAdBlockerEnabled) ?? true
         self.autoSyncICloud = try c.decodeIfPresent(Bool.self, forKey: .autoSyncICloud)
@@ -1326,6 +1338,9 @@ final class ControllerProfileStore {
             spotifyAudioReceiver: settings.spotifyAudioReceiver?.rawValue,
             spotifyClientID: settings.spotifyClientID.isEmpty ? nil : settings.spotifyClientID,
             spotifyLocalModeEnabled: settings.spotifyLocalModeEnabled ? true : nil,
+            spotifyHomeLayout: settings.spotifyHomeLayout.rawValue,
+            updateCheckFrequency: settings.updateCheckFrequency.rawValue,
+            controllerLayout: settings.controllerLayout.rawValue,
             packageInstallDirectoryPath: settings.customPackageInstallDirectoryPath,
             youtubeAdBlockerEnabled: settings.youtubeAdBlockerEnabled,
             autoSyncICloud: autoSyncICloud,
@@ -1401,6 +1416,15 @@ final class ControllerProfileStore {
             }
             if let localMode = doc.spotifyLocalModeEnabled {
                 settings.spotifyLocalModeEnabled = localMode
+            }
+            if let layout = doc.spotifyHomeLayout.flatMap(SpotifyHomeLayout.init(rawValue:)) {
+                settings.spotifyHomeLayout = layout
+            }
+            if let frequency = doc.updateCheckFrequency.flatMap(UpdateCheckFrequency.init(rawValue:)) {
+                settings.updateCheckFrequency = frequency
+            }
+            if let layout = doc.controllerLayout.flatMap(ControllerLayoutPreference.init(rawValue:)) {
+                settings.controllerLayout = layout
             }
             if let installDir = doc.packageInstallDirectoryPath {
                 settings.customPackageInstallDirectoryPath = installDir

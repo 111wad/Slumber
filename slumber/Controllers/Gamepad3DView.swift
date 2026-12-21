@@ -883,28 +883,28 @@ final class Gamepad3DCoordinator {
             return CameraFocusPose(
                 cameraPosition: SCNVector3(-0.62, 0.38, 4.35),
                 presetAngles: SCNVector3(0.80, 0.18, 0),
-                label: tr("Button LB / L1", "Botón LB / L1")
+                label: tr("Button \(buttonName(.lb))", "Botón \(buttonName(.lb))")
             )
         }
         if s.rightShoulder {
             return CameraFocusPose(
                 cameraPosition: SCNVector3(0.62, 0.38, 4.35),
                 presetAngles: SCNVector3(0.80, -0.18, 0),
-                label: tr("Button RB / R1", "Botón RB / R1")
+                label: tr("Button \(buttonName(.rb))", "Botón \(buttonName(.rb))")
             )
         }
         if s.leftTrigger > 0.14 {
             return CameraFocusPose(
                 cameraPosition: SCNVector3(-0.62, 0.34, 4.45),
                 presetAngles: SCNVector3(1.05, 0.22, 0),
-                label: tr("Trigger LT (\(Int(s.leftTrigger * 100))%)", "Gatillo LT (\(Int(s.leftTrigger * 100))%)")
+                label: tr("Trigger \(buttonName(.lt)) (\(Int(s.leftTrigger * 100))%)", "Gatillo \(buttonName(.lt)) (\(Int(s.leftTrigger * 100))%)")
             )
         }
         if s.rightTrigger > 0.14 {
             return CameraFocusPose(
                 cameraPosition: SCNVector3(0.62, 0.34, 4.45),
                 presetAngles: SCNVector3(1.05, -0.22, 0),
-                label: tr("Trigger RT (\(Int(s.rightTrigger * 100))%)", "Gatillo RT (\(Int(s.rightTrigger * 100))%)")
+                label: tr("Trigger \(buttonName(.rt)) (\(Int(s.rightTrigger * 100))%)", "Gatillo \(buttonName(.rt)) (\(Int(s.rightTrigger * 100))%)")
             )
         }
 
@@ -950,14 +950,14 @@ final class Gamepad3DCoordinator {
             return CameraFocusPose(
                 cameraPosition: SCNVector3(-0.26, 0.34, 4.25),
                 presetAngles: SCNVector3(-0.14, 0.08, 0),
-                label: tr("View (-) Button", "Botón View (-)")
+                label: tr("\(buttonName(.view)) Button", "Botón \(buttonName(.view))")
             )
         }
         if s.buttonMenu {
             return CameraFocusPose(
                 cameraPosition: SCNVector3(0.26, 0.34, 4.25),
                 presetAngles: SCNVector3(-0.14, -0.08, 0),
-                label: tr("Menu (+) Button", "Botón Menú (+)")
+                label: tr("\(buttonName(.menu)) Button", "Botón \(buttonName(.menu))")
             )
         }
         if s.buttonShare {
