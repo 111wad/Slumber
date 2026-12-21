@@ -499,30 +499,6 @@ enum YouTubeEnginePreference: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-enum SpotifyAudioReceiverPreference: String, CaseIterable, Identifiable, Sendable {
-    case spotifast = "spotifast"
-    case spotify = "spotify"
-    case connectOnly = "connect_only"
-
-    var id: String { rawValue }
-
-    var shortLabel: String {
-        switch self {
-        case .spotifast: "Spotifast"
-        case .spotify: tr("Official Spotify", "Spotify oficial")
-        case .connectOnly: tr("Connect Only", "Solo Connect")
-        }
-    }
-
-    var next: SpotifyAudioReceiverPreference {
-        switch self {
-        case .spotifast: .spotify
-        case .spotify: .connectOnly
-        case .connectOnly: .spotifast
-        }
-    }
-}
-
 /// Icon on Spontrol's Hub tile (App Options → Hub Icon). Spotify and Spotifast use the real icon of the app
 /// installed on this Mac; a choice whose app is missing falls back to Spontrol's own mark.
 enum SpontrolHubIcon: String, CaseIterable, Identifiable, Sendable {
@@ -549,27 +525,6 @@ enum SpontrolHubIcon: String, CaseIterable, Identifiable, Sendable {
             case .spotifast: spotifastInstalled
             }
         }
-    }
-}
-
-/// Spontrol Home layout.
-enum SpotifyHomeLayout: String, CaseIterable, Identifiable, Sendable {
-    /// Greeting + shortcut tiles + recently played songs row + top artists row.
-    case minimized
-    /// Greeting + recently played as big Hub-style covers.
-    case maximized
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .minimized: tr("Minimized", "Minimizado")
-        case .maximized: tr("Maximized", "Maximizado")
-        }
-    }
-
-    var next: SpotifyHomeLayout {
-        self == .minimized ? .maximized : .minimized
     }
 }
 
@@ -626,11 +581,6 @@ final class AppSettingsStore {
     private static let youtubeAdBlockerKey = "slumber.youtubeAdBlockerEnabled"
     private static let youtubeEngineKey = "slumber.youtubeEnginePreference"
     private static let integratedYouTubeInstalledKey = "slumber.integratedYouTubeInstalled"
-    private static let spotifyModuleInstalledKey = "slumber.spotifyModuleInstalled"
-    private static let spotifyClientIDKey = "slumber.spotifyClientID"
-    private static let spotifyAudioReceiverKey = "slumber.spotifyAudioReceiver"
-    private static let spotifyLocalModeKey = "slumber.spotifyLocalModeEnabled"
-    private static let spotifyHomeLayoutKey = "slumber.spotifyHomeLayout"
     private static let spontrolHubIconKey = "slumber.spontrolHubIcon"
     private static let updateCheckFrequencyKey = "slumber.updateCheckFrequency"
     private static let packageInstallDirectoryKey = "slumber.packageInstallDirectoryPath"
@@ -774,45 +724,6 @@ final class AppSettingsStore {
         }
     }
 
-    /// Optional Spontrol module (Spotify Free or Premium, built into Slumber: nothing to download). It is not installed by default.
-    var isSpotifyModuleInstalled: Bool {
-        didSet {
-            UserDefaults.standard.set(isSpotifyModuleInstalled, forKey: Self.spotifyModuleInstalledKey)
-        }
-    }
-
-    /// Public Spotify Developer Dashboard Client ID (PKCE; OAuth tokens are stored in Keychain).
-    var spotifyClientID: String {
-        didSet {
-            UserDefaults.standard.set(spotifyClientID, forKey: Self.spotifyClientIDKey)
-        }
-    }
-
-    /// Preferred local Spotify Connect receiver on this Mac (`nil` = Auto: Spotifast → Spotify → Connect only).
-    var spotifyAudioReceiver: SpotifyAudioReceiverPreference? {
-        didSet {
-            if let spotifyAudioReceiver {
-                UserDefaults.standard.set(spotifyAudioReceiver.rawValue, forKey: Self.spotifyAudioReceiverKey)
-            } else {
-                UserDefaults.standard.removeObject(forKey: Self.spotifyAudioReceiverKey)
-            }
-        }
-    }
-
-    /// Account-less Spotify mode: the console drives the official Spotify app on this Mac (works with Spotify Free).
-    var spotifyLocalModeEnabled: Bool {
-        didSet {
-            UserDefaults.standard.set(spotifyLocalModeEnabled, forKey: Self.spotifyLocalModeKey)
-        }
-    }
-
-    /// Spontrol Home layout (Minimized by default).
-    var spotifyHomeLayout: SpotifyHomeLayout {
-        didSet {
-            UserDefaults.standard.set(spotifyHomeLayout.rawValue, forKey: Self.spotifyHomeLayoutKey)
-        }
-    }
-
     /// Icon on Spontrol's Hub tile (Spontrol's own mark by default).
     var spontrolHubIcon: SpontrolHubIcon {
         didSet {
@@ -942,13 +853,6 @@ final class AppSettingsStore {
             self.isIntegratedYouTubeInstalled = (savedEngine == .integrated)
         }
 
-        self.isSpotifyModuleInstalled = UserDefaults.standard.bool(forKey: Self.spotifyModuleInstalledKey)
-        self.spotifyClientID = UserDefaults.standard.string(forKey: Self.spotifyClientIDKey) ?? ""
-        self.spotifyAudioReceiver = UserDefaults.standard.string(forKey: Self.spotifyAudioReceiverKey)
-            .flatMap(SpotifyAudioReceiverPreference.init(rawValue:))
-        self.spotifyLocalModeEnabled = UserDefaults.standard.bool(forKey: Self.spotifyLocalModeKey)
-        self.spotifyHomeLayout = UserDefaults.standard.string(forKey: Self.spotifyHomeLayoutKey)
-            .flatMap(SpotifyHomeLayout.init(rawValue:)) ?? .minimized
         self.spontrolHubIcon = UserDefaults.standard.string(forKey: Self.spontrolHubIconKey)
             .flatMap(SpontrolHubIcon.init(rawValue:)) ?? .spontrol
         self.updateCheckFrequency = UserDefaults.standard.string(forKey: Self.updateCheckFrequencyKey)

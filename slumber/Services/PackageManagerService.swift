@@ -9,7 +9,7 @@ enum ManagedPackageID: String, CaseIterable, Identifiable, Sendable {
     case youtubeTV
     case vacuumTube
     case braveTV
-    case spotifyModule
+    case spontrol
     case spotifast
     case spotifyOfficial
     case infuse
@@ -22,7 +22,7 @@ enum PackageInstallKind: Sendable, Equatable {
     case directArchiveInstall(targetAppName: String, quitBundleIDFirst: String?)
     case openExternalURL(URL)
     case setIntegratedYouTube(installed: Bool)
-    case setSpotifyModule(installed: Bool)
+    case uninstall(appURL: URL)
 }
 
 enum SupportedAppGroup: String, Equatable, Sendable {
@@ -206,14 +206,6 @@ struct InstallDirectoryStatus: Equatable, Sendable {
 @MainActor
 @Observable
 final class PackageManagerService {
-    /// Spontrol is compiled into Slumber: enabling it downloads nothing, but its code takes this much of the app.
-    /// Measured 2026-12-21 on a Release build: `size` of `SpotifyConsoleView.o` + `SpotifyService.o` +
-    /// `SpotifyLocalPlayer.o` (`__TEXT` 1.35 MB + `__DATA` 0.05 MB); the module has no assets of its own.
-    /// Re-measure when the module grows or shrinks a lot.
-    nonisolated static var spontrolSizeText: String {
-        tr("1.4 MB", "1,4 MB")
-    }
-
     static let defaultInstallDirectoryPath = "/Applications"
     private static let customAppsKey = "slumber.customApps"
     private static let lastSeenAppVersionKey = "slumber.lastSeenAppVersion"
@@ -237,8 +229,8 @@ final class PackageManagerService {
     var installedSpotifyOfficialVersion: String?
     var installedInfuseVersion: String?
     var installedSteamVersion: String?
+    var installedSpontrolVersion: String?
     var isIntegratedYouTubeInstalled: Bool = false
-    var isSpotifyModuleInstalled: Bool = false
     var isPlexDesktopInstalled: Bool = false
     var isPlexServerRunning: Bool = false
 
@@ -280,7 +272,6 @@ final class PackageManagerService {
 
     @ObservationIgnored var onAppsChanged: (() -> Void)?
     @ObservationIgnored var onIntegratedYouTubeChanged: ((Bool) -> Void)?
-    @ObservationIgnored var onSpotifyModuleChanged: ((Bool) -> Void)?
     @ObservationIgnored var onPackageInstalled: ((ManagedPackageID) -> Void)?
 
     init() {
@@ -305,6 +296,7 @@ final class PackageManagerService {
         let spotifyOfficial: String?
         let infuse: String?
         let steam: String?
+        let spontrol: String?
         let isPlexServerRunning: Bool
     }
 
@@ -349,6 +341,11 @@ final class PackageManagerService {
             appBundleName: "Steam.app",
             customInstallDirectory: customDir
         ).flatMap { installedVersion(atAppPath: $0.path) }
+        let spontrol = AppLauncherService.resolvedAppURL(
+            bundleIDs: [AppLauncherService.spontrolBundleID],
+            appBundleName: "Spontrol.app",
+            customInstallDirectory: customDir
+        ).flatMap { installedVersion(atAppPath: $0.path) }
         let serverRunning = !NSRunningApplication.runningApplications(
             withBundleIdentifier: AppLauncherService.plexServerBundleID
         ).isEmpty
@@ -362,6 +359,7 @@ final class PackageManagerService {
             spotifyOfficial: spotifyOfficial,
             infuse: infuse,
             steam: steam,
+            spontrol: spontrol,
             isPlexServerRunning: serverRunning
         )
     }
@@ -377,6 +375,7 @@ final class PackageManagerService {
         if installedSpotifyOfficialVersion != snapshot.spotifyOfficial { installedSpotifyOfficialVersion = snapshot.spotifyOfficial; changed = true }
         if installedInfuseVersion != snapshot.infuse { installedInfuseVersion = snapshot.infuse; changed = true }
         if installedSteamVersion != snapshot.steam { installedSteamVersion = snapshot.steam; changed = true }
+        if installedSpontrolVersion != snapshot.spontrol { installedSpontrolVersion = snapshot.spontrol; changed = true }
         if isPlexServerRunning != snapshot.isPlexServerRunning { isPlexServerRunning = snapshot.isPlexServerRunning; changed = true }
         if changed && (!initialScanEntries.isEmpty || isShowingDetectionModal) {
             rebuildSupportedAppsScanEntries()
@@ -502,16 +501,6 @@ final class PackageManagerService {
         }
     }
 
-    func setSpotifyModuleInstalled(_ installed: Bool, notify: Bool = false) {
-        isSpotifyModuleInstalled = installed
-        if !initialScanEntries.isEmpty || isShowingDetectionModal {
-            rebuildSupportedAppsScanEntries()
-        }
-        if notify {
-            onSpotifyModuleChanged?(installed)
-        }
-    }
-
     /// Opens the instant app detection popup (LaunchServices, without reading the whole disk).
     func presentDetectionModal(trigger: AppDetectionTrigger) {
         refreshLocalStatus()
@@ -573,18 +562,15 @@ final class PackageManagerService {
                 version: installedBraveVersion
             ),
             SupportedAppScanEntry(
-                id: ManagedPackageID.spotifyModule.rawValue,
-                packageID: .spotifyModule,
+                id: ManagedPackageID.spontrol.rawValue,
+                packageID: .spontrol,
                 group: .music,
-                name: tr("Spontrol", "Spontrol"),
-                detail: tr(
-                    "Native Slumber 10-foot UI for Spotify (Free & Premium · \(Self.spontrolSizeText), built in)",
-                    "Interfaz nativa 10-foot de Slumber para Spotify (Free y Premium · \(Self.spontrolSizeText), integrada)"
-                ),
-                isInstalled: isSpotifyModuleInstalled,
+                name: "Spontrol",
+                detail: tr("Controller-first Spotify app (Free & Premium)", "App de Spotify pensada para mando (Free y Premium)"),
+                isInstalled: installedSpontrolVersion != nil,
                 isRecommended: true,
                 isExternalStore: false,
-                version: nil
+                version: installedSpontrolVersion
             ),
             SupportedAppScanEntry(
                 id: ManagedPackageID.spotifast.rawValue,
@@ -692,6 +678,12 @@ final class PackageManagerService {
             foundUpdates[.infuse] = remoteInfuse
         }
 
+        if let localSpontrol = installedSpontrolVersion,
+           let release = await fetchSpontrolRelease(),
+           Self.isRemoteVersionNewer(remote: release.version, local: localSpontrol) {
+            foundUpdates[.spontrol] = release.version
+        }
+
         availableUpdates = foundUpdates
 
         if foundUpdates.isEmpty {
@@ -703,7 +695,7 @@ final class PackageManagerService {
                 case .plexMediaServer: "Plex Media Server"
                 case .vacuumTube: "VacuumTube"
                 case .braveTV: "Brave Browser"
-                case .spotifyModule: tr("Spontrol", "Spontrol")
+                case .spontrol: "Spontrol"
                 case .spotifast: "Spotifast"
                 case .spotifyOfficial: "Spotify"
                 case .infuse: "Infuse"
@@ -753,40 +745,9 @@ final class PackageManagerService {
             busyStatusText = tr("Checking official ARM64 Brave Browser installer…", "Consultando instalador oficial ARM64 de Brave Browser…")
             await prepareBraveRelease()
 
-        case .spotifyModule:
-            if isSpotifyModuleInstalled {
-                pendingConfirmation = PendingPackageConfirmation(
-                    id: "spotify-module-remove",
-                    packageID: .spotifyModule,
-                    title: tr("Disable Spontrol", "Desactivar Spontrol"),
-                    version: tr("Native Slumber module", "Módulo nativo de Slumber"),
-                    summary: tr("Disables Spontrol, the console-style Spotify client inside Slumber. Does not delete or modify Spotifast or Spotify.app.", "Desactiva Spontrol, el cliente estilo consola de Spotify dentro de Slumber. No borra ni modifica Spotifast ni Spotify.app."),
-                    sourceName: tr("Optional Slumber module", "Módulo opcional de Slumber"),
-                    sizeText: tr(
-                        "\(Self.spontrolSizeText) · stays inside Slumber",
-                        "\(Self.spontrolSizeText) · se queda dentro de Slumber"
-                    ),
-                    destinationNote: tr("Local Slumber preference", "Preferencia local de Slumber"),
-                    downloadURL: nil,
-                    installKind: .setSpotifyModule(installed: false)
-                )
-            } else {
-                pendingConfirmation = PendingPackageConfirmation(
-                    id: "spotify-module-install",
-                    packageID: .spotifyModule,
-                    title: tr("Install Spontrol", "Instalar Spontrol"),
-                    version: tr("Native SwiftUI module (PKCE + Connect)", "Módulo nativo SwiftUI (PKCE + Connect)"),
-                    summary: tr("Enables the gamepad-navigable 10-foot Spotify UI inside Slumber. With Premium it uses Spotifast, Spotify, or any Spotify Connect device; with Spotify Free it controls the official Spotify app on this Mac. It never modifies your apps.", "Activa la interfaz 10-foot de Spotify navegable con mando dentro de Slumber. Con Premium usa Spotifast, Spotify o cualquier dispositivo Spotify Connect; con Spotify Free controla la app oficial de Spotify de este Mac. Nunca modifica tus apps."),
-                    sourceName: tr("Optional built-in Slumber module", "Integrado opcional en Slumber"),
-                    sizeText: tr(
-                        "\(Self.spontrolSizeText) · built into Slumber, nothing to download",
-                        "\(Self.spontrolSizeText) · integrado en Slumber, sin descargas"
-                    ),
-                    destinationNote: tr("Internal Slumber module", "Módulo interno de Slumber"),
-                    downloadURL: nil,
-                    installKind: .setSpotifyModule(installed: true)
-                )
-            }
+        case .spontrol:
+            busyStatusText = tr("Checking latest Spontrol release on GitHub…", "Consultando última versión de Spontrol en GitHub…")
+            await prepareSpontrolRelease()
 
         case .spotifast:
             busyStatusText = tr("Checking latest Spotifast release on GitHub…", "Consultando última versión de Spotifast en GitHub…")
@@ -891,14 +852,8 @@ final class PackageManagerService {
                 onPackageInstalled?(.youtubeTV)
             }
 
-        case .setSpotifyModule(let installed):
-            setSpotifyModuleInstalled(installed, notify: true)
-            statusBanner = installed
-                ? tr("Spontrol enabled (\(Self.spontrolSizeText), built into Slumber).", "Spontrol activado (\(Self.spontrolSizeText), integrado en Slumber).")
-                : tr("Spontrol disabled.", "Spontrol desactivado.")
-            if installed {
-                onPackageInstalled?(.spotifyModule)
-            }
+        case .uninstall(let appURL):
+            await uninstall(appURL: appURL, packageID: confirmation.packageID)
 
         case .directArchiveInstall(let targetAppName, let quitBundleID):
             guard let downloadURL = confirmation.downloadURL else { return }
@@ -913,7 +868,7 @@ final class PackageManagerService {
             let succeeded: Bool = switch confirmation.packageID {
             case .vacuumTube: installedVacuumTubeVersion != nil
             case .braveTV: installedBraveVersion != nil
-            case .spotifyModule: isSpotifyModuleInstalled
+            case .spontrol: installedSpontrolVersion != nil
             case .spotifast: installedSpotifastVersion != nil
             case .spotifyOfficial: installedSpotifyOfficialVersion != nil
             case .plexHTPC: installedPlexHTPCVersion != nil
@@ -926,6 +881,91 @@ final class PackageManagerService {
                 onPackageInstalled?(confirmation.packageID)
             }
         }
+    }
+
+    // MARK: - Uninstall
+
+    /// The app bundle that "Remove" would move to the Trash, or `nil` when the package is not installed as an app
+    /// in a folder Slumber manages (`/Applications`, `~/Applications`, or the custom install folder).
+    func removableAppURL(for packageID: ManagedPackageID) -> URL? {
+        let customDir = customInstallDirectoryPath
+        func app(_ bundleID: String, _ name: String) -> URL? {
+            AppLauncherService.resolvedAppURL(bundleIDs: [bundleID], appBundleName: name, customInstallDirectory: customDir)
+        }
+        let url: URL? = switch packageID {
+        case .plexHTPC: app(AppLauncherService.plexHTPCBundleID, "Plex HTPC.app")
+        case .plexMediaServer: app(AppLauncherService.plexServerBundleID, "Plex Media Server.app")
+        case .vacuumTube: AppLauncherService.resolvedVacuumTubeAppURL(customInstallDirectory: customDir)
+        case .braveTV: app(AppLauncherService.braveBundleID, "Brave Browser.app")
+        case .spontrol: app(AppLauncherService.spontrolBundleID, "Spontrol.app")
+        case .spotifast: app(AppLauncherService.spotifastBundleID, "Spotifast.app")
+        case .spotifyOfficial: app(AppLauncherService.spotifyBundleID, "Spotify.app")
+        case .infuse: app("com.firecore.infuse", "Infuse.app")
+        case .steam: app("com.valvesoftware.steam", "Steam.app")
+        case .youtubeTV: nil
+        }
+        guard let url else { return nil }
+        let folders = ["/Applications", NSHomeDirectory() + "/Applications", customDir].compactMap { $0 }
+        return folders.contains { url.path.hasPrefix($0 + "/") } ? url : nil
+    }
+
+    /// Asks before removing: sets `pendingConfirmation`, which the same modal as installs shows.
+    func prepareRemoval(_ packageID: ManagedPackageID) {
+        guard !isBusy, pendingConfirmation == nil, let url = removableAppURL(for: packageID) else { return }
+        let name = url.deletingPathExtension().lastPathComponent
+        let note: String = switch packageID {
+        case .steam:
+            tr("Your downloaded games stay in your Library folder.", "Tus juegos descargados se quedan en la carpeta Biblioteca.")
+        case .braveTV:
+            tr("This is also your Brave web browser. Bookmarks and settings are kept.", "Es también tu navegador Brave. Se conservan marcadores y ajustes.")
+        default:
+            tr("Settings and accounts are kept, in case you install it again.", "Se conservan ajustes y cuentas por si la vuelves a instalar.")
+        }
+        pendingConfirmation = PendingPackageConfirmation(
+            id: "remove-\(packageID.rawValue)",
+            packageID: packageID,
+            title: tr("Remove \(name)", "Borrar \(name)"),
+            version: Self.installedVersion(atAppPath: url.path).map { "v\($0)" } ?? "—",
+            summary: tr("Moves \(name) to the Trash. ", "Mueve \(name) a la Papelera. ") + note,
+            sourceName: "",
+            sizeText: "",
+            destinationNote: url.path,
+            downloadURL: nil,
+            installKind: .uninstall(appURL: url)
+        )
+    }
+
+    private func uninstall(appURL: URL, packageID: ManagedPackageID) async {
+        isBusy = true
+        let name = appURL.deletingPathExtension().lastPathComponent
+        busyStatusText = tr("Removing \(name)…", "Borrando \(name)…")
+        defer {
+            isBusy = false
+            busyStatusText = ""
+        }
+
+        if let bundleID = Bundle(url: appURL)?.bundleIdentifier {
+            let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            running.forEach { $0.terminate() }
+            if !running.isEmpty {
+                try? await Task.sleep(for: .milliseconds(900))
+            }
+        }
+
+        do {
+            try FileManager.default.trashItem(at: appURL, resultingItemURL: nil)
+            availableUpdates.removeValue(forKey: packageID)
+            statusBanner = tr("\(name) moved to the Trash.", "\(name) movida a la Papelera.")
+        } catch {
+            // App Store apps (Infuse) belong to the system: Finder can remove them, Slumber cannot.
+            NSWorkspace.shared.activateFileViewerSelecting([appURL])
+            statusBanner = tr(
+                "macOS didn't let Slumber remove \(name). Delete it from the Finder window that just opened.",
+                "macOS no dejó que Slumber borrara \(name). Bórrala desde la ventana del Finder que se acaba de abrir."
+            )
+        }
+        refreshLocalStatus()
+        onAppsChanged?()
     }
 
     func cancelPendingInstall() {
@@ -1206,6 +1246,55 @@ final class PackageManagerService {
         }
         let sizeBytes = (asset["size"] as? NSNumber)?.int64Value
         return (version: tag, url: url, sizeBytes: sizeBytes)
+    }
+
+    private func fetchSpontrolRelease() async -> (version: String, url: URL, sizeBytes: Int64?)? {
+        guard let apiURL = URL(string: "https://api.github.com/repos/111wad/Spontrol/releases/latest") else {
+            return nil
+        }
+        var request = URLRequest(url: apiURL)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("Slumber-macOS", forHTTPHeaderField: "User-Agent")
+
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let tag = root["tag_name"] as? String,
+              let assets = root["assets"] as? [[String: Any]] else {
+            return nil
+        }
+        let asset = [".zip", ".dmg"].lazy.compactMap { suffix in
+            assets.first { ($0["name"] as? String ?? "").lowercased().hasSuffix(suffix) }
+        }.first
+        guard let asset,
+              let urlString = asset["browser_download_url"] as? String,
+              let url = URL(string: urlString) else {
+            return nil
+        }
+        return (tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV")), url, (asset["size"] as? NSNumber)?.int64Value)
+    }
+
+    private func prepareSpontrolRelease() async {
+        guard let release = await fetchSpontrolRelease() else {
+            statusBanner = tr(
+                "Spontrol has no published release yet. Build it from its project and copy Spontrol.app to /Applications.",
+                "Spontrol aún no tiene ninguna release publicada. Compílala desde su proyecto y copia Spontrol.app a /Applications."
+            )
+            return
+        }
+        let sizeText = release.sizeBytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+            ?? tr("Unknown size", "Tamaño desconocido")
+        pendingConfirmation = PendingPackageConfirmation(
+            id: "spontrol-\(release.version)",
+            packageID: .spontrol,
+            title: "Spontrol",
+            version: installedSpontrolVersion.map { tr("v\(release.version) (installed: v\($0))", "v\(release.version) (instalada: v\($0))") } ?? "v\(release.version)",
+            summary: tr("Controller-first Spotify app, for Spotify Free and Premium.", "App de Spotify pensada para mando, con Spotify Free y Premium."),
+            sourceName: "GitHub (111wad/Spontrol)",
+            sizeText: sizeText,
+            destinationNote: destinationPath(forAppName: "Spontrol.app"),
+            downloadURL: release.url,
+            installKind: .directArchiveInstall(targetAppName: "Spontrol.app", quitBundleIDFirst: AppLauncherService.spontrolBundleID)
+        )
     }
 
     private func prepareSpotifastRelease() async {

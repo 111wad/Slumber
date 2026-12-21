@@ -8,12 +8,26 @@ enum PackagesFocusItem: Equatable, Hashable, Sendable {
     case vacuumTubePackage
     case youtubePackage
     case braveTVPackage
-    case spotifyModulePackage
+    case spontrolPackage
     case spotifastPackage
     case spotifyOfficialPackage
     case infusePackage
     case steamPackage
     case addCustomApp
+
+    var packageID: ManagedPackageID? {
+        switch self {
+        case .plexHTPCPackage: .plexHTPC
+        case .vacuumTubePackage: .vacuumTube
+        case .braveTVPackage: .braveTV
+        case .spontrolPackage: .spontrol
+        case .spotifastPackage: .spotifast
+        case .spotifyOfficialPackage: .spotifyOfficial
+        case .infusePackage: .infuse
+        case .steamPackage: .steam
+        case .checkUpdates, .scanSupportedApps, .youtubePackage, .addCustomApp: nil
+        }
+    }
 }
 
 struct PackagesView: View {
@@ -369,25 +383,26 @@ struct PackagesView: View {
 
             packageRow(
                 title: tr("Spontrol for Spotify (Recommended · Free & Premium)", "Spontrol para Spotify (Recomendado · Free y Premium)"),
-                subtitle: packageManager.isSpotifyModuleInstalled
+                subtitle: packageManager.installedSpontrolVersion != nil
                     ? tr(
-                        "Native 10-foot module built into Slumber (\(PackageManagerService.spontrolSizeText)) · Uses Spotifast, Spotify, or any Connect device without modifying them",
-                        "Módulo nativo 10-foot integrado en Slumber (\(PackageManagerService.spontrolSizeText)) · Usa Spotifast, Spotify o cualquier dispositivo Connect sin modificarlos"
+                        "Detected on your Mac · Uses Spotifast, Spotify, or any Connect device",
+                        "Detectada en tu Mac · Usa Spotifast, Spotify o cualquier dispositivo Connect"
                     )
                     : tr(
-                        "Not preinstalled · Native gamepad-driven Spotify UI built into Slumber (\(PackageManagerService.spontrolSizeText), nothing to download)",
-                        "No instalado de fábrica · Interfaz nativa de Spotify navegable con mando, integrada en Slumber (\(PackageManagerService.spontrolSizeText), sin descargas)"
+                        "Not installed · Controller-first Spotify app, downloaded from GitHub",
+                        "No instalada · App de Spotify pensada para mando, se descarga de GitHub"
                     ),
                 systemImage: "waveform",
+                iconImage: launcher.icon(forBundleIDs: [AppLauncherService.spontrolBundleID], appBundleName: "Spontrol.app"),
                 brandColor: Color(hex: 0x1DB954),
-                badge: packageManager.isSpotifyModuleInstalled
-                    ? tr("Installed · \(PackageManagerService.spontrolSizeText)", "Instalado · \(PackageManagerService.spontrolSizeText)")
-                    : tr("Install (\(PackageManagerService.spontrolSizeText))", "Instalar (\(PackageManagerService.spontrolSizeText))"),
-                focusTarget: .spotifyModulePackage
+                badge: packageManager.availableUpdates[.spontrol].map { tr("Update v\($0)", "Actualizar v\($0)") }
+                    ?? packageManager.installedSpontrolVersion.map { tr("Installed · v\($0)", "Instalada · v\($0)") }
+                    ?? tr("Download", "Descargar"),
+                focusTarget: .spontrolPackage
             ) {
-                Task { await packageManager.preparePackage(.spotifyModule) }
+                Task { await packageManager.preparePackage(.spontrol) }
             }
-            .id(PackagesFocusItem.spotifyModulePackage)
+            .id(PackagesFocusItem.spontrolPackage)
 
             packageRow(
                 title: tr("Spotifast (Spotify Audio Engine · Rust)", "Spotifast (Motor de audio Spotify · Rust)"),
@@ -607,6 +622,21 @@ struct PackagesView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
                 .slumberMacOSPillSurface(theme: theme, isEmphasized: isFocused)
+
+            if let packageID = focusTarget.packageID, packageManager.removableAppURL(for: packageID) != nil {
+                Button {
+                    focusedItem = focusTarget
+                    packageManager.prepareRemoval(packageID)
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(theme.textSecondary)
+                        .frame(width: 30, height: 30)
+                        .background(theme.surfacePill, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help(tr("Remove", "Borrar"))
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
@@ -640,6 +670,9 @@ struct PackagesView: View {
             ConsoleKeycapHint(key: "↑↓", label: tr("Navigate", "Navegar"), theme: theme)
             ConsoleKeycapHint(button: .a, label: tr("Select", "Seleccionar"), theme: theme, emphasized: true)
             ConsoleKeycapHint(button: .b, label: tr("Back to Hub", "Volver al Hub"), theme: theme)
+            if let packageID = focusedItem.packageID, packageManager.removableAppURL(for: packageID) != nil {
+                ConsoleKeycapHint(button: .menu, label: tr("Remove", "Borrar"), theme: theme)
+            }
             Spacer()
         }
         .padding(.horizontal, 20)

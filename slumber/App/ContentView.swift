@@ -10,7 +10,6 @@ enum HubRoute: Equatable {
     case packages
     case gamepadRadar(returnToSettings: Bool)
     case youtubeTV
-    case spotify
 }
 
 struct ContentView: View {
@@ -30,8 +29,7 @@ struct ContentView: View {
     @State private var networkMonitor = NetworkStatusMonitor()
     @State private var macBatteryMonitor = MacBatteryMonitor()
     @State private var youtubeController = YouTubeTVController()
-    @State private var spotifyService = SpotifyService()
-    @State private var spotifyUI = SpotifyConsoleController()
+    @State private var nowPlaying = NowPlayingService()
 
     @State private var route: HubRoute = .hub
     @State private var isShowingSplash: Bool = true
@@ -221,17 +219,6 @@ struct ContentView: View {
                 )
                 .transition(.opacity)
 
-            case .spotify:
-                SpotifyConsoleView(
-                    service: spotifyService,
-                    ui: spotifyUI,
-                    settings: settings,
-                    launcher: launcher,
-                    displayMode: activeDisplayMode,
-                    onReturnToHub: returnToHub,
-                    onOpenQuickMenu: { openQuickMenu(forExternalApp: nil, startInAudioList: false) }
-                )
-                .transition(.opacity)
             }
 
             if packageManager.isShowingDetectionModal, let trigger = packageManager.appDetectionTrigger {
@@ -323,7 +310,7 @@ struct ContentView: View {
                 isAppActive = false
             }
         }
-        .focusable((route != .youtubeTV && !(route == .spotify && spotifyUI.isEditingTextField)) || quickMenuState.isVisible)
+        .focusable(route != .youtubeTV || quickMenuState.isVisible)
         .focusEffectDisabled()
         .focused($isRootFocused)
         .onAppear {
@@ -361,13 +348,10 @@ struct ContentView: View {
                 gamepadManager.isControllerTesterActive = false
             }
             gamepadManager.isInSlumberNavigationMenu = (newRoute != .youtubeTV) || quickMenuState.isVisible
-            gamepadManager.isSpotifyConsoleActive = (newRoute == .spotify)
             networkMonitor.isHubVisibleAndActive = (newRoute == .hub) && NSApplication.shared.isActive
 
             if newRoute == .youtubeTV {
                 isRootFocused = quickMenuState.isVisible
-            } else if newRoute == .spotify {
-                isRootFocused = !spotifyUI.isEditingTextField
             } else {
                 isRootFocused = true
                 if newRoute == .hub {
@@ -402,15 +386,6 @@ struct ContentView: View {
                 settings.youtubeEnginePreference = nil
             }
         }
-        .onChange(of: settings.isSpotifyModuleInstalled) { _, installed in
-            packageManager.setSpotifyModuleInstalled(installed)
-        }
-        .onChange(of: settings.spotifyClientID) { _, newID in
-            spotifyService.setClientID(newID)
-        }
-        .onChange(of: settings.spotifyLocalModeEnabled) { _, enabled in
-            spotifyService.isLocalModeEnabled = enabled
-        }
         .onChange(of: settings.customPackageInstallDirectoryPath) { _, newPath in
             packageManager.customInstallDirectoryPath = newPath
             launcher.customInstallDirectoryPath = newPath
@@ -431,11 +406,8 @@ struct ContentView: View {
                 launcher.refreshInstalledApps()
                 packageManager.refreshLocalStatus()
             }
-            if (route != .youtubeTV && !(route == .spotify && spotifyUI.isEditingTextField)) || quickMenuState.isVisible {
+            if route != .youtubeTV || quickMenuState.isVisible {
                 isRootFocused = true
-            }
-            if route == .spotify {
-                spotifyService.setConsoleVisible(true)
             }
             if route == .hub {
                 networkMonitor.refreshMetrics()
@@ -446,47 +418,43 @@ struct ContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             networkMonitor.isHubVisibleAndActive = false
-            spotifyService.setConsoleVisible(false)
             audioOutput.stopPeriodicRefresh()
         }
         .onKeyPress(.upArrow) {
-            guard !(route == .spotify && spotifyUI.isEditingTextField) else { return .ignored }
             handleDirection(.up)
             return .handled
         }
         .onKeyPress(.downArrow) {
-            guard !(route == .spotify && spotifyUI.isEditingTextField) else { return .ignored }
             handleDirection(.down)
             return .handled
         }
         .onKeyPress(.leftArrow) {
-            guard !(route == .spotify && spotifyUI.isEditingTextField) else { return .ignored }
             handleDirection(.left)
             return .handled
         }
         .onKeyPress(.rightArrow) {
-            guard !(route == .spotify && spotifyUI.isEditingTextField) else { return .ignored }
             handleDirection(.right)
             return .handled
         }
         .onKeyPress(.return) {
-            guard !(route == .spotify && spotifyUI.isEditingTextField) else { return .ignored }
             handleConfirm()
             return .handled
         }
         .onKeyPress(.space) {
-            guard !(route == .spotify && spotifyUI.isEditingTextField) else { return .ignored }
             handleConfirm()
             return .handled
         }
+        .onKeyPress(.delete) {
+            guard route == .packages, !onboarding.isPresented else { return .ignored }
+            removeFocusedPackage()
+            return .handled
+        }
         .onKeyPress(.escape) {
-            guard !(route == .spotify && spotifyUI.isEditingTextField) else { return .ignored }
             handleEscape()
             return .handled
         }
         .onKeyPress(characters: CharacterSet(charactersIn: "fFxXyYsSpPoO")) { press in
             guard route != .youtubeTV,
-                  route != .spotify,
                   !isShowingQuitConfirmation,
                   !packageManager.isShowingDetectionModal,
                   !onboarding.isPresented else { return .ignored }
@@ -621,26 +589,6 @@ struct ContentView: View {
         }
 
         packageManager.setIntegratedYouTubeInstalled(settings.isIntegratedYouTubeInstalled)
-        packageManager.setSpotifyModuleInstalled(settings.isSpotifyModuleInstalled)
-        spotifyService.setClientID(settings.spotifyClientID)
-        spotifyService.onRequestWakeAudioReceiver = { [weak launcher, weak settings] in
-            guard let launcher, let settings else { return nil }
-            launcher.refreshInstalledApps()
-            return launcher.launchSpotifyAudioReceiverInfo(preference: settings.spotifyAudioReceiver)
-        }
-        spotifyService.onRequestWakeFallbackReceiver = { [weak launcher, weak settings] in
-            guard let launcher, let settings, settings.spotifyAudioReceiver == nil else { return nil }
-            return launcher.launchSpotifyAudioReceiverInfo(preference: nil, skipSpotifast: true)
-        }
-        spotifyService.isLocalModeEnabled = settings.spotifyLocalModeEnabled
-        spotifyService.onRequestLaunchOfficialSpotify = { [weak launcher] in
-            guard let launcher else { return nil }
-            launcher.refreshInstalledApps()
-            return launcher.launchSpotifyAudioReceiverInfo(preference: .spotify)
-        }
-        spotifyService.onSignedIn = { [weak settings] in
-            settings?.spotifyLocalModeEnabled = false
-        }
         packageManager.customInstallDirectoryPath = settings.customPackageInstallDirectoryPath
         launcher.customInstallDirectoryPath = settings.customPackageInstallDirectoryPath
         launcher.refreshInstalledApps()
@@ -654,9 +602,6 @@ struct ContentView: View {
             if !installed && settings.youtubeEnginePreference == .integrated {
                 settings.youtubeEnginePreference = nil
             }
-        }
-        packageManager.onSpotifyModuleChanged = { installed in
-            settings.isSpotifyModuleInstalled = installed
         }
         packageManager.onPackageInstalled = { packageID in
             guard settings.youtubeEnginePreference == nil else { return }
@@ -873,22 +818,21 @@ struct ContentView: View {
         }
     }
 
+    /// Spontrol is its own app: open it, or offer to install it.
     private func openSpotify() {
         appOptionsItem = nil
         isQuitButtonFocused = false
-        launcher.refreshInstalledApps()
-        guard settings.isSpotifyModuleInstalled else {
-            openPackages(initialFocus: .spotifyModulePackage)
+        hideQuickMenuPanel()
+        let outcome = launcher.launchSpontrol()
+        if case .notInstalled = outcome {
+            openPackages(initialFocus: .spontrolPackage)
             packageManager.statusBanner = tr(
-                "Spontrol isn't preinstalled. Press \(buttonName(.a)) to enable it (\(PackageManagerService.spontrolSizeText), nothing to download · works with Spotify Free and Premium).",
-                "Spontrol no está instalado de fábrica. Pulsa \(buttonName(.a)) para activarlo (\(PackageManagerService.spontrolSizeText), sin descargas · funciona con Spotify Free y Premium)."
+                "Spontrol isn't installed. Press \(buttonName(.a)) to download it.",
+                "Spontrol no está instalada. Pulsa \(buttonName(.a)) para descargarla."
             )
             return
         }
-        hideQuickMenuPanel()
-        withAnimation(.easeInOut(duration: 0.24)) {
-            route = .spotify
-        }
+        handleLaunchOutcome(outcome, needsAccessibilityHint: false)
     }
 
     private func openYouTubeTV() {
@@ -1123,11 +1067,6 @@ struct ContentView: View {
             return
         }
 
-        if route == .spotify {
-            spotifyUI.handleAction(action, service: spotifyService, gridColumns: 4, onReturnToHub: returnToHub)
-            return
-        }
-
         // Confirmation modal for closing Slumber
         if isShowingQuitConfirmation {
             switch action {
@@ -1285,12 +1224,12 @@ struct ContentView: View {
     }
 
     /// Row of Spontrol's App Options that picks its Hub icon (same order as `AppOptionsView`).
-    private static let spontrolHubIconOptionIndex = 3
+    private static let spontrolHubIconOptionIndex = 1
 
     private func nativeAppOptionCount(for item: HubAppItem) -> Int {
         switch item.action {
         case .launchExternal(.plex): launcher.isPlexHTPCInstalled ? 5 : 4
-        case .openSpotify: 5
+        case .openSpotify: 3
         case .openYouTubeTV, .launchExternal(.infuse): 4
         case .launchExternal(.steamBigPicture): 2
         case .launchCustomApp: 3
@@ -1391,22 +1330,14 @@ struct ContentView: View {
         case .openSpotify:
             switch index {
             case 0:
-                withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                    settings.spotifyAudioReceiver = settings.spotifyAudioReceiver?.next ?? .spotifast
-                }
-            case 1:
-                if launcher.isSpotifastInstalled {
-                    closeAppOptions()
-                    let outcome = launcher.launchSpotifyExternalApp(preference: .spotifast, forceFullScreen: settings.forceExternalAppsFullScreen)
-                    handleLaunchOutcome(outcome, needsAccessibilityHint: settings.forceExternalAppsFullScreen)
+                if packageManager.installedSpontrolVersion == nil {
+                    Task { await packageManager.preparePackage(.spontrol) }
                 } else {
-                    Task { await packageManager.preparePackage(.spotifast) }
+                    packageManager.prepareRemoval(.spontrol)
                 }
-            case 2:
-                Task { await packageManager.preparePackage(.spotifyModule) }
             case Self.spontrolHubIconOptionIndex:
                 settings.cycleSpontrolHubIcon(step: 1, available: launcher.availableSpontrolHubIcons)
-            case 4:
+            case 2:
                 closeAppOptions()
                 openSpotify()
             default: break
@@ -1485,7 +1416,7 @@ struct ContentView: View {
         quickMenuExternalApp = externalApp
 
         let externalName = externalApp?.localizedName
-        let showSpotifyWidget = spotifyService.isAvailable && spotifyService.playback?.track != nil
+        let showSpotifyWidget = nowPlaying.isAvailable && nowPlaying.snapshot != nil
         let showReload = (route == .youtubeTV && externalApp == nil)
         let showQuit = (externalApp != nil || route == .youtubeTV)
         let showReturnToHub = (route != .hub || externalApp != nil)
@@ -1549,12 +1480,12 @@ struct ContentView: View {
                 mediaControl: mediaControl,
                 gamepadManager: gamepadManager,
                 networkMonitor: networkMonitor,
-                spotifyService: spotifyService,
+                nowPlaying: nowPlaying,
                 settings: settings,
                 onSelectOption: executeQuickMenuOption,
-                onSpotifyPrevious: { Task { await spotifyService.previousTrack() } },
-                onSpotifyPlayPause: { Task { await spotifyService.togglePlayPause() } },
-                onSpotifyNext: { Task { await spotifyService.nextTrack() } },
+                onSpotifyPrevious: { Task { await nowPlaying.previousTrack() } },
+                onSpotifyPlayPause: { Task { await nowPlaying.playPause() } },
+                onSpotifyNext: { Task { await nowPlaying.nextTrack() } },
                 onSetVolume: { value in
                     audioOutput.setVolume(value)
                 },
@@ -1587,11 +1518,11 @@ struct ContentView: View {
         quickMenuDisplayID = displayID
         mediaControl.refreshBrightness(for: displayID)
         startQuickMenuLevelRefreshLoop()
-        if spotifyService.isAvailable {
+        if nowPlaying.isAvailable {
             Task { @MainActor in
-                await spotifyService.refreshPlaybackState()
+                await nowPlaying.refresh()
                 guard quickMenuState.isVisible else { return }
-                let hasTrack = spotifyService.playback?.track != nil
+                let hasTrack = nowPlaying.snapshot != nil
                 let updated = QuickMenuOption.visibleOptions(
                     showSpotifyWidget: hasTrack,
                     showReload: showReload,
@@ -1612,11 +1543,17 @@ struct ContentView: View {
     private func startQuickMenuLevelRefreshLoop() {
         quickMenuRefreshTask?.cancel()
         quickMenuRefreshTask = Task { @MainActor in
+            var tick = 0
             while !Task.isCancelled && quickMenuState.isVisible {
                 try? await Task.sleep(for: .milliseconds(300))
                 guard !Task.isCancelled, quickMenuState.isVisible else { break }
                 audioOutput.refreshVolume()
                 mediaControl.refreshBrightness(for: quickMenuDisplayID)
+                // Catch songs that change while the menu stays open.
+                tick += 1
+                if tick % 10 == 0 && nowPlaying.isAvailable {
+                    await nowPlaying.refresh()
+                }
             }
         }
     }
@@ -1701,7 +1638,7 @@ struct ContentView: View {
         case .left:
             switch quickMenuState.selectedOption {
             case .spotifyWidget:
-                Task { await spotifyService.previousTrack() }
+                Task { await nowPlaying.previousTrack() }
             case .volume:
                 if !audioOutput.adjustVolume(by: -step) {
                     mediaControl.performMediaAction(.volumeDown)
@@ -1714,7 +1651,7 @@ struct ContentView: View {
         case .right:
             switch quickMenuState.selectedOption {
             case .spotifyWidget:
-                Task { await spotifyService.nextTrack() }
+                Task { await nowPlaying.nextTrack() }
             case .volume:
                 if !audioOutput.adjustVolume(by: step) {
                     mediaControl.performMediaAction(.volumeUp)
@@ -1728,11 +1665,11 @@ struct ContentView: View {
             }
         case .leftTrigger:
             if options.contains(.spotifyWidget) {
-                Task { await spotifyService.seekRelative(deltaMs: -10_000) }
+                Task { await nowPlaying.seek(byMs: -10_000) }
             }
         case .rightTrigger:
             if options.contains(.spotifyWidget) {
-                Task { await spotifyService.seekRelative(deltaMs: 10_000) }
+                Task { await nowPlaying.seek(byMs: 10_000) }
             }
         case .confirm:
             executeQuickMenuOption(quickMenuState.selectedOption)
@@ -1748,7 +1685,7 @@ struct ContentView: View {
         case .resume:
             dismissQuickMenu()
         case .spotifyWidget:
-            Task { await spotifyService.togglePlayPause() }
+            Task { await nowPlaying.playPause() }
         case .volume:
             if !audioOutput.toggleMute() {
                 mediaControl.performMediaAction(.volumeMute)
@@ -1852,8 +1789,6 @@ struct ContentView: View {
             openControllerSettings(returnToSettings: returnToSettings)
         case .youtubeTV:
             break
-        case .spotify:
-            spotifyUI.handleAction(.back, service: spotifyService, gridColumns: 4, onReturnToHub: returnToHub)
         }
     }
 
@@ -1893,8 +1828,6 @@ struct ContentView: View {
             moveControllerSettingsFocus(direction)
         case .packages:
             movePackagesFocus(direction)
-        case .spotify:
-            spotifyUI.handleAction(direction.action, service: spotifyService, gridColumns: 4, onReturnToHub: returnToHub)
         case .gamepadRadar, .youtubeTV:
             break
         }
@@ -1955,8 +1888,6 @@ struct ContentView: View {
             activateFocusedControllerSetting(returnToSettings: returnToSettings)
         case .packages:
             activateFocusedPackage()
-        case .spotify:
-            spotifyUI.handleAction(.confirm, service: spotifyService, gridColumns: 4, onReturnToHub: returnToHub)
         case .gamepadRadar, .youtubeTV:
             break
         }
@@ -2425,17 +2356,13 @@ struct ContentView: View {
                 closeAppOptions()
             } else if route == .hub, !isQuitButtonFocused, hubItems.indices.contains(hubFocusedIndex) {
                 openAppOptions(hubItems[hubFocusedIndex])
+            } else if route == .packages {
+                removeFocusedPackage()
             }
         case .reloadPage:
             if route == .youtubeTV {
                 youtubeController.reload()
                 showToast(tr("Reloading YouTube TV…", "Recargando YouTube TV…"))
-            } else if route == .spotify {
-                Task {
-                    await spotifyService.loadLibrary()
-                    await spotifyService.refreshPlaybackState()
-                }
-                showToast(tr("Refreshing Spotify…", "Actualizando Spotify…"))
             }
         case .quitCurrentApp:
             if !NSApplication.shared.isActive {
@@ -2640,18 +2567,18 @@ struct ContentView: View {
         case .braveTVPackage:
             switch direction {
             case .up: .youtubePackage
-            case .down: .spotifyModulePackage
+            case .down: .spontrolPackage
             case .left, .right: .braveTVPackage
             }
-        case .spotifyModulePackage:
+        case .spontrolPackage:
             switch direction {
             case .up: .braveTVPackage
             case .down: .spotifastPackage
-            case .left, .right: .spotifyModulePackage
+            case .left, .right: .spontrolPackage
             }
         case .spotifastPackage:
             switch direction {
-            case .up: .spotifyModulePackage
+            case .up: .spontrolPackage
             case .down: .spotifyOfficialPackage
             case .left, .right: .spotifastPackage
             }
@@ -2684,6 +2611,12 @@ struct ContentView: View {
         }
     }
 
+    private func removeFocusedPackage() {
+        if let packageID = packagesFocusedItem.packageID {
+            packageManager.prepareRemoval(packageID)
+        }
+    }
+
     private func activateFocusedPackage() {
         switch packagesFocusedItem {
         case .checkUpdates:
@@ -2701,8 +2634,8 @@ struct ContentView: View {
             Task { await packageManager.preparePackage(.youtubeTV) }
         case .braveTVPackage:
             Task { await packageManager.preparePackage(.braveTV) }
-        case .spotifyModulePackage:
-            Task { await packageManager.preparePackage(.spotifyModule) }
+        case .spontrolPackage:
+            Task { await packageManager.preparePackage(.spontrol) }
         case .spotifastPackage:
             Task { await packageManager.preparePackage(.spotifast) }
         case .spotifyOfficialPackage:

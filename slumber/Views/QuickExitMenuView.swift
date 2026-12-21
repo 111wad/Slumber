@@ -52,7 +52,7 @@ struct QuickExitMenuView: View {
     let mediaControl: SystemMediaControlService
     let gamepadManager: GamepadManager
     let networkMonitor: NetworkStatusMonitor
-    let spotifyService: SpotifyService
+    let nowPlaying: NowPlayingService
     let settings: AppSettingsStore
     let onSelectOption: (QuickMenuOption) -> Void
     let onSpotifyPrevious: () -> Void
@@ -132,7 +132,7 @@ struct QuickExitMenuView: View {
                 if state.selectedOption == .spotifyWidget {
                     ConsoleKeycapHint(key: "←→", label: tr("Track", "Pista"), theme: theme, emphasized: true)
                     ConsoleKeycapHint([.button(.lt), .text("/"), .button(.rt)], label: "±10 s", theme: theme)
-                    ConsoleKeycapHint(button: .a, label: spotifyService.playback?.isPlaying == true ? tr("Pause", "Pausar") : "Play", theme: theme)
+                    ConsoleKeycapHint(button: .a, label: nowPlaying.snapshot?.isPlaying == true ? tr("Pause", "Pausar") : "Play", theme: theme)
                     ConsoleKeycapHint(button: .b, label: tr("Close", "Cerrar"), theme: theme)
                 } else if state.selectedOption == .volume {
                     ConsoleKeycapHint(key: "←→", label: tr("Adjust", "Ajustar"), theme: theme, emphasized: true)
@@ -333,14 +333,20 @@ struct QuickExitMenuView: View {
 
     private var spotifyWidgetRow: some View {
         let isFocused = state.selectedOption == .spotifyWidget
-        let playback = spotifyService.playback
-        let track = playback?.track
+        let track = nowPlaying.snapshot
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         let green = Color(hex: 0x1DB954)
 
         return VStack(spacing: 8) {
             HStack(spacing: 12) {
-                CachedSpotifyArtwork(url: track?.thumbnailURL ?? track?.artworkURL, fallbackSymbol: "waveform")
+                AsyncImage(url: track?.artworkURL) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    ZStack {
+                        theme.surfacePill
+                        Image(systemName: "waveform").foregroundStyle(theme.textSecondary)
+                    }
+                }
                     .frame(width: 42, height: 42)
                     .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
 
@@ -349,15 +355,12 @@ struct QuickExitMenuView: View {
                         .font(.system(size: 14, weight: .bold, design: .default))
                         .foregroundStyle(theme.textPrimary)
                         .lineLimit(1)
-                    let subtitleParts: [String] = [
-                        track.flatMap { $0.artistsText.isEmpty ? nil : $0.artistsText },
-                        playback?.device?.displayName,
-                    ].compactMap { $0 }
+                    let subtitleParts: [String] = [track?.artist, track?.album].compactMap { $0 }.filter { !$0.isEmpty }
                     Text(subtitleParts.isEmpty ? tr("Press \(buttonName(.a)) to play", "Pulsa \(buttonName(.a)) para reproducir") : subtitleParts.joined(separator: " · "))
                         .font(.system(size: 11.5, weight: .medium, design: .default))
                         .foregroundStyle(theme.textSecondary)
                         .lineLimit(1)
-                    if isFocused, let error = spotifyService.errorMessage, !error.isEmpty {
+                    if isFocused, let error = nowPlaying.errorMessage, !error.isEmpty {
                         Text(error)
                             .font(.system(size: 10.5, weight: .semibold, design: .default))
                             .foregroundStyle(Color(hex: 0xFCA5A5))
@@ -378,7 +381,7 @@ struct QuickExitMenuView: View {
                     .buttonStyle(.plain)
 
                     Button(action: onSpotifyPlayPause) {
-                        Image(systemName: playback?.isPlaying == true ? "pause.fill" : "play.fill")
+                        Image(systemName: track?.isPlaying == true ? "pause.fill" : "play.fill")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(.black)
                             .frame(width: 34, height: 34)
@@ -397,10 +400,9 @@ struct QuickExitMenuView: View {
                 }
             }
 
-            if let playback, playback.durationMs > 0 {
-                TimelineView(.animation(minimumInterval: 0.5, paused: !playback.isPlaying)) { ctx in
-                    let ms = playback.interpolatedProgressMs(at: ctx.date)
-                    ProgressView(value: Double(ms), total: Double(playback.durationMs))
+            if let track, track.durationMs > 0 {
+                TimelineView(.animation(minimumInterval: 0.5, paused: !track.isPlaying)) { context in
+                    ProgressView(value: Double(nowPlaying.progressMs(at: context.date)), total: Double(track.durationMs))
                         .tint(green)
                 }
             }

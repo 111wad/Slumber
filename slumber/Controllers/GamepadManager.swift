@@ -234,8 +234,6 @@ final class GamepadManager {
     /// If `true`, Slumber is in one of its menus (Hub/Settings/Packages/Quick Menu) and `A`/`B` are protected to avoid blocking navigation.
     var isInSlumberNavigationMenu: Bool = true
 
-    /// If `true`, Slumber is showing the native Spotify console and reserves its transport/navigation buttons.
-    var isSpotifyConsoleActive: Bool = false
 
     /// If set (Yuzu-style "Detect Button" mode), the next physical press returns the button without navigating.
     @ObservationIgnored var onCapturePhysicalButton: ((MappableControllerButton) -> Void)?
@@ -1088,9 +1086,21 @@ final class GamepadManager {
         // 3. Automatically recover focus if macOS returned to Slumber's full-screen Space
         // after closing an external app but left `isActive == false` (e.g. nominal focus on Finder/Xcode).
         var isSlumberActive = NSApplication.shared.isActive
-        if !isSlumberActive && isSlumberFullscreenVisiblyOnScreen() && hasMeaningfulInput(from: previous, to: snapshot) {
+        if !isSlumberActive && isSlumberFullscreenVisiblyOnScreen() && hasMeaningfulInput(from: previous, to: snapshot)
+            && NSWorkspace.shared.frontmostApplication?.bundleIdentifier != AppLauncherService.spontrolBundleID {
             isSlumberActive = true
             onRequestAutoActivateSlumber?()
+        }
+
+        // Spontrol reads the controller itself. While it is in front, Slumber only listens to Home, so no shortcut,
+        // Quick Menu or auto-activation fires on top of Spontrol's own controls.
+        if !isSlumberActive && NSWorkspace.shared.frontmostApplication?.bundleIdentifier == AppLauncherService.spontrolBundleID {
+            cancelBindingRepeat()
+            cancelDirectionRepeat()
+            if captureHomeButton && !previous.buttonHome && snapshot.buttonHome {
+                onRequestAutoActivateSlumber?()
+            }
+            return
         }
 
         // 4. Remapped global / per-app actions (return which buttons were consumed to prevent double triggering).
@@ -1345,11 +1355,6 @@ final class GamepadManager {
             if inSlumberMenus && (button == .a || button == .b) {
                 continue
             }
-            // In the native Spotify console, reserve navigation and transport (X, Y, LB, RB, LT, RT, R3) without conflicting with global shortcuts.
-            if isSpotifyConsoleActive && !isQuickMenuActive && [.a, .b, .x, .y, .lb, .rb, .lt, .rt, .r3].contains(button) {
-                continue
-            }
-
             // If the user explicitly disabled a button in an app (YouTube TV, Infuse, Plex HTPC…)
             // (other than A/B), consume it so it does not trigger that app's default behavior either.
             if scopeKey != ControllerBindingScope.globalKey,

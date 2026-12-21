@@ -36,14 +36,14 @@
 ### Native 10-Foot UI & Themes
 - **7 Built-in Visual Themes** (dark & light modes), including a custom **Metal shader** (`Indigo & Lava`), tiled textile patterns, and independent dark/light custom cover art per app.
 - **Edge-to-Edge Fullscreen** with smart notch safe-area handling and automatic **MacBook / TV display detection**.
-- **Floating Quick Menu (`NSPanel`):** Non-activating overlay accessible above running apps with volume/brightness sliders, active audio output switcher (with AirPods & case battery), Spotify mini-player, and quick exit/reload controls.
+- **Floating Quick Menu (`NSPanel`):** Non-activating overlay accessible above running apps with volume/brightness sliders, active audio output switcher (with AirPods & case battery), mini-player for the official Spotify app, and quick exit/reload controls.
 - **Smart Top Bar:** Live download progress (`%` and `MB/s`), connected gamepads, active personal audio output, event-driven MacBook battery status (including charge-limit detection), and live network speed indicator.
 
 ### Deep App Integrations & Built-in Package Manager
 - **YouTube TV:** Modular choice (nothing preinstalled by default) supporting **VacuumTube** (recommended, with automatic controller configuration), built-in WebKit YouTube TV (with AdBlock), or **Brave TV**.
 - **Infuse & Plex HTPC:** Dedicated per-app controller profiles, automatic fullscreen enforcement, Plex Media Server controls, library refresh, and 4K UI resolution inspection.
-- **Spontrol for Spotify (Optional, 0 MB):** Native 10-foot interface for Spotify (Free & Premium; formerly *Spotify Console*; its Hub tile can show the Spontrol, Spotify or Spotifast icon) powered by OAuth 2.0 PKCE (loopback callback, tokens stored exclusively in macOS Keychain), live synced lyrics via LRCLIB, and Spotify Connect device switching.
-- **Package Manager:** Native download, installation, update detection, and custom install directory support (including external APFS/HFS+ drives) for living-room apps.
+- **[Spontrol](https://github.com/111wad/Spontrol) (optional companion app):** controller-first Spotify app, opened from its own Hub tile.
+- **Package Manager:** Native download, installation, removal (to the Trash), update detection, and custom install directory support (including external APFS/HFS+ drives) for living-room apps.
 
 ### Portable Configuration
 - **Full JSON Backup & Restore:** Export and import all themes, dock layout, custom apps, controller profiles/macros, and dark/light custom cover art (OAuth credentials are never exported and stay in macOS Keychain).
@@ -74,4 +74,4 @@ slumber/
 ├── Services/      # CoreAudio, Accessibility, DisplayServices, Battery, Network, Packages, Spotify
 ├── Shaders/       # Custom Metal shaders (SlumberShaders.metal)
 ├── UI/            # Themes, backdrops, localization, reusable 10-foot components
-└── Views/         # Hub, Settings, Package Manager, Quick Menu, YouTube TV, Spontrol
+└── Views/         # Hub, Settings, Package Manager, Quick Menu, YouTube TV

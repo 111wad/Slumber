@@ -969,11 +969,6 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
     var infuseGyroMouseEnabled: Bool? = nil
     var youtubeEnginePreference: String? = nil
     var isIntegratedYouTubeInstalled: Bool? = nil
-    var isSpotifyModuleInstalled: Bool? = nil
-    var spotifyAudioReceiver: String? = nil
-    var spotifyClientID: String? = nil
-    var spotifyLocalModeEnabled: Bool? = nil
-    var spotifyHomeLayout: String? = nil
     var spontrolHubIcon: String? = nil
     var updateCheckFrequency: String? = nil
     var controllerLayout: String? = nil
@@ -1000,11 +995,6 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         infuseGyroMouseEnabled: Bool? = nil,
         youtubeEnginePreference: String? = nil,
         isIntegratedYouTubeInstalled: Bool? = nil,
-        isSpotifyModuleInstalled: Bool? = nil,
-        spotifyAudioReceiver: String? = nil,
-        spotifyClientID: String? = nil,
-        spotifyLocalModeEnabled: Bool? = nil,
-        spotifyHomeLayout: String? = nil,
         spontrolHubIcon: String? = nil,
         updateCheckFrequency: String? = nil,
         controllerLayout: String? = nil,
@@ -1030,11 +1020,6 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.infuseGyroMouseEnabled = infuseGyroMouseEnabled
         self.youtubeEnginePreference = youtubeEnginePreference
         self.isIntegratedYouTubeInstalled = isIntegratedYouTubeInstalled
-        self.isSpotifyModuleInstalled = isSpotifyModuleInstalled
-        self.spotifyAudioReceiver = spotifyAudioReceiver
-        self.spotifyClientID = spotifyClientID
-        self.spotifyLocalModeEnabled = spotifyLocalModeEnabled
-        self.spotifyHomeLayout = spotifyHomeLayout
         self.spontrolHubIcon = spontrolHubIcon
         self.updateCheckFrequency = updateCheckFrequency
         self.controllerLayout = controllerLayout
@@ -1063,11 +1048,6 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.infuseGyroMouseEnabled = try c.decodeIfPresent(Bool.self, forKey: .infuseGyroMouseEnabled)
         self.youtubeEnginePreference = try c.decodeIfPresent(String.self, forKey: .youtubeEnginePreference)
         self.isIntegratedYouTubeInstalled = try c.decodeIfPresent(Bool.self, forKey: .isIntegratedYouTubeInstalled)
-        self.isSpotifyModuleInstalled = try c.decodeIfPresent(Bool.self, forKey: .isSpotifyModuleInstalled)
-        self.spotifyAudioReceiver = try c.decodeIfPresent(String.self, forKey: .spotifyAudioReceiver)
-        self.spotifyClientID = try c.decodeIfPresent(String.self, forKey: .spotifyClientID)
-        self.spotifyLocalModeEnabled = try c.decodeIfPresent(Bool.self, forKey: .spotifyLocalModeEnabled)
-        self.spotifyHomeLayout = try c.decodeIfPresent(String.self, forKey: .spotifyHomeLayout)
         self.spontrolHubIcon = try c.decodeIfPresent(String.self, forKey: .spontrolHubIcon)
         self.updateCheckFrequency = try c.decodeIfPresent(String.self, forKey: .updateCheckFrequency)
         self.controllerLayout = try c.decodeIfPresent(String.self, forKey: .controllerLayout)
@@ -1270,11 +1250,6 @@ final class ControllerProfileStore {
             infuseGyroMouseEnabled: settings.infuseGyroMouseEnabled,
             youtubeEnginePreference: settings.youtubeEnginePreference?.rawValue,
             isIntegratedYouTubeInstalled: settings.isIntegratedYouTubeInstalled,
-            isSpotifyModuleInstalled: settings.isSpotifyModuleInstalled,
-            spotifyAudioReceiver: settings.spotifyAudioReceiver?.rawValue,
-            spotifyClientID: settings.spotifyClientID.isEmpty ? nil : settings.spotifyClientID,
-            spotifyLocalModeEnabled: settings.spotifyLocalModeEnabled ? true : nil,
-            spotifyHomeLayout: settings.spotifyHomeLayout.rawValue,
             spontrolHubIcon: settings.spontrolHubIcon.rawValue,
             updateCheckFrequency: settings.updateCheckFrequency.rawValue,
             controllerLayout: settings.controllerLayout.rawValue,
@@ -1343,22 +1318,6 @@ final class ControllerProfileStore {
                 packageManager.setIntegratedYouTubeInstalled(true)
             }
             settings.youtubeAdBlockerEnabled = doc.youtubeAdBlockerEnabled
-            if let spotifyInstalled = doc.isSpotifyModuleInstalled {
-                settings.isSpotifyModuleInstalled = spotifyInstalled
-                packageManager.setSpotifyModuleInstalled(spotifyInstalled)
-            }
-            if let rawReceiver = doc.spotifyAudioReceiver {
-                settings.spotifyAudioReceiver = SpotifyAudioReceiverPreference(rawValue: rawReceiver)
-            }
-            if let importedClientID = doc.spotifyClientID {
-                settings.spotifyClientID = importedClientID
-            }
-            if let localMode = doc.spotifyLocalModeEnabled {
-                settings.spotifyLocalModeEnabled = localMode
-            }
-            if let layout = doc.spotifyHomeLayout.flatMap(SpotifyHomeLayout.init(rawValue:)) {
-                settings.spotifyHomeLayout = layout
-            }
             if let hubIcon = doc.spontrolHubIcon.flatMap(SpontrolHubIcon.init(rawValue:)) {
                 settings.spontrolHubIcon = hubIcon
             }

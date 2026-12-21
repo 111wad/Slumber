@@ -243,73 +243,29 @@ struct AppOptionsView: View {
             ]
 
         case .openSpotify:
-            let receiverLabel: String = if let chosen = settings.spotifyAudioReceiver {
-                chosen.shortLabel
-            } else if launcher.isSpotifastInstalled {
-                "Auto (Spotifast)"
-            } else if launcher.isSpotifyOfficialInstalled {
-                "Auto (Spotify)"
-            } else {
-                "Auto (Connect)"
-            }
-            let spotifastLabel = packageManager.installedSpotifastVersion.map {
-                tr("Open (v\($0))", "Abrir (v\($0))")
-            } ?? tr("Install", "Instalar")
             let hubIconChoices = launcher.availableSpontrolHubIcons
             let hubIcon = hubIconChoices.contains(settings.spontrolHubIcon) ? settings.spontrolHubIcon : .spontrol
+            let version = packageManager.installedSpontrolVersion
             result = [
                 AppOptionActionItem(
                     id: 0,
-                    title: tr("Audio Engine on This Mac", "Motor de audio en este Mac"),
+                    title: version == nil ? tr("Install Spontrol", "Instalar Spontrol") : tr("Remove Spontrol", "Borrar Spontrol"),
                     subtitle: tr(
-                        "Launches hidden in the background if no other Spotify Connect device is active",
-                        "Se arranca oculto en segundo plano si no hay otro dispositivo Spotify Connect activo"
+                        "Controller-first Spotify app (its settings live inside Spontrol)",
+                        "App de Spotify pensada para mando (sus ajustes están dentro de Spontrol)"
                     ),
-                    systemImage: "hifispeaker.fill",
-                    trailingLabel: receiverLabel,
+                    systemImage: version == nil ? "arrow.down.app.fill" : "trash.fill",
+                    trailingLabel: version.map { "v\($0)" } ?? tr("Install", "Instalar"),
                     perform: {
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                            settings.spotifyAudioReceiver = settings.spotifyAudioReceiver?.next ?? .spotifast
+                        if version == nil {
+                            Task { await packageManager.preparePackage(.spontrol) }
+                        } else {
+                            packageManager.prepareRemoval(.spontrol)
                         }
                     }
                 ),
                 AppOptionActionItem(
                     id: 1,
-                    title: launcher.isSpotifastInstalled
-                        ? tr("Open Spotifast (Desktop)", "Abrir Spotifast (escritorio)")
-                        : tr("Install Spotifast", "Instalar Spotifast"),
-                    subtitle: launcher.isSpotifastInstalled
-                        ? tr("Launches the standalone Spotifast app in full screen", "Lanza directamente la app Spotifast en pantalla completa")
-                        : tr("Lightweight Rust Spotify client (librespot · Premium)", "Cliente Spotify ligero en Rust (librespot · Premium)"),
-                    systemImage: "bolt.circle.fill",
-                    trailingLabel: spotifastLabel,
-                    perform: {
-                        if launcher.isSpotifastInstalled {
-                            onClose()
-                            _ = launcher.launchSpotifyExternalApp(preference: .spotifast, forceFullScreen: settings.forceExternalAppsFullScreen)
-                        } else {
-                            Task { await packageManager.preparePackage(.spotifast) }
-                        }
-                    }
-                ),
-                AppOptionActionItem(
-                    id: 2,
-                    title: settings.isSpotifyModuleInstalled
-                        ? tr("Disable Spontrol", "Desactivar Spontrol")
-                        : tr(
-                            "Install Spontrol (\(PackageManagerService.spontrolSizeText))",
-                            "Instalar Spontrol (\(PackageManagerService.spontrolSizeText))"
-                        ),
-                    subtitle: tr(
-                        "Native 10-foot Slumber module for Spotify (never modifies your installed apps)",
-                        "Módulo nativo 10-foot de Slumber para Spotify (no modifica tus apps instaladas)"
-                    ),
-                    systemImage: "waveform",
-                    trailingLabel: settings.isSpotifyModuleInstalled ? tr("Installed", "Instalado") : tr("Install", "Instalar"),
-                    perform: { Task { await packageManager.preparePackage(.spotifyModule) } }
-                ),
-                AppOptionActionItem(
-                    id: 3,
                     title: tr("Hub Icon", "Icono en el Hub"),
                     subtitle: hubIconChoices.count > 1
                         ? tr(
@@ -329,12 +285,9 @@ struct AppOptionsView: View {
                     }
                 ),
                 AppOptionActionItem(
-                    id: 4,
+                    id: 2,
                     title: tr("Open Spontrol", "Abrir Spontrol"),
-                    subtitle: tr(
-                        "Native TV/console interface 100% controllable with a gamepad",
-                        "Interfaz nativa estilo TV/consola controlable al 100 % con mando"
-                    ),
+                    subtitle: tr("Opens the app · Home returns to Slumber", "Abre la app · Home vuelve a Slumber"),
                     systemImage: "play.fill",
                     trailingLabel: tr("Open", "Abrir"),
                     perform: {
@@ -998,6 +951,11 @@ struct PackageConfirmationModal: View {
     let onCancel: () -> Void
     let onConfirm: () -> Void
 
+    private var isRemoval: Bool {
+        if case .uninstall = info.installKind { return true }
+        return false
+    }
+
     var body: some View {
         ZStack {
             Color.black.opacity(0.72)
@@ -1006,12 +964,12 @@ struct PackageConfirmationModal: View {
 
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 12) {
-                    Image(systemName: "arrow.down.app.fill")
+                    Image(systemName: isRemoval ? "trash.fill" : "arrow.down.app.fill")
                         .font(.system(size: 28, weight: .bold))
                         .foregroundStyle(theme.accentPrimary)
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(tr("Confirm Installation", "Confirmar instalación"))
+                        Text(isRemoval ? tr("Confirm Removal", "Confirmar borrado") : tr("Confirm Installation", "Confirmar instalación"))
                             .font(.system(size: 22, weight: .bold, design: .default))
                             .foregroundStyle(theme.textPrimary)
                         Text(info.title)
@@ -1026,9 +984,11 @@ struct PackageConfirmationModal: View {
 
                 VStack(spacing: 8) {
                     infoLine(tr("Version", "Versión"), value: info.version)
-                    infoLine(tr("Official Source", "Origen oficial"), value: info.sourceName)
-                    infoLine(tr("Download Size", "Peso de descarga"), value: info.sizeText)
-                    infoLine(tr("Destination", "Destino"), value: info.destinationNote)
+                    if !isRemoval {
+                        infoLine(tr("Official Source", "Origen oficial"), value: info.sourceName)
+                        infoLine(tr("Download Size", "Peso de descarga"), value: info.sizeText)
+                    }
+                    infoLine(isRemoval ? tr("Location", "Ubicación") : tr("Destination", "Destino"), value: info.destinationNote)
                 }
                 .padding(14)
                 .background(theme.backgroundBase.opacity(0.65), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -1044,7 +1004,7 @@ struct PackageConfirmationModal: View {
                         .padding(.vertical, 10)
                         .background(theme.surfacePill, in: Capsule())
 
-                    Button(tr("Download & Install (\(buttonName(.a)))", "Descargar e instalar (\(buttonName(.a)))"), action: onConfirm)
+                    Button(isRemoval ? tr("Move to Trash (\(buttonName(.a)))", "Mover a la Papelera (\(buttonName(.a)))") : tr("Download & Install (\(buttonName(.a)))", "Descargar e instalar (\(buttonName(.a)))"), action: onConfirm)
                         .buttonStyle(.plain)
                         .font(.system(size: 14, weight: .bold, design: .default))
                         .foregroundStyle(theme.activeBadgeForeground)

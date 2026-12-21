@@ -61,6 +61,7 @@ final class AppLauncherService {
     nonisolated static let vacuumTubeAppPath = "/Applications/VacuumTube.app"
     nonisolated static let spotifastBundleID = "rocks.spotifast.Spotifast"
     nonisolated static let spotifyBundleID = "com.spotify.client"
+    nonisolated static let spontrolBundleID = "com.alvarowadpersonalteam.spontrol"
 /// Qt overrides that can alter the DPI received by Plex HTPC.
 /// When opening Plex, let Qt/macOS use the display's native scaling.
     private static let qtDisplayScalingEnvironmentVariables: Set<String> = [
@@ -333,80 +334,17 @@ final class AppLauncherService {
         )
     }
 
-    /// Starts Spotifast or Spotify in the background as a Spotify Connect receiver
-    /// without stealing focus from Slumber or modifying any external app.
-    /// Note: Spotifast (eframe/egui) launches with `-g` without `-j` so its loop/librespot initializes
-    /// in the background instead of remaining frozen while hidden.
-    @discardableResult
-    func launchSpotifyAudioReceiverInBackground(
-        preference: SpotifyAudioReceiverPreference?,
-        skipSpotifast: Bool = false
-    ) -> String? {
-        launchSpotifyAudioReceiverInfo(preference: preference, skipSpotifast: skipSpotifast)?.name
-    }
-
-    func launchSpotifyAudioReceiverInfo(
-        preference: SpotifyAudioReceiverPreference?,
-        skipSpotifast: Bool = false
-    ) -> (name: String, wasAlreadyRunning: Bool)? {
-        let chosen: SpotifyAudioReceiverPreference? = if let preference {
-            preference == .connectOnly ? nil : preference
-        } else if !skipSpotifast && isSpotifastInstalled {
-            .spotifast
-        } else if isSpotifyOfficialInstalled {
-            .spotify
-        } else {
-            nil
-        }
-
-        guard let chosen else { return nil }
-        let (bundleID, appName, label): (String, String, String) = switch chosen {
-        case .spotifast: (Self.spotifastBundleID, "Spotifast.app", "Spotifast")
-        case .spotify: (Self.spotifyBundleID, "Spotify.app", "Spotify")
-        case .connectOnly: ("", "", "")
-        }
-        guard !bundleID.isEmpty else { return nil }
-
-        if !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty {
-            return (label, true)
-        }
-        guard let appURL = Self.resolvedAppURL(
-            bundleIDs: [bundleID],
-            appBundleName: appName,
+    /// Opens Spontrol, the standalone Spotify app. It handles its own full screen and controller input.
+    func launchSpontrol() -> LaunchOutcome {
+        guard let url = Self.resolvedAppURL(
+            bundleIDs: [Self.spontrolBundleID],
+            appBundleName: "Spontrol.app",
             customInstallDirectory: customInstallDirectoryPath
         ) else {
-            return nil
+            return .notInstalled(message: tr("Spontrol is not installed.", "Spontrol no está instalada."))
         }
-        let args = chosen == .spotifast ? ["-g", "-a", appURL.path] : ["-g", "-j", "-a", appURL.path]
-        return runCleanOpen(arguments: args) ? (label, false) : nil
-    }
-
-    func launchSpotifyExternalApp(preference: SpotifyAudioReceiverPreference, forceFullScreen: Bool = true) -> LaunchOutcome {
-        let (bundleID, appName, label): (String, String, String) = switch preference {
-        case .spotifast: (Self.spotifastBundleID, "Spotifast.app", "Spotifast")
-        case .spotify: (Self.spotifyBundleID, "Spotify.app", "Spotify")
-        case .connectOnly: ("", "", "Spotify")
-        }
-        guard let appURL = Self.resolvedAppURL(
-            bundleIDs: [bundleID],
-            appBundleName: appName,
-            customInstallDirectory: customInstallDirectoryPath
-        ) else {
-            return .notInstalled(message: tr("\(label) is not installed.", "\(label) no está instalado."))
-        }
-        guard runCleanOpen(arguments: ["-a", appURL.path]) else {
-            return .failed(message: tr("Could not open \(label).", "No se pudo abrir \(label)."))
-        }
-        focusRestoreTask?.cancel()
-        lastLaunchedExternalBundleID = bundleID
-        activeExternalBundleID = bundleID
-        onPrepareExternalWindow?(bundleID, forceFullScreen)
-        return .launched(
-            message: tr(
-                "Opening \(label) · Press \(buttonName(.home)) to return",
-                "Abriendo \(label) · Pulsa \(buttonName(.home)) para volver"
-            )
-        )
+        let app = CustomHubApp(id: "spontrol", name: "Spontrol", bundleIdentifier: Self.spontrolBundleID, appPath: url.path)
+        return launchCustomApp(app, forceFullScreen: false)
     }
 
     /// YouTube engine 2: Brave in borderless app mode + Brave Shields AdBlock + an isolated Slumber profile.

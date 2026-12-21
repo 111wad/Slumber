@@ -1,17 +1,11 @@
 import Foundation
 
-/// Version labels shown in Settings (Slumber's at the top right, Spontrol's in its own Settings tab).
+/// Version label shown at the top right of Settings: `MARKETING_VERSION` (and the build number
+/// `CURRENT_PROJECT_VERSION`) in the Xcode project.
 ///
-/// - Slumber's version is `MARKETING_VERSION` (and the build number `CURRENT_PROJECT_VERSION`) in the Xcode project.
-/// - The Spontrol version is `spotifyConsoleVersion` below.
-///
-/// The `.githooks/pre-commit` hook raises the patch number of Slumber's version and the build number on every commit,
-/// and the Spontrol version on commits that change Spontrol files. A version edited by hand in the
-/// commit (e.g. `0.2.0` for a bigger update) is kept as is.
+/// The `.githooks/pre-commit` hook raises the patch number and the build number on every commit. A version edited by
+/// hand in the commit (e.g. `1.1.0` for a bigger update) is kept as is.
 nonisolated enum SlumberVersion {
-    /// Spontrol (formerly Spotify Console) module version. Keep it on one line: the pre-commit hook edits it in place.
-    static let spotifyConsoleVersion = "1.0.0"
-
     /// `CFBundleShortVersionString`, e.g. `0.1.0`.
     static var marketing: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
