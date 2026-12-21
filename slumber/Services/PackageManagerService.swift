@@ -33,7 +33,6 @@ enum SupportedAppGroup: String, Equatable, Sendable {
 
 enum AppDetectionTrigger: Equatable, Sendable {
     case firstLaunch
-    case appUpdated(previousVersion: String, currentVersion: String)
     case manual
 }
 
@@ -250,13 +249,13 @@ final class PackageManagerService {
         Self.inspectInstallDirectory(effectiveInstallDirectoryPath)
     }
 
-    /// Result and state of the app detection window (first launch and after each update).
+    /// Result and state of the app detection window (first launch, or when the user asks for it).
     var lastSeenAppVersion: String?
     var initialScanEntries: [SupportedAppScanEntry] = []
     var isShowingDetectionModal: Bool = false
     var appDetectionTrigger: AppDetectionTrigger?
 
-    /// Newer versions found when clicking "Check for Updates."
+    /// Newer package versions found by "Check for Package Updates" (not Slumber itself).
     var availableUpdates: [ManagedPackageID: String] = [:]
     var isCheckingUpdates: Bool = false
 
@@ -282,17 +281,10 @@ final class PackageManagerService {
         refreshLocalStatus()
     }
 
-    /// Returns the reason for showing the detection popup at startup:
-    /// only on first launch or when the Slumber version/build changes.
+    /// Only the very first launch searches for apps and updates on its own; every later search is ordered
+    /// by the user (Package Manager or Quick Start Guide). Updating Slumber does not count as a first launch.
     var pendingStartupDetectionTrigger: AppDetectionTrigger? {
-        let current = Self.currentAppVersionIdentifier
-        guard let previous = lastSeenAppVersion, !previous.isEmpty else {
-            return .firstLaunch
-        }
-        guard previous != current else {
-            return nil
-        }
-        return .appUpdated(previousVersion: previous, currentVersion: current)
+        (lastSeenAppVersion ?? "").isEmpty ? .firstLaunch : nil
     }
 
     private nonisolated struct LocalStatusSnapshot: Sendable {

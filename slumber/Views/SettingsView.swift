@@ -11,16 +11,12 @@ enum SettingsFocusItem: Equatable, Hashable, Sendable {
     case requestAccessibility
     case openControllerSettings
     case cycleControllerLayout
-    case cycleSteamHomeButton
     case restartControllerDetection
     case openQuickStartGuide
     case chooseInstallDirectory
     case resetInstallDirectory
-    case syncToICloud
-    case importFromICloud
     case exportManualJSON
     case importManualJSON
-    case revealICloudFolder
     case cycleUpdateFrequency
     case checkForUpdatesNow
     case installUpdate
@@ -75,7 +71,7 @@ struct SettingsView: View {
                             windowSection
                             controllerSection
                             storageSection
-                            cloudSyncSection
+                            backupSection
                             updatesSection
                         }
                         .frame(maxWidth: 980, alignment: .leading)
@@ -118,7 +114,6 @@ struct SettingsView: View {
         .onAppear {
             accessibilityControl.refreshPermissionStatus()
             displayModeManager.refreshDisplayState()
-            profileStore.refreshICloudStatus()
         }
     }
 
@@ -218,7 +213,6 @@ struct SettingsView: View {
                         withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                             settings.appLanguage = settings.appLanguage.next
                             displayModeManager.refreshDisplayState()
-                            profileStore.refreshICloudStatus()
                         }
                     }
                 ) {
@@ -230,7 +224,6 @@ struct SettingsView: View {
                                 withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                                     settings.appLanguage = lang
                                     displayModeManager.refreshDisplayState()
-                                    profileStore.refreshICloudStatus()
                                 }
                             } label: {
                                 Text(lang.displayName)
@@ -567,26 +560,6 @@ struct SettingsView: View {
                 SlumberHairlineDivider(theme: theme)
 
                 settingsRow(
-                    title: tr("Home Button in Steam", "Botón Home en Steam"),
-                    subtitle: steamHomeButtonSubtitle,
-                    systemImage: "house.circle.fill",
-                    focusTarget: .cycleSteamHomeButton,
-                    action: {
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                            settings.steamHomeButtonBehavior = settings.steamHomeButtonBehavior.next
-                        }
-                    }
-                ) {
-                    actionCapsule(
-                        title: settings.steamHomeButtonBehavior.label,
-                        isFocused: focusedItem == .cycleSteamHomeButton
-                    )
-                }
-                .id(SettingsFocusItem.cycleSteamHomeButton)
-
-                SlumberHairlineDivider(theme: theme)
-
-                settingsRow(
                     title: tr("Restart Controller Detection", "Reiniciar detección del mando"),
                     subtitle: tr(
                         "Restarts Slumber's GameController callbacks, HID monitor, and a short wireless discovery.",
@@ -633,28 +606,6 @@ struct SettingsView: View {
             }
             .padding(6)
             .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)
-        }
-    }
-
-    private var steamHomeButtonSubtitle: String {
-        let home = buttonName(.home)
-        guard settings.captureHomeButton else {
-            return tr(
-                "\(home) is left to macOS (Controllers → Home: macOS), so Slumber does not use it in Steam.",
-                "\(home) queda para macOS (Mandos → Home: macOS), así que Slumber no lo usa en Steam."
-            )
-        }
-        switch settings.steamHomeButtonBehavior {
-        case .returnToSlumber:
-            return tr(
-                "\(home) always returns to the Hub, also with Steam in front or minimized.",
-                "\(home) siempre vuelve al Hub, también con Steam delante o minimizado."
-            )
-        case .steamFirst:
-            return tr(
-                "A short press stays in Steam · hold \(home) to return · with Steam minimized it returns right away.",
-                "Pulsación corta para Steam · mantén \(home) para volver · con Steam minimizado vuelve al momento."
-            )
         }
     }
 
@@ -756,58 +707,11 @@ struct SettingsView: View {
         }
     }
 
-    private var cloudSyncSection: some View {
+    private var backupSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle(tr("Full Backup (JSON) & Cloud", "Copia completa (JSON) y futura nube"), systemImage: "externaldrive.badge.icloud")
+            sectionTitle(tr("Full Backup (JSON)", "Copia completa (JSON)"), systemImage: "externaldrive.fill")
 
             VStack(spacing: 2) {
-                settingsRow(
-                    title: tr("Save Configuration to iCloud Drive", "Guardar configuración en iCloud Drive"),
-                    subtitle: profileStore.lastSyncSummary,
-                    systemImage: "icloud.and.arrow.up.fill",
-                    focusTarget: .syncToICloud,
-                    action: {
-                        let message = profileStore.exportToICloudDrive(
-                            settings: settings,
-                            customApps: packageManager.customApps
-                        )
-                        onShowToast(message)
-                    }
-                ) {
-                    actionCapsule(
-                        title: profileStore.isICloudDriveAvailable ? tr("Save", "Guardar") : tr("Unavail.", "No disp."),
-                        isFocused: focusedItem == .syncToICloud
-                    )
-                }
-                .id(SettingsFocusItem.syncToICloud)
-
-                SlumberHairlineDivider(theme: theme)
-
-                settingsRow(
-                    title: tr("Restore from iCloud Drive", "Restaurar desde iCloud Drive"),
-                    subtitle: tr(
-                        "Imports themes, preferences, Dock order, covers, controller profiles, and custom apps from iCloud Drive/Slumber",
-                        "Importa paletas, preferencias, orden del Dock, carátulas, perfiles de mando y apps propias desde iCloud Drive/Slumber"
-                    ),
-                    systemImage: "icloud.and.arrow.down.fill",
-                    focusTarget: .importFromICloud,
-                    action: {
-                        let message = profileStore.importFromICloudDrive(
-                            into: settings,
-                            packageManager: packageManager
-                        )
-                        onShowToast(message)
-                    }
-                ) {
-                    actionCapsule(
-                        title: tr("Restore", "Restaurar"),
-                        isFocused: focusedItem == .importFromICloud
-                    )
-                }
-                .id(SettingsFocusItem.importFromICloud)
-
-                SlumberHairlineDivider(theme: theme)
-
                 settingsRow(
                     title: tr("Export Full Configuration (JSON)", "Exportar toda la configuración (JSON)"),
                     subtitle: tr(
@@ -837,8 +741,8 @@ struct SettingsView: View {
                 settingsRow(
                     title: tr("Import Full Configuration (JSON)", "Importar configuración completa (JSON)"),
                     subtitle: tr(
-                        "Restores a slumber-config.json file (compatible with v1–v4 backups; automatic cloud sync coming later)",
-                        "Restaura un archivo slumber-config.json (compatible con copias v1–v4; la nube automática llegará más adelante)"
+                        "Restores a slumber-config.json file (compatible with v1–v4 backups)",
+                        "Restaura un archivo slumber-config.json (compatible con copias v1–v4)"
                     ),
                     systemImage: "square.and.arrow.down.fill",
                     focusTarget: .importManualJSON,
@@ -857,24 +761,6 @@ struct SettingsView: View {
                     )
                 }
                 .id(SettingsFocusItem.importManualJSON)
-
-                SlumberHairlineDivider(theme: theme)
-
-                settingsRow(
-                    title: tr("Open Slumber Folder in iCloud Drive", "Abrir carpeta Slumber en iCloud Drive"),
-                    subtitle: tr("Reveals the sync folder in Finder", "Muestra la carpeta de sincronización en Finder"),
-                    systemImage: "folder.fill",
-                    focusTarget: .revealICloudFolder,
-                    action: {
-                        profileStore.revealICloudFolderInFinder()
-                    }
-                ) {
-                    actionCapsule(
-                        title: "Finder",
-                        isFocused: focusedItem == .revealICloudFolder
-                    )
-                }
-                .id(SettingsFocusItem.revealICloudFolder)
             }
             .padding(6)
             .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)
@@ -885,11 +771,11 @@ struct SettingsView: View {
 
     private var updatesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle(tr("Updates", "Actualizaciones"), systemImage: "arrow.triangle.2.circlepath")
+            sectionTitle(tr("Slumber Updates", "Actualizaciones de Slumber"), systemImage: "arrow.triangle.2.circlepath")
 
             VStack(spacing: 2) {
                 settingsRow(
-                    title: tr("Check for Updates Automatically", "Buscar actualizaciones automáticamente"),
+                    title: tr("Check for Slumber Updates Automatically", "Buscar actualizaciones de Slumber automáticamente"),
                     subtitle: tr(
                         "Looks for new releases on \(SlumberUpdateService.repositoryLabel) · Last check: \(lastUpdateCheckText)",
                         "Busca nuevas versiones en \(SlumberUpdateService.repositoryLabel) · Última comprobación: \(lastUpdateCheckText)"
@@ -912,7 +798,7 @@ struct SettingsView: View {
                 SlumberHairlineDivider(theme: theme)
 
                 settingsRow(
-                    title: tr("Check for Updates Now", "Buscar actualizaciones ahora"),
+                    title: tr("Check for Slumber Updates Now", "Buscar actualizaciones de Slumber ahora"),
                     subtitle: updateStatusText,
                     systemImage: "arrow.clockwise.circle.fill",
                     focusTarget: .checkForUpdatesNow,

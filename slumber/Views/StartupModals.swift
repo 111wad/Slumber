@@ -35,8 +35,6 @@ struct AppDetectionModalView: View {
         switch trigger {
         case .firstLaunch:
             tr("Welcome to Slumber", "Bienvenido a Slumber")
-        case .appUpdated(_, let current):
-            tr("Slumber Updated · v\(current)", "Slumber actualizado · v\(current)")
         case .manual:
             tr("Detected Compatible Apps", "Apps compatibles detectadas")
         }
@@ -50,15 +48,10 @@ struct AppDetectionModalView: View {
                 "Detected \(detected) of \(entries.count) options on your Mac (without scanning your drive). Nothing is preinstalled: pick the ones you want.",
                 "Detectadas \(detected) de \(entries.count) opciones en tu Mac (sin escanear el disco). Ninguna app se instala de fábrica: elige las que quieras."
             )
-        case .appUpdated(let previous, _):
-            return tr(
-                "Updated from \(previous). Detected \(detected) of \(entries.count) compatible options on your Mac.",
-                "Actualizado desde \(previous). Detectadas \(detected) de \(entries.count) opciones compatibles en tu Mac."
-            )
         case .manual:
             return tr(
-                "Instant check via LaunchServices: \(detected) of \(entries.count) ready. Only appears automatically on first launch or after an update.",
-                "Comprobación instantánea vía LaunchServices: \(detected) de \(entries.count) listas. Solo aparece automáticamente al instalar o actualizar."
+                "Instant check via LaunchServices: \(detected) of \(entries.count) ready. Only appears automatically on first launch.",
+                "Comprobación instantánea vía LaunchServices: \(detected) de \(entries.count) listas. Solo aparece automáticamente en el primer inicio."
             )
         }
     }

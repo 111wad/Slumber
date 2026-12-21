@@ -181,8 +181,8 @@ struct PackagesView: View {
             VStack(spacing: 2) {
                 packageRow(
                     title: packageManager.isCheckingUpdates
-                        ? tr("Checking for updates…", "Buscando actualizaciones…")
-                        : tr("Check for Updates", "Buscar actualizaciones"),
+                        ? tr("Checking for package updates…", "Buscando actualizaciones de paquetes…")
+                        : tr("Check for Package Updates", "Buscar actualizaciones de paquetes"),
                     subtitle: tr(
                         "Quickly checks for newer releases of your installed apps (Plex HTPC, Plex Server, VacuumTube, Spotifast, and Infuse)",
                         "Comprueba rápidamente si hay versiones nuevas para tus apps instaladas (Plex HTPC, Plex Server, VacuumTube, Spotifast e Infuse)"

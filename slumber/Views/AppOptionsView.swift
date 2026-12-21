@@ -29,6 +29,28 @@ struct AppOptionsView: View {
 
     private var theme: SlumberTheme { settings.theme }
 
+    private var steamHomeButtonSubtitle: String {
+        let home = buttonName(.home)
+        guard settings.captureHomeButton else {
+            return tr(
+                "\(home) is left to macOS (Controllers → Home: macOS), so Slumber does not use it in Steam.",
+                "\(home) queda para macOS (Mandos → Home: macOS), así que Slumber no lo usa en Steam."
+            )
+        }
+        switch settings.steamHomeButtonBehavior {
+        case .returnToSlumber:
+            return tr(
+                "\(home) always returns to the Hub, also with Steam in front or minimized.",
+                "\(home) siempre vuelve al Hub, también con Steam delante o minimizado."
+            )
+        case .steamFirst:
+            return tr(
+                "A short press stays in Steam · hold \(home) to return · with Steam minimized it returns right away.",
+                "Pulsación corta para Steam · mantén \(home) para volver · con Steam minimizado vuelve al momento."
+            )
+        }
+    }
+
     private var actions: [AppOptionActionItem] {
         var result: [AppOptionActionItem]
         switch item.action {
@@ -375,6 +397,36 @@ struct AppOptionsView: View {
                 ),
             ]
 
+        case .launchExternal(.steamBigPicture):
+            result = [
+                AppOptionActionItem(
+                    id: 0,
+                    title: tr("\(buttonName(.home)) Button in Steam", "Botón \(buttonName(.home)) en Steam"),
+                    subtitle: steamHomeButtonSubtitle,
+                    systemImage: "house.circle.fill",
+                    trailingLabel: settings.steamHomeButtonBehavior.label,
+                    perform: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                            settings.steamHomeButtonBehavior = settings.steamHomeButtonBehavior.next
+                        }
+                    }
+                ),
+                AppOptionActionItem(
+                    id: 1,
+                    title: tr("Open \(item.title)", "Abrir \(item.title)"),
+                    subtitle: tr(
+                        "Strict passthrough mode: Slumber never interferes with Steam Input or games",
+                        "Modo passthrough estricto: Slumber no interfiere con Steam Input ni juegos"
+                    ),
+                    systemImage: "play.fill",
+                    trailingLabel: tr("Open", "Abrir"),
+                    perform: {
+                        onClose()
+                        onOpenApp()
+                    }
+                ),
+            ]
+
         case .launchCustomApp(let customApp):
             result = [
                 AppOptionActionItem(
@@ -424,12 +476,7 @@ struct AppOptionsView: View {
                 AppOptionActionItem(
                     id: 0,
                     title: tr("Open \(item.title)", "Abrir \(item.title)"),
-                    subtitle: item.action == .launchExternal(.steamBigPicture)
-                        ? tr(
-                            "Strict passthrough mode: Slumber never interferes with Steam Input or games",
-                            "Modo passthrough estricto: Slumber no interfiere con Steam Input ni juegos"
-                        )
-                        : tr("Direct shortcut from Slumber", "Acceso directo desde Slumber"),
+                    subtitle: tr("Direct shortcut from Slumber", "Acceso directo desde Slumber"),
                     systemImage: "play.fill",
                     trailingLabel: tr("Open", "Abrir"),
                     perform: {

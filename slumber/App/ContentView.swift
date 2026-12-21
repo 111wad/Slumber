@@ -690,8 +690,7 @@ struct ContentView: View {
         if !settings.hasCompletedOnboarding {
             presentOnboarding()
         } else if let trigger = packageManager.pendingStartupDetectionTrigger {
-            launcher.refreshInstalledApps()
-            packageManager.presentDetectionModal(trigger: trigger)
+            presentDetection(trigger)
         }
     }
 
@@ -718,10 +717,18 @@ struct ContentView: View {
             // Finishing leads to the app picker; skipping keeps the old first-launch behavior.
             let trigger = packageManager.pendingStartupDetectionTrigger ?? (finished ? .manual : nil)
             guard let trigger else { return }
-            launcher.refreshInstalledApps()
             withAnimation(.easeOut(duration: 0.2)) {
-                packageManager.presentDetectionModal(trigger: trigger)
+                presentDetection(trigger)
             }
+        }
+    }
+
+    /// Shows the app detection modal. On the first launch it also searches for package updates once.
+    private func presentDetection(_ trigger: AppDetectionTrigger) {
+        launcher.refreshInstalledApps()
+        packageManager.presentDetectionModal(trigger: trigger)
+        if trigger == .firstLaunch {
+            Task { await packageManager.checkForUpdates() }
         }
     }
 
@@ -1060,8 +1067,8 @@ struct ContentView: View {
     private func configureUpdates() {
         updateService.onUpdateFound = { release in
             showToast(tr(
-                "Slumber \(release.version) is available · Settings → Updates",
-                "Slumber \(release.version) está disponible · Ajustes → Actualizaciones"
+                "Slumber \(release.version) is available · Settings → Slumber Updates",
+                "Slumber \(release.version) está disponible · Ajustes → Actualizaciones de Slumber"
             ))
         }
         updateService.startAutomaticChecks(frequency: settings.updateCheckFrequency)
@@ -1274,6 +1281,7 @@ struct ContentView: View {
         switch item.action {
         case .launchExternal(.plex): launcher.isPlexHTPCInstalled ? 5 : 4
         case .openYouTubeTV, .openSpotify, .launchExternal(.infuse): 4
+        case .launchExternal(.steamBigPicture): 2
         case .launchCustomApp: 3
         default: 1
         }
@@ -1407,6 +1415,17 @@ struct ContentView: View {
                     settings.infuseGyroMouseEnabled.toggle()
                 }
             case 3:
+                closeAppOptions()
+                activateHubItem(item)
+            default: break
+            }
+        case .launchExternal(.steamBigPicture):
+            switch index {
+            case 0:
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                    settings.steamHomeButtonBehavior = settings.steamHomeButtonBehavior.next
+                }
+            case 1:
                 closeAppOptions()
                 activateHubItem(item)
             default: break
@@ -2072,7 +2091,6 @@ struct ContentView: View {
                     withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                         settings.appLanguage = settings.appLanguage.next
                         displayModeManager.refreshDisplayState()
-                        profileStore.refreshICloudStatus()
                     }
                     return .cycleLanguage
                 }()
@@ -2169,7 +2187,7 @@ struct ContentView: View {
         case .cycleControllerLayout:
             switch direction {
             case .up: .openControllerSettings
-            case .down: .cycleSteamHomeButton
+            case .down: .restartControllerDetection
             case .left, .right:
                 {
                     withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
@@ -2178,21 +2196,9 @@ struct ContentView: View {
                     return .cycleControllerLayout
                 }()
             }
-        case .cycleSteamHomeButton:
-            switch direction {
-            case .up: .cycleControllerLayout
-            case .down: .restartControllerDetection
-            case .left, .right:
-                {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                        settings.steamHomeButtonBehavior = settings.steamHomeButtonBehavior.next
-                    }
-                    return .cycleSteamHomeButton
-                }()
-            }
         case .restartControllerDetection:
             switch direction {
-            case .up: .cycleSteamHomeButton
+            case .up: .cycleControllerLayout
             case .down: .openQuickStartGuide
             case .left, .right: .restartControllerDetection
             }
@@ -2205,48 +2211,30 @@ struct ContentView: View {
         case .chooseInstallDirectory:
             switch direction {
             case .up: .openQuickStartGuide
-            case .down: settings.customPackageInstallDirectoryPath != nil ? .resetInstallDirectory : .syncToICloud
+            case .down: settings.customPackageInstallDirectoryPath != nil ? .resetInstallDirectory : .exportManualJSON
             case .left, .right: .chooseInstallDirectory
             }
         case .resetInstallDirectory:
             switch direction {
             case .up: .chooseInstallDirectory
-            case .down: .syncToICloud
-            case .left, .right: .resetInstallDirectory
-            }
-        case .syncToICloud:
-            switch direction {
-            case .up: settings.customPackageInstallDirectoryPath != nil ? .resetInstallDirectory : .chooseInstallDirectory
-            case .down: .importFromICloud
-            case .left, .right: .syncToICloud
-            }
-        case .importFromICloud:
-            switch direction {
-            case .up: .syncToICloud
             case .down: .exportManualJSON
-            case .left, .right: .importFromICloud
+            case .left, .right: .resetInstallDirectory
             }
         case .exportManualJSON:
             switch direction {
-            case .up: .importFromICloud
+            case .up: settings.customPackageInstallDirectoryPath != nil ? .resetInstallDirectory : .chooseInstallDirectory
             case .down: .importManualJSON
             case .left, .right: .exportManualJSON
             }
         case .importManualJSON:
             switch direction {
             case .up: .exportManualJSON
-            case .down: .revealICloudFolder
-            case .left, .right: .importManualJSON
-            }
-        case .revealICloudFolder:
-            switch direction {
-            case .up: .importManualJSON
             case .down: .cycleUpdateFrequency
-            case .left, .right: .revealICloudFolder
+            case .left, .right: .importManualJSON
             }
         case .cycleUpdateFrequency:
             switch direction {
-            case .up: .revealICloudFolder
+            case .up: .importManualJSON
             case .down: .checkForUpdatesNow
             case .left, .right:
                 {
@@ -2282,7 +2270,6 @@ struct ContentView: View {
             withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                 settings.appLanguage = settings.appLanguage.next
                 displayModeManager.refreshDisplayState()
-                profileStore.refreshICloudStatus()
             }
         case .palette(let palette):
             withAnimation(.easeInOut(duration: 0.35)) {
@@ -2314,10 +2301,6 @@ struct ContentView: View {
             withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                 settings.controllerLayout = settings.controllerLayout.next
             }
-        case .cycleSteamHomeButton:
-            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                settings.steamHomeButtonBehavior = settings.steamHomeButtonBehavior.next
-            }
         case .openQuickStartGuide:
             presentOnboarding()
         case .restartControllerDetection:
@@ -2340,18 +2323,6 @@ struct ContentView: View {
             settings.customPackageInstallDirectoryPath = nil
             settingsFocusedItem = .chooseInstallDirectory
             showToast(tr("Installation folder reset to /Applications.", "Carpeta de instalación restablecida a /Applications."))
-        case .syncToICloud:
-            let message = profileStore.exportToICloudDrive(
-                settings: settings,
-                customApps: packageManager.customApps
-            )
-            showToast(message)
-        case .importFromICloud:
-            let message = profileStore.importFromICloudDrive(
-                into: settings,
-                packageManager: packageManager
-            )
-            showToast(message)
         case .exportManualJSON:
             if let message = profileStore.exportJSONWithSavePanel(
                 settings: settings,
@@ -2366,8 +2337,6 @@ struct ContentView: View {
             ) {
                 showToast(message)
             }
-        case .revealICloudFolder:
-            profileStore.revealICloudFolderInFinder()
         case .cycleUpdateFrequency:
             withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                 settings.updateCheckFrequency = settings.updateCheckFrequency.next

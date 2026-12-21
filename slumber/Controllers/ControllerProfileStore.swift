@@ -961,7 +961,6 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
     var controllerLayout: String? = nil
     var packageInstallDirectoryPath: String? = nil
     var youtubeAdBlockerEnabled: Bool
-    var autoSyncICloud: Bool? = nil
     var activeProfileID: String? = nil
     var customApps: [CustomHubApp]
     var controllerProfiles: [ControllerProfile]
@@ -992,7 +991,6 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         controllerLayout: String? = nil,
         packageInstallDirectoryPath: String? = nil,
         youtubeAdBlockerEnabled: Bool,
-        autoSyncICloud: Bool? = nil,
         activeProfileID: String? = nil,
         customApps: [CustomHubApp],
         controllerProfiles: [ControllerProfile],
@@ -1022,7 +1020,6 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.controllerLayout = controllerLayout
         self.packageInstallDirectoryPath = packageInstallDirectoryPath
         self.youtubeAdBlockerEnabled = youtubeAdBlockerEnabled
-        self.autoSyncICloud = autoSyncICloud
         self.activeProfileID = activeProfileID
         self.customApps = customApps
         self.controllerProfiles = controllerProfiles
@@ -1055,7 +1052,6 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.controllerLayout = try c.decodeIfPresent(String.self, forKey: .controllerLayout)
         self.packageInstallDirectoryPath = try c.decodeIfPresent(String.self, forKey: .packageInstallDirectoryPath)
         self.youtubeAdBlockerEnabled = try c.decodeIfPresent(Bool.self, forKey: .youtubeAdBlockerEnabled) ?? true
-        self.autoSyncICloud = try c.decodeIfPresent(Bool.self, forKey: .autoSyncICloud)
         self.activeProfileID = try c.decodeIfPresent(String.self, forKey: .activeProfileID)
         self.customApps = try c.decodeIfPresent([CustomHubApp].self, forKey: .customApps) ?? []
         self.controllerProfiles = try c.decodeIfPresent([ControllerProfile].self, forKey: .controllerProfiles) ?? []
@@ -1067,59 +1063,17 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
 @Observable
 final class ControllerProfileStore {
     private static let profilesKey = "slumber.controllerProfiles.v1"
-    private static let autoSyncKey = "slumber.autoSyncICloudDrive"
 
     var profiles: [ControllerProfile] = []
     var activeProfileID: String = ControllerProfile.fallbackProfile.id
-    var isICloudDriveAvailable: Bool = false
-    var autoSyncICloud: Bool {
-        didSet {
-            UserDefaults.standard.set(autoSyncICloud, forKey: Self.autoSyncKey)
-        }
-    }
-    var lastSyncSummary: String = tr("Not synced yet", "Sin sincronizar aún")
-
     @ObservationIgnored var onActiveProfileChanged: ((ControllerProfile) -> Void)?
 
     var activeProfile: ControllerProfile {
         profiles.first(where: { $0.id == activeProfileID }) ?? ControllerProfile.fallbackProfile
     }
 
-    var iCloudFolderURL: URL {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        return home
-            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
-            .appendingPathComponent("Slumber", isDirectory: true)
-    }
-
-    var iCloudConfigFileURL: URL {
-        iCloudFolderURL.appendingPathComponent("slumber-config.json")
-    }
-
     init() {
-        if UserDefaults.standard.object(forKey: Self.autoSyncKey) != nil {
-            self.autoSyncICloud = UserDefaults.standard.bool(forKey: Self.autoSyncKey)
-        } else {
-            self.autoSyncICloud = true
-        }
         loadProfiles()
-        refreshICloudStatus()
-    }
-
-    func refreshICloudStatus() {
-        let cloudDocsRoot = iCloudFolderURL.deletingLastPathComponent()
-        isICloudDriveAvailable = FileManager.default.fileExists(atPath: cloudDocsRoot.path)
-
-        if FileManager.default.fileExists(atPath: iCloudConfigFileURL.path),
-           let attrs = try? FileManager.default.attributesOfItem(atPath: iCloudConfigFileURL.path),
-           let modDate = attrs[.modificationDate] as? Date {
-            let formatted = modDate.formatted(date: .abbreviated, time: .shortened)
-            lastSyncSummary = tr("Last iCloud Drive backup: \(formatted)", "Última copia en iCloud Drive: \(formatted)")
-        } else if isICloudDriveAvailable {
-            lastSyncSummary = tr("iCloud Drive available · No export file yet", "iCloud Drive disponible · Aún sin archivo exportado")
-        } else {
-            lastSyncSummary = tr("iCloud Drive not found on this Mac (you can use a local JSON file)", "iCloud Drive no detectado en este Mac (puedes usar JSON local)")
-        }
     }
 
     /// Selects (or automatically creates) the profile for the connected controller.
@@ -1236,42 +1190,7 @@ final class ControllerProfileStore {
         onActiveProfileChanged?(activeProfile)
     }
 
-    // MARK: - iCloud Drive & Manual JSON Export / Import
-
-    @discardableResult
-    func exportToICloudDrive(
-        settings: AppSettingsStore,
-        customApps: [CustomHubApp]
-    ) -> String {
-        refreshICloudStatus()
-        guard isICloudDriveAvailable else {
-            lastSyncSummary = tr("iCloud Drive is not available on this Mac.", "iCloud Drive no está disponible en este Mac.")
-            return lastSyncSummary
-        }
-
-        do {
-            try FileManager.default.createDirectory(at: iCloudFolderURL, withIntermediateDirectories: true)
-            let data = try encodeDocument(settings: settings, customApps: customApps)
-            try data.write(to: iCloudConfigFileURL, options: .atomic)
-            let formatted = Date().formatted(date: .abbreviated, time: .shortened)
-            lastSyncSummary = tr("Synced to iCloud Drive/Slumber (\(formatted))", "Sincronizado en iCloud Drive/Slumber (\(formatted))")
-            return tr("Settings and profiles saved to iCloud Drive/Slumber/slumber-config.json", "Configuración y perfiles guardados en iCloud Drive/Slumber/slumber-config.json")
-        } catch {
-            lastSyncSummary = tr("Could not save to iCloud Drive: \(error.localizedDescription)", "Error al guardar en iCloud Drive: \(error.localizedDescription)")
-            return lastSyncSummary
-        }
-    }
-
-    func importFromICloudDrive(
-        into settings: AppSettingsStore,
-        packageManager: PackageManagerService
-    ) -> String {
-        refreshICloudStatus()
-        guard FileManager.default.fileExists(atPath: iCloudConfigFileURL.path) else {
-            return tr("No slumber-config.json file exists in iCloud Drive/Slumber yet.", "No existe todavía ningún archivo slumber-config.json en iCloud Drive/Slumber.")
-        }
-        return importDocument(from: iCloudConfigFileURL, into: settings, packageManager: packageManager)
-    }
+    // MARK: - JSON Export / Import
 
     func exportJSONWithSavePanel(
         settings: AppSettingsStore,
@@ -1307,15 +1226,6 @@ final class ControllerProfileStore {
         return importDocument(from: source, into: settings, packageManager: packageManager)
     }
 
-    func revealICloudFolderInFinder() {
-        try? FileManager.default.createDirectory(at: iCloudFolderURL, withIntermediateDirectories: true)
-        if FileManager.default.fileExists(atPath: iCloudConfigFileURL.path) {
-            NSWorkspace.shared.activateFileViewerSelecting([iCloudConfigFileURL])
-        } else {
-            NSWorkspace.shared.open(iCloudFolderURL)
-        }
-    }
-
     // MARK: - Private Persistence
 
     private func encodeDocument(
@@ -1348,7 +1258,6 @@ final class ControllerProfileStore {
             controllerLayout: settings.controllerLayout.rawValue,
             packageInstallDirectoryPath: settings.customPackageInstallDirectoryPath,
             youtubeAdBlockerEnabled: settings.youtubeAdBlockerEnabled,
-            autoSyncICloud: autoSyncICloud,
             activeProfileID: activeProfileID,
             customApps: customApps,
             controllerProfiles: profiles,
@@ -1438,9 +1347,6 @@ final class ControllerProfileStore {
                 settings.customPackageInstallDirectoryPath = installDir
                 packageManager.customInstallDirectoryPath = settings.customPackageInstallDirectoryPath
             }
-            if let autoSync = doc.autoSyncICloud {
-                autoSyncICloud = autoSync
-            }
 
             if !doc.controllerProfiles.isEmpty {
                 profiles = doc.controllerProfiles
@@ -1456,7 +1362,6 @@ final class ControllerProfileStore {
 
             let customResult = packageManager.replaceCustomApps(doc.customApps)
             let importedCoversCount = doc.customCovers.map { HubCoverStore.shared.importBackup($0) } ?? 0
-            refreshICloudStatus()
             let skippedNote = customResult.skippedMissing > 0
                 ? tr(" (\(customResult.skippedMissing) custom app(s) not installed on this Mac)", " (\(customResult.skippedMissing) app(s) propia(s) no instalada(s) en este Mac)")
                 : ""

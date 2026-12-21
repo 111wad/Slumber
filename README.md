@@ -46,7 +46,7 @@
 - **Package Manager:** Native download, installation, update detection, and custom install directory support (including external APFS/HFS+ drives) for living-room apps.
 
 ### Portable Configuration
-- **Full JSON Backup & Restore:** Export and import all themes, dock layout, custom apps, controller profiles/macros, and dark/light custom cover art (OAuth credentials are never exported and stay in macOS Keychain). Manual iCloud Drive backup supported.
+- **Full JSON Backup & Restore:** Export and import all themes, dock layout, custom apps, controller profiles/macros, and dark/light custom cover art (OAuth credentials are never exported and stay in macOS Keychain).
 
 ---
 
