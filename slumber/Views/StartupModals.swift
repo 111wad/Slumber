@@ -97,7 +97,7 @@ struct AppDetectionModalView: View {
                                 )
 
                                 sectionBlock(
-                                    title: tr("Music · Spotify (Premium)", "Música · Spotify (Premium)"),
+                                    title: tr("Music · Spotify (Free & Premium)", "Música · Spotify (Free y Premium)"),
                                     systemImage: "waveform",
                                     note: tr(
                                         "Native console UI inside Slumber + optional background audio engine (never modifies your apps).",

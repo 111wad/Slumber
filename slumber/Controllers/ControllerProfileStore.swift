@@ -954,6 +954,7 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
     var isSpotifyModuleInstalled: Bool? = nil
     var spotifyAudioReceiver: String? = nil
     var spotifyClientID: String? = nil
+    var spotifyLocalModeEnabled: Bool? = nil
     var packageInstallDirectoryPath: String? = nil
     var youtubeAdBlockerEnabled: Bool
     var autoSyncICloud: Bool? = nil
@@ -980,6 +981,7 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         isSpotifyModuleInstalled: Bool? = nil,
         spotifyAudioReceiver: String? = nil,
         spotifyClientID: String? = nil,
+        spotifyLocalModeEnabled: Bool? = nil,
         packageInstallDirectoryPath: String? = nil,
         youtubeAdBlockerEnabled: Bool,
         autoSyncICloud: Bool? = nil,
@@ -1005,6 +1007,7 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.isSpotifyModuleInstalled = isSpotifyModuleInstalled
         self.spotifyAudioReceiver = spotifyAudioReceiver
         self.spotifyClientID = spotifyClientID
+        self.spotifyLocalModeEnabled = spotifyLocalModeEnabled
         self.packageInstallDirectoryPath = packageInstallDirectoryPath
         self.youtubeAdBlockerEnabled = youtubeAdBlockerEnabled
         self.autoSyncICloud = autoSyncICloud
@@ -1033,6 +1036,7 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.isSpotifyModuleInstalled = try c.decodeIfPresent(Bool.self, forKey: .isSpotifyModuleInstalled)
         self.spotifyAudioReceiver = try c.decodeIfPresent(String.self, forKey: .spotifyAudioReceiver)
         self.spotifyClientID = try c.decodeIfPresent(String.self, forKey: .spotifyClientID)
+        self.spotifyLocalModeEnabled = try c.decodeIfPresent(Bool.self, forKey: .spotifyLocalModeEnabled)
         self.packageInstallDirectoryPath = try c.decodeIfPresent(String.self, forKey: .packageInstallDirectoryPath)
         self.youtubeAdBlockerEnabled = try c.decodeIfPresent(Bool.self, forKey: .youtubeAdBlockerEnabled) ?? true
         self.autoSyncICloud = try c.decodeIfPresent(Bool.self, forKey: .autoSyncICloud)
@@ -1321,6 +1325,7 @@ final class ControllerProfileStore {
             isSpotifyModuleInstalled: settings.isSpotifyModuleInstalled,
             spotifyAudioReceiver: settings.spotifyAudioReceiver?.rawValue,
             spotifyClientID: settings.spotifyClientID.isEmpty ? nil : settings.spotifyClientID,
+            spotifyLocalModeEnabled: settings.spotifyLocalModeEnabled ? true : nil,
             packageInstallDirectoryPath: settings.customPackageInstallDirectoryPath,
             youtubeAdBlockerEnabled: settings.youtubeAdBlockerEnabled,
             autoSyncICloud: autoSyncICloud,
@@ -1393,6 +1398,9 @@ final class ControllerProfileStore {
             }
             if let importedClientID = doc.spotifyClientID {
                 settings.spotifyClientID = importedClientID
+            }
+            if let localMode = doc.spotifyLocalModeEnabled {
+                settings.spotifyLocalModeEnabled = localMode
             }
             if let installDir = doc.packageInstallDirectoryPath {
                 settings.customPackageInstallDirectoryPath = installDir

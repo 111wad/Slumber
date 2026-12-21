@@ -538,6 +538,7 @@ final class AppSettingsStore {
     private static let spotifyModuleInstalledKey = "slumber.spotifyModuleInstalled"
     private static let spotifyClientIDKey = "slumber.spotifyClientID"
     private static let spotifyAudioReceiverKey = "slumber.spotifyAudioReceiver"
+    private static let spotifyLocalModeKey = "slumber.spotifyLocalModeEnabled"
     private static let packageInstallDirectoryKey = "slumber.packageInstallDirectoryPath"
     private static let displayModeKey = "slumber.displayModePreference"
     private static let forceExternalFullScreenKey = "slumber.forceExternalAppsFullScreen"
@@ -637,7 +638,7 @@ final class AppSettingsStore {
         }
     }
 
-    /// Optional Spotify Console module (Premium, 0 MB extra). It is not installed by default.
+    /// Optional Spotify Console module (Spotify Free or Premium, 0 MB extra). It is not installed by default.
     var isSpotifyModuleInstalled: Bool {
         didSet {
             UserDefaults.standard.set(isSpotifyModuleInstalled, forKey: Self.spotifyModuleInstalledKey)
@@ -659,6 +660,13 @@ final class AppSettingsStore {
             } else {
                 UserDefaults.standard.removeObject(forKey: Self.spotifyAudioReceiverKey)
             }
+        }
+    }
+
+    /// Account-less Spotify mode: the console drives the official Spotify app on this Mac (works with Spotify Free).
+    var spotifyLocalModeEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(spotifyLocalModeEnabled, forKey: Self.spotifyLocalModeKey)
         }
     }
 
@@ -764,6 +772,7 @@ final class AppSettingsStore {
         self.spotifyClientID = UserDefaults.standard.string(forKey: Self.spotifyClientIDKey) ?? ""
         self.spotifyAudioReceiver = UserDefaults.standard.string(forKey: Self.spotifyAudioReceiverKey)
             .flatMap(SpotifyAudioReceiverPreference.init(rawValue:))
+        self.spotifyLocalModeEnabled = UserDefaults.standard.bool(forKey: Self.spotifyLocalModeKey)
 
         if let savedDir = UserDefaults.standard.string(forKey: Self.packageInstallDirectoryKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines),

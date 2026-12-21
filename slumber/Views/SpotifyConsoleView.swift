@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ImageIO
 import Observation
 import SwiftUI
 
@@ -53,6 +54,8 @@ enum SpotifyNowPlayingControl: Int, CaseIterable, Equatable, Sendable {
     case like = 5
     case lyrics = 6
     case devices = 7
+    /// Opens the official Spotify app in the foreground (Free / account-less: pick music there).
+    case openApp = 8
 }
 
 @MainActor
@@ -78,6 +81,9 @@ final class SpotifyConsoleController {
     var userPinnedLyrics: Bool = false
     var isEditingTextField: Bool = false
     @ObservationIgnored var onOpenAudioQualitySettings: (() -> Void)?
+    @ObservationIgnored var onOpenSpotifyApp: (() -> Void)?
+    @ObservationIgnored var onSetupConnect: (() -> Void)?
+    @ObservationIgnored var onSetupUseLocalMode: (() -> Void)?
 
     func resetToHubEntry() {
         focusZone = .sidebar
@@ -88,17 +94,30 @@ final class SpotifyConsoleController {
         isEditingTextField = false
     }
 
+    /// Transport controls shown in Now Playing for the current playback mode.
+    static func nowPlayingControls(for service: SpotifyService) -> [SpotifyNowPlayingControl] {
+        if service.isLocalOnly {
+            return [.shuffle, .previous, .playPause, .next, .repeatMode, .lyrics, .openApp]
+        }
+        if service.usesLocalPlayback {
+            return [.shuffle, .previous, .playPause, .next, .repeatMode, .like, .lyrics, .openApp]
+        }
+        return [.shuffle, .previous, .playPause, .next, .repeatMode, .like, .lyrics, .devices]
+    }
+
+    /// Spotify Connect devices that can be selected (none on Free: playback stays in the Spotify app on this Mac).
+    static func visibleDevices(for service: SpotifyService) -> [SpotifyDevice] {
+        service.supportsConnectFeatures ? service.devices : []
+    }
+
     func handleAction(
         _ action: GamepadAction,
         service: SpotifyService,
         gridColumns: Int,
         onReturnToHub: () -> Void
     ) {
-        guard service.isAuthenticated else {
-            if action == .back {
-                service.cancelSignIn()
-                onReturnToHub()
-            }
+        guard service.isAvailable else {
+            handleSetupAction(action, service: service, onReturnToHub: onReturnToHub)
             return
         }
 
@@ -122,6 +141,7 @@ final class SpotifyConsoleController {
             Task { await service.seekRelative(deltaMs: 10_000) }
             return
         case .rightStickClick: // R3
+            guard !service.isLocalOnly else { return }
             isShowingDevicePicker = false
             if focusZone == .nowPlaying {
                 focusZone = service.selectedCollection != nil ? .detail : .content
@@ -134,6 +154,12 @@ final class SpotifyConsoleController {
             break
         }
 
+        // Account-less mode is a single Now Playing screen.
+        if service.isLocalOnly {
+            handleNowPlayingAction(action, service: service, onReturnToHub: onReturnToHub)
+            return
+        }
+
         switch focusZone {
         case .sidebar:
             handleSidebarAction(action, service: service, onReturnToHub: onReturnToHub)
@@ -144,7 +170,24 @@ final class SpotifyConsoleController {
         case .searchKeyboard:
             handleKeyboardAction(action, service: service)
         case .nowPlaying:
-            handleNowPlayingAction(action, service: service)
+            handleNowPlayingAction(action, service: service, onReturnToHub: onReturnToHub)
+        }
+    }
+
+    /// Setup screen: A = connect account, Y = use the Spotify app on this Mac without an account, B = Hub.
+    private func handleSetupAction(_ action: GamepadAction, service: SpotifyService, onReturnToHub: () -> Void) {
+        switch action {
+        case .back:
+            service.cancelSignIn()
+            onReturnToHub()
+        case .confirm:
+            if !service.isAuthenticating {
+                onSetupConnect?()
+            }
+        case .tertiary:
+            onSetupUseLocalMode?()
+        default:
+            break
         }
     }
 
@@ -156,18 +199,12 @@ final class SpotifyConsoleController {
                 selectedTab = tabs[selectedTab.rawValue - 1]
                 contentIndex = 0
                 service.errorMessage = nil
-                if selectedTab == .devices {
-                    Task { await service.refreshPlaybackState() }
-                }
             }
         case .down:
             if selectedTab.rawValue + 1 < tabs.count {
                 selectedTab = tabs[selectedTab.rawValue + 1]
                 contentIndex = 0
                 service.errorMessage = nil
-                if selectedTab == .devices {
-                    Task { await service.refreshPlaybackState() }
-                }
             }
         case .right, .confirm:
             if selectedTab == .search {
@@ -335,24 +372,38 @@ final class SpotifyConsoleController {
         }
     }
 
-    private func handleNowPlayingAction(_ action: GamepadAction, service: SpotifyService) {
+    func openDevicePicker(service: SpotifyService) {
+        devicePickerIndex = Self.visibleDevices(for: service).firstIndex(where: \.isActive) ?? 0
+        isShowingDevicePicker = true
+    }
+
+    func toggleLyrics(service: SpotifyService) {
+        showLyrics.toggle()
+        userPinnedLyrics = showLyrics
+        if showLyrics {
+            service.loadLyricsIfNeeded(for: service.nowPlayingTrack)
+        }
+    }
+
+    private func handleNowPlayingAction(_ action: GamepadAction, service: SpotifyService, onReturnToHub: () -> Void) {
         if isShowingDevicePicker {
-            let totalRows = service.devices.count + 1 // last row = start/update local receiver
+            let devices = Self.visibleDevices(for: service)
+            let totalRows = devices.count + 1 // last row = start/update local receiver
             switch action {
             case .up:
                 if devicePickerIndex > 0 { devicePickerIndex -= 1 }
             case .down:
                 if devicePickerIndex + 1 < totalRows { devicePickerIndex += 1 }
             case .confirm:
-                if service.devices.indices.contains(devicePickerIndex) {
-                    let chosen = service.devices[devicePickerIndex]
+                if devices.indices.contains(devicePickerIndex) {
+                    let chosen = devices[devicePickerIndex]
                     let shouldPlay = service.playback?.isPlaying ?? true
                     isShowingDevicePicker = false
                     Task { await service.transferPlayback(to: chosen, play: shouldPlay) }
                 } else {
                     Task {
                         _ = await service.wakeLocalReceiverAndWaitForDevice()
-                        await service.refreshPlaybackState()
+                        await service.refreshPlaybackState(includeDevices: true)
                     }
                 }
             case .back:
@@ -363,24 +414,38 @@ final class SpotifyConsoleController {
             return
         }
 
-        let controls = SpotifyNowPlayingControl.allCases
+        let controls = Self.nowPlayingControls(for: service)
+        // The control set changes with the playback mode (e.g. Devices ↔ Open Spotify); recover a valid focus.
+        var currentIndex = controls.firstIndex(of: nowPlayingControl)
+        if currentIndex == nil {
+            nowPlayingControl = .playPause
+            currentIndex = controls.firstIndex(of: .playPause)
+        }
         switch action {
         case .back:
-            focusZone = service.selectedCollection != nil ? .detail : .content
+            if service.isLocalOnly {
+                onReturnToHub()
+            } else {
+                focusZone = service.selectedCollection != nil ? .detail : .content
+            }
         case .left:
-            if nowPlayingControl.rawValue > 0 {
-                nowPlayingControl = controls[nowPlayingControl.rawValue - 1]
+            if let currentIndex, currentIndex > 0 {
+                nowPlayingControl = controls[currentIndex - 1]
             }
         case .right:
-            if nowPlayingControl.rawValue + 1 < controls.count {
-                nowPlayingControl = controls[nowPlayingControl.rawValue + 1]
+            if let currentIndex, currentIndex + 1 < controls.count {
+                nowPlayingControl = controls[currentIndex + 1]
             }
         case .up:
             Task { await service.seekRelative(deltaMs: 10_000) }
         case .down:
             Task { await service.seekRelative(deltaMs: -10_000) }
         case .tertiary:
-            Task { await service.toggleLikeCurrentTrack() }
+            if service.isLocalOnly {
+                onOpenSpotifyApp?()
+            } else {
+                Task { await service.toggleLikeCurrentTrack() }
+            }
         case .confirm:
             switch nowPlayingControl {
             case .shuffle: Task { await service.toggleShuffle() }
@@ -389,16 +454,9 @@ final class SpotifyConsoleController {
             case .next: Task { await service.nextTrack() }
             case .repeatMode: Task { await service.cycleRepeat() }
             case .like: Task { await service.toggleLikeCurrentTrack() }
-            case .lyrics:
-                showLyrics.toggle()
-                userPinnedLyrics = showLyrics
-                if showLyrics {
-                    service.loadLyricsIfNeeded(for: service.playback?.track)
-                }
-            case .devices:
-                devicePickerIndex = service.devices.firstIndex(where: \.isActive) ?? 0
-                isShowingDevicePicker = true
-                Task { await service.refreshPlaybackState() }
+            case .lyrics: toggleLyrics(service: service)
+            case .devices: openDevicePicker(service: service)
+            case .openApp: onOpenSpotifyApp?()
             }
         default:
             break
@@ -420,7 +478,7 @@ final class SpotifyConsoleController {
             return service.searchTracks.count + service.searchCollections.count
         case .devices:
             // 0 = Start/update local receiver, 1 = Audio quality, 2...N+1 = devices, N+2 = Disconnect
-            return 3 + service.devices.count
+            return 3 + Self.visibleDevices(for: service).count
         }
     }
 
@@ -473,15 +531,16 @@ final class SpotifyConsoleController {
                 }
             }
         case .devices:
+            let devices = Self.visibleDevices(for: service)
             if index == 0 {
                 Task {
                     _ = await service.wakeLocalReceiverAndWaitForDevice()
-                    await service.refreshPlaybackState()
+                    await service.refreshPlaybackState(includeDevices: true)
                 }
             } else if index == 1 {
                 onOpenAudioQualitySettings?()
-            } else if index - 2 < service.devices.count {
-                let device = service.devices[index - 2]
+            } else if index - 2 < devices.count {
+                let device = devices[index - 2]
                 Task { await service.transferPlayback(to: device, play: true) }
             } else {
                 service.signOut()
@@ -517,11 +576,22 @@ struct SpotifyConsoleView: View {
     private var isTV: Bool { displayMode == .tv }
     private var gridColumns: Int { isTV ? 4 : 4 }
 
+    /// Now Playing fills the screen when expanded (R3) and is the whole UI in account-less mode.
+    private var isShowingNowPlaying: Bool {
+        service.isLocalOnly || ui.focusZone == .nowPlaying
+    }
+
+    /// The full device list is only polled while the Devices tab or the floating device list is visible.
+    private var isDeviceListVisible: Bool {
+        service.supportsConnectFeatures
+            && ((ui.selectedTab == .devices && ui.focusZone != .nowPlaying) || ui.isShowingDevicePicker)
+    }
+
     var body: some View {
         Group {
-            if !service.isAuthenticated {
+            if !service.isAvailable {
                 setupView
-            } else if ui.focusZone == .nowPlaying {
+            } else if isShowingNowPlaying {
                 nowPlayingView
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
             } else {
@@ -532,10 +602,14 @@ struct SpotifyConsoleView: View {
                         mainContentArea
                     }
 
-                    if let playback = service.playback, playback.track != nil {
-                        miniPlayerBar(playback)
-                            .padding(.horizontal, 28)
-                            .padding(.bottom, 10)
+                    // Observes `nowPlayingTrack` (changes once per song); progress updates stay inside the bar.
+                    if service.nowPlayingTrack != nil {
+                        SpotifyMiniPlayerBar(service: service, theme: theme, accentColor: Self.spotifyGreen) {
+                            ui.nowPlayingControl = .playPause
+                            ui.focusZone = .nowPlaying
+                        }
+                        .padding(.horizontal, 28)
+                        .padding(.bottom, 10)
                     }
 
                     footerBar
@@ -546,8 +620,9 @@ struct SpotifyConsoleView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
-            if ui.focusZone == .nowPlaying, let track = service.playback?.track {
-                SpotifyBlurredBackdrop(artworkURL: track.thumbnailURL ?? track.artworkURL)
+            if service.isAvailable && isShowingNowPlaying {
+                let track = service.nowPlayingTrack
+                SpotifyBlurredBackdrop(artworkURL: track?.thumbnailURL ?? track?.artworkURL)
                     .equatable()
             } else {
                 SlumberBackdrop(theme: theme, focusedAccentGlow: Self.spotifyGreen.opacity(0.20))
@@ -555,26 +630,62 @@ struct SpotifyConsoleView: View {
         }
         .onAppear {
             service.setClientID(settings.spotifyClientID)
+            service.isLocalModeEnabled = settings.spotifyLocalModeEnabled
             service.setConsoleVisible(true)
             ui.onOpenAudioQualitySettings = { openPreferredReceiverForQuality() }
+            ui.onOpenSpotifyApp = { openOfficialSpotifyApp() }
+            ui.onSetupConnect = { service.startSignIn(withClientID: settings.spotifyClientID) }
+            ui.onSetupUseLocalMode = { enableLocalMode() }
             ui.resetToHubEntry()
+            service.setDeviceListVisible(isDeviceListVisible)
+            if isShowingNowPlaying && ui.showLyrics {
+                service.loadLyricsIfNeeded(for: service.nowPlayingTrack)
+            }
         }
         .onDisappear {
             service.setConsoleVisible(false)
+            service.setDeviceListVisible(false)
             ui.isEditingTextField = false
         }
         .onChange(of: searchFieldFocused) { _, focused in
             ui.isEditingTextField = focused
         }
-        .onChange(of: ui.focusZone) { _, zone in
-            if zone == .nowPlaying && ui.showLyrics {
-                service.loadLyricsIfNeeded(for: service.playback?.track)
+        .onChange(of: isDeviceListVisible) { _, visible in
+            service.setDeviceListVisible(visible)
+        }
+        .onChange(of: isShowingNowPlaying) { _, showing in
+            if showing && ui.showLyrics {
+                service.loadLyricsIfNeeded(for: service.nowPlayingTrack)
             }
         }
-        .onChange(of: service.playback?.track?.id) { _, _ in
-            if ui.focusZone == .nowPlaying && ui.showLyrics {
-                service.loadLyricsIfNeeded(for: service.playback?.track)
+        .onChange(of: service.nowPlayingTrack?.id) { _, _ in
+            if isShowingNowPlaying && ui.showLyrics {
+                service.loadLyricsIfNeeded(for: service.nowPlayingTrack)
             }
+        }
+    }
+
+    private func enableLocalMode() {
+        service.cancelSignIn()
+        settings.spotifyLocalModeEnabled = true
+        service.isLocalModeEnabled = true
+        service.errorMessage = nil
+        service.statusMessage = nil
+        ui.nowPlayingControl = .playPause
+    }
+
+    private func leaveLocalModeToLinkAccount() {
+        settings.spotifyLocalModeEnabled = false
+        service.isLocalModeEnabled = false
+        ui.resetToHubEntry()
+    }
+
+    private func openOfficialSpotifyApp() {
+        switch launcher.launchSpotifyExternalApp(preference: .spotify, forceFullScreen: settings.forceExternalAppsFullScreen) {
+        case .launched:
+            service.errorMessage = nil
+        case .notInstalled, .failed:
+            service.errorMessage = SpotifyService.localAppMissingMessage
         }
     }
 
@@ -619,7 +730,7 @@ struct SpotifyConsoleView: View {
                         Text(tr("Connect Spotify Console", "Conectar Spotify Consola"))
                             .font(.system(size: 24, weight: .bold, design: .default))
                             .foregroundStyle(theme.textPrimary)
-                        Text(tr("Requires Spotify Premium · Local OAuth PKCE · Does not modify Spotify or Spotifast", "Requiere Spotify Premium · OAuth PKCE local · No modifica tu app de Spotify ni Spotifast"))
+                        Text(tr("Spotify Free or Premium · Local OAuth PKCE · Does not modify Spotify or Spotifast", "Spotify Free o Premium · OAuth PKCE local · No modifica tu app de Spotify ni Spotifast"))
                             .font(.system(size: 13, weight: .medium, design: .default))
                             .foregroundStyle(theme.textSecondary)
                     }
@@ -755,6 +866,8 @@ struct SpotifyConsoleView: View {
                     .buttonStyle(.plain)
                     .disabled(service.isAuthenticating)
                 }
+
+                localModeCard
             }
             .padding(28)
             .frame(maxWidth: 680)
@@ -765,7 +878,57 @@ struct SpotifyConsoleView: View {
             )
 
             Spacer()
+
+            HStack(spacing: 18) {
+                ConsoleKeycapHint(key: "A", label: tr("Connect account", "Conectar cuenta"), theme: theme, emphasized: true)
+                ConsoleKeycapHint(key: "Y", label: tr("Use without account", "Usar sin cuenta"), theme: theme)
+                ConsoleKeycapHint(key: "B", label: "Hub", theme: theme)
+            }
+            .padding(.bottom, 24)
         }
+    }
+
+    /// Account-less path. Since February 2026 Spotify only keeps Developer Dashboard apps working when their owner
+    /// has Premium, so most Spotify Free users cannot create their own Client ID.
+    private var localModeCard: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: "macbook.and.iphone")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(Self.spotifyGreen)
+                .frame(width: 28)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(tr("On Spotify Free?", "¿Tienes Spotify Free?"))
+                    .font(.system(size: 13.5, weight: .bold, design: .default))
+                    .foregroundStyle(theme.textPrimary)
+                Text(tr(
+                    "Spotify only lets Premium accounts own a working Client ID. Without one, Slumber can control the official Spotify app on this Mac with your controller: play/pause, skip, seek, shuffle, and synced lyrics.",
+                    "Spotify solo permite que las cuentas Premium tengan un Client ID que funcione. Sin él, Slumber puede controlar la app oficial de Spotify de este Mac con tu mando: reproducir/pausar, saltar, avanzar, aleatorio y letras sincronizadas."
+                ))
+                .font(.system(size: 12, weight: .medium, design: .default))
+                .foregroundStyle(theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                if !service.isOfficialSpotifyInstalled {
+                    Text(tr("Install the official Spotify app from Packages first.", "Primero instala la app oficial de Spotify desde Paquetes."))
+                        .font(.system(size: 11.5, weight: .semibold, design: .default))
+                        .foregroundStyle(Color(hex: 0xFCD34D))
+                }
+            }
+            Spacer(minLength: 8)
+            Button {
+                enableLocalMode()
+            } label: {
+                Text(tr("Use Spotify app (Y)", "Usar app de Spotify (Y)"))
+                    .font(.system(size: 12.5, weight: .bold, design: .default))
+                    .foregroundStyle(theme.textPrimary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(theme.surfacePill, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Self.spotifyGreen.opacity(0.55), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(14)
+        .background(theme.backgroundBase.opacity(0.4), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private func stepRow<Trailing: View>(_ number: String, _ text: String, @ViewBuilder trailing: () -> Trailing) -> some View {
@@ -800,6 +963,14 @@ struct SpotifyConsoleView: View {
                             .foregroundStyle(theme.textMuted)
                             .lineLimit(1)
                     }
+                    if service.isFreeAccount {
+                        Text("Spotify Free")
+                            .font(.system(size: 9.5, weight: .heavy, design: .default))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color(hex: 0xFCD34D), in: Capsule())
+                    }
                 }
             }
             .padding(.horizontal, 12)
@@ -814,9 +985,6 @@ struct SpotifyConsoleView: View {
                     ui.focusZone = (tab == .search) ? .searchKeyboard : .content
                     service.errorMessage = nil
                     service.closeCollection()
-                    if tab == .devices {
-                        Task { await service.refreshPlaybackState() }
-                    }
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: tab.systemImage)
@@ -946,6 +1114,10 @@ struct SpotifyConsoleView: View {
                         }
                     }
 
+                    if service.isFreeAccount {
+                        freeAccountInfo
+                    }
+
                     if !featured.isEmpty {
                         sectionLabel(tr("Your Playlists", "Tus playlists"))
                         LazyVStack(spacing: 8) {
@@ -966,7 +1138,7 @@ struct SpotifyConsoleView: View {
                                 let idx = featured.count + offset
                                 trackRow(
                                     track,
-                                    isPlaying: service.playback?.track?.id == track.id,
+                                    isPlaying: service.nowPlayingTrack?.id == track.id,
                                     isFocused: ui.focusZone == .content && ui.contentIndex == idx
                                 ) {
                                     ui.contentIndex = idx
@@ -998,6 +1170,24 @@ struct SpotifyConsoleView: View {
         }
     }
 
+    private var freeAccountInfo: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "info.circle.fill")
+                .foregroundStyle(Color(hex: 0xFCD34D))
+            Text(tr(
+                "Spotify Free: music plays in the Spotify app on this Mac (with ads). The queue and switching to other devices require Premium.",
+                "Spotify Free: la música suena en la app de Spotify de este Mac (con anuncios). La cola y cambiar a otros dispositivos requieren Premium."
+            ))
+            .font(.system(size: 12.5, weight: .medium, design: .default))
+            .foregroundStyle(theme.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(theme.surfacePanel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
     private func collectionsGridView(title: String, items: [SpotifyCollection], emptyText: String) -> some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
@@ -1007,7 +1197,7 @@ struct SpotifyConsoleView: View {
                         .foregroundStyle(theme.textPrimary)
 
                     if items.isEmpty {
-                        Text(service.isLoadingLibrary ? "Cargando…" : emptyText)
+                        Text(service.isLoadingLibrary ? tr("Loading…", "Cargando…") : emptyText)
                             .font(.system(size: 14, weight: .medium, design: .default))
                             .foregroundStyle(theme.textSecondary)
                     } else {
@@ -1048,7 +1238,7 @@ struct SpotifyConsoleView: View {
                         .foregroundStyle(theme.textPrimary)
 
                     if tracks.isEmpty {
-                        Text(service.isLoadingLibrary ? "Cargando…" : emptyText)
+                        Text(service.isLoadingLibrary ? tr("Loading…", "Cargando…") : emptyText)
                             .font(.system(size: 14, weight: .medium, design: .default))
                             .foregroundStyle(theme.textSecondary)
                     } else {
@@ -1056,7 +1246,7 @@ struct SpotifyConsoleView: View {
                             ForEach(Array(tracks.enumerated()), id: \.element.id) { idx, track in
                                 trackRow(
                                     track,
-                                    isPlaying: service.playback?.track?.id == track.id,
+                                    isPlaying: service.nowPlayingTrack?.id == track.id,
                                     isFocused: ui.focusZone == .content && ui.contentIndex == idx
                                 ) {
                                     ui.contentIndex = idx
@@ -1142,7 +1332,7 @@ struct SpotifyConsoleView: View {
                             let focusID = idx + 2
                             trackRow(
                                 track,
-                                isPlaying: service.playback?.track?.id == track.id,
+                                isPlaying: service.nowPlayingTrack?.id == track.id,
                                 isFocused: ui.detailIndex == focusID
                             ) {
                                 ui.detailIndex = focusID
@@ -1263,7 +1453,7 @@ struct SpotifyConsoleView: View {
                             ForEach(Array(service.searchTracks.enumerated()), id: \.element.id) { idx, track in
                                 trackRow(
                                     track,
-                                    isPlaying: service.playback?.track?.id == track.id,
+                                    isPlaying: service.nowPlayingTrack?.id == track.id,
                                     isFocused: ui.focusZone == .content && ui.contentIndex == idx
                                 ) {
                                     ui.focusZone = .content
@@ -1303,19 +1493,30 @@ struct SpotifyConsoleView: View {
 
     private var devicesTabView: some View {
         let receiverLabel = effectiveReceiverLabel
+        let isFree = service.usesLocalPlayback
+        let devices = SpotifyConsoleController.visibleDevices(for: service)
         return ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
                 Text(tr("Spotify Connect Devices", "Dispositivos Spotify Connect"))
                     .font(.system(size: 28, weight: .bold, design: .default))
                     .foregroundStyle(theme.textPrimary)
 
-                Text(tr("Choose where music plays (Spotifast, Spotify on this Mac, phone, speakers, or TV).", "Elige dónde suena la música (Spotifast, Spotify en este Mac, móvil, altavoces o TV)."))
+                Text(isFree
+                    ? tr("With Spotify Free, music plays in the official Spotify app on this Mac. Switching to phones, speakers, or TVs requires Premium.", "Con Spotify Free, la música suena en la app oficial de Spotify de este Mac. Cambiar a móviles, altavoces o TV requiere Premium.")
+                    : tr("Choose where music plays (Spotifast, Spotify on this Mac, phone, speakers, or TV).", "Elige dónde suena la música (Spotifast, Spotify en este Mac, móvil, altavoces o TV)."))
                     .font(.system(size: 13.5, weight: .medium, design: .default))
                     .foregroundStyle(theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 actionDeviceRow(
-                    title: service.isWakingReceiver ? tr("Starting receiver…", "Iniciando receptor…") : tr("Start \(receiverLabel) in Background / Refresh", "Iniciar \(receiverLabel) en segundo plano / Actualizar"),
-                    subtitle: tr("Wake the hidden audio engine on this Mac without leaving Slumber (change it with View (-) in the Hub)", "Despierta el motor de audio oculto en este Mac sin salir de Slumber (cámbialo con View (-) en el Hub)"),
+                    title: service.isWakingReceiver
+                        ? tr("Starting receiver…", "Iniciando receptor…")
+                        : (isFree
+                            ? tr("Start Spotify on This Mac / Refresh", "Iniciar Spotify en este Mac / Actualizar")
+                            : tr("Start \(receiverLabel) in Background / Refresh", "Iniciar \(receiverLabel) en segundo plano / Actualizar")),
+                    subtitle: isFree
+                        ? tr("Opens the official Spotify app hidden, without leaving Slumber", "Abre la app oficial de Spotify oculta, sin salir de Slumber")
+                        : tr("Wake the hidden audio engine on this Mac without leaving Slumber (change it with View (-) in the Hub)", "Despierta el motor de audio oculto en este Mac sin salir de Slumber (cámbialo con View (-) en el Hub)"),
                     icon: "bolt.horizontal.circle.fill",
                     badge: service.isWakingReceiver ? "…" : tr("Start", "Iniciar"),
                     isActive: false,
@@ -1324,13 +1525,15 @@ struct SpotifyConsoleView: View {
                 ) {
                     Task {
                         _ = await service.wakeLocalReceiverAndWaitForDevice()
-                        await service.refreshPlaybackState()
+                        await service.refreshPlaybackState(includeDevices: true)
                     }
                 }
 
                 actionDeviceRow(
                     title: tr("Audio Quality (managed by receiver)", "Calidad de audio (gestionada por el receptor)"),
-                    subtitle: tr("Spotify Web API does not expose bitrate. Set it in Spotifast (up to 320 kbps) or the official Spotify app (Very High / Lossless).", "Spotify Web API no expone el bitrate. Ajústalo en Spotifast (hasta 320 kbps) o en Spotify oficial (Muy alta / Lossless)."),
+                    subtitle: isFree
+                        ? tr("Set it in the official Spotify app (Settings → Audio quality).", "Ajústala en la app oficial de Spotify (Ajustes → Calidad del audio).")
+                        : tr("Spotify Web API does not expose bitrate. Set it in Spotifast (up to 320 kbps) or the official Spotify app (Very High / Lossless).", "Spotify Web API no expone el bitrate. Ajústalo en Spotifast (hasta 320 kbps) o en Spotify oficial (Muy alta / Lossless)."),
                     icon: "slider.horizontal.3",
                     badge: preferredExternalReceiver != nil ? tr("Open App", "Abrir app") : tr("Connect Only", "Solo Connect"),
                     isActive: false,
@@ -1340,17 +1543,19 @@ struct SpotifyConsoleView: View {
                     openPreferredReceiverForQuality()
                 }
 
-                if service.devices.isEmpty {
+                if isFree {
+                    EmptyView()
+                } else if devices.isEmpty {
                     Text(tr("No active Spotify Connect devices detected right now.", "No se detectan dispositivos Spotify Connect activos ahora mismo."))
                         .font(.system(size: 13, weight: .medium, design: .default))
                         .foregroundStyle(theme.textMuted)
                         .padding(.vertical, 6)
                 } else {
-                    ForEach(Array(service.devices.enumerated()), id: \.element.id) { offset, device in
+                    ForEach(Array(devices.enumerated()), id: \.element.id) { offset, device in
                         let idx = offset + 2
                         actionDeviceRow(
                             title: device.name,
-                            subtitle: device.type,
+                            subtitle: device.localizedType,
                             icon: device.systemImage,
                             badge: device.isActive ? tr("Active", "Activo") : tr("Transfer", "Transferir"),
                             isActive: device.isActive,
@@ -1362,10 +1567,10 @@ struct SpotifyConsoleView: View {
                     }
                 }
 
-                let signOutIdx = 2 + service.devices.count
+                let signOutIdx = 2 + devices.count
                 actionDeviceRow(
                     title: tr("Disconnect Spotify Account", "Desconectar cuenta de Spotify"),
-                    subtitle: service.userProfile.map { tr("Signed in as \($0.displayName) (\($0.product))", "Conectado como \($0.displayName) (\($0.product))") } ?? tr("Sign out and remove tokens from Keychain", "Cierra sesión y borra los tokens del Llavero"),
+                    subtitle: service.userProfile.map { tr("Signed in as \($0.displayName) (\($0.productLabel))", "Conectado como \($0.displayName) (\($0.productLabel))") } ?? tr("Sign out and remove tokens from Keychain", "Cierra sesión y borra los tokens del Llavero"),
                     icon: "rectangle.portrait.and.arrow.right",
                     badge: tr("Sign Out", "Cerrar sesión"),
                     isActive: false,
@@ -1397,9 +1602,13 @@ struct SpotifyConsoleView: View {
             VStack(spacing: 0) {
                 HStack(spacing: 14) {
                     Button {
-                        ui.focusZone = service.selectedCollection != nil ? .detail : .content
+                        if service.isLocalOnly {
+                            onReturnToHub()
+                        } else {
+                            ui.focusZone = service.selectedCollection != nil ? .detail : .content
+                        }
                     } label: {
-                        Label(tr("Library (B)", "Biblioteca (B)"), systemImage: "chevron.left")
+                        Label(service.isLocalOnly ? tr("Hub (B)", "Hub (B)") : tr("Library (B)", "Biblioteca (B)"), systemImage: "chevron.left")
                             .font(.system(size: 13.5, weight: .semibold, design: .default))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 15)
@@ -1408,16 +1617,47 @@ struct SpotifyConsoleView: View {
                     }
                     .buttonStyle(.plain)
 
+                    if service.isLocalOnly {
+                        Button {
+                            leaveLocalModeToLinkAccount()
+                        } label: {
+                            Label(tr("Link Spotify account", "Vincular cuenta de Spotify"), systemImage: "link")
+                                .font(.system(size: 12.5, weight: .semibold, design: .default))
+                                .foregroundStyle(.white.opacity(0.85))
+                                .padding(.horizontal, 13)
+                                .padding(.vertical, 8)
+                                .background(.white.opacity(0.08), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+
                     Spacer()
 
                     if let error = service.errorMessage {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
                             .font(.system(size: 12, weight: .semibold, design: .default))
                             .foregroundStyle(Color(hex: 0xFCA5A5))
-                            .lineLimit(1)
+                            .lineLimit(2)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
                             .background(.black.opacity(0.45), in: Capsule())
+                    } else if let status = service.statusMessage {
+                        Label(status, systemImage: "info.circle.fill")
+                            .font(.system(size: 12, weight: .semibold, design: .default))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .lineLimit(2)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(.black.opacity(0.45), in: Capsule())
+                    }
+
+                    if service.isAdvertisementPlaying {
+                        Text(tr("Ad", "Anuncio"))
+                            .font(.system(size: 11.5, weight: .heavy, design: .default))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color(hex: 0xFCD34D), in: Capsule())
                     }
 
                     if let device = playback?.device {
@@ -1435,7 +1675,10 @@ struct SpotifyConsoleView: View {
 
                 Spacer(minLength: 12)
 
-                if showLyricsColumn {
+                if track == nil {
+                    nowPlayingEmptyState
+                        .transition(.opacity)
+                } else if showLyricsColumn {
                     let artSize = min(isTV ? 420 : 350, max(220, availH * 0.44), max(220, availW * 0.34))
                     HStack(alignment: .center, spacing: isTV ? 56 : 38) {
                         VStack(spacing: isTV ? 22 : 16) {
@@ -1523,9 +1766,15 @@ struct SpotifyConsoleView: View {
                 HStack(spacing: 18) {
                     ConsoleKeycapHint(key: "←→", label: tr("Control", "Control"), theme: theme)
                     ConsoleKeycapHint(key: "L2/R2", label: "±10 s", theme: theme)
-                    ConsoleKeycapHint(key: "A / X", label: tr("Play / Pause", "Pulsar / Pausa"), theme: theme, emphasized: true)
-                    ConsoleKeycapHint(key: "Y", label: tr("Like", "Me gusta"), theme: theme)
-                    ConsoleKeycapHint(key: "B", label: tr("Back", "Volver"), theme: theme)
+                    ConsoleKeycapHint(key: "LB/RB", label: tr("Track", "Pista"), theme: theme)
+                    ConsoleKeycapHint(key: "A / X", label: tr("Play / Pause", "Reproducir / Pausa"), theme: theme, emphasized: true)
+                    if service.isLocalOnly {
+                        ConsoleKeycapHint(key: "Y", label: tr("Open Spotify", "Abrir Spotify"), theme: theme)
+                        ConsoleKeycapHint(key: "B", label: "Hub", theme: theme)
+                    } else {
+                        ConsoleKeycapHint(key: "Y", label: tr("Like", "Me gusta"), theme: theme)
+                        ConsoleKeycapHint(key: "B", label: tr("Back", "Volver"), theme: theme)
+                    }
                 }
                 .padding(.bottom, 24)
             }
@@ -1541,8 +1790,47 @@ struct SpotifyConsoleView: View {
         }
     }
 
+    /// Shown when nothing is loaded: typical in account-less mode before picking music in the Spotify app.
+    private var nowPlayingEmptyState: some View {
+        VStack(spacing: 18) {
+            Image(systemName: service.usesLocalPlayback ? "macbook" : "music.note")
+                .font(.system(size: 54, weight: .semibold))
+                .foregroundStyle(Self.spotifyGreen)
+            Text(tr("Nothing playing", "No suena nada"))
+                .font(.system(size: isTV ? 34 : 28, weight: .bold, design: .default))
+                .foregroundStyle(.white)
+            Group {
+                if !service.usesLocalPlayback {
+                    Text(tr("Pick something from your library, or press X to resume.", "Elige algo de tu biblioteca o pulsa X para reanudar."))
+                } else if !service.isOfficialSpotifyInstalled {
+                    Text(SpotifyService.localAppMissingMessage)
+                } else if service.isLocalOnly {
+                    Text(tr(
+                        "Press A to resume your last song in Spotify, or Y to open Spotify and choose music. Then come back with View (-) + Menu (+).",
+                        "Pulsa A para reanudar tu última canción en Spotify, o Y para abrir Spotify y elegir música. Después vuelve con View (-) + Menú (+)."
+                    ))
+                } else {
+                    Text(tr(
+                        "Pick something from your library, or press A to resume your last song in Spotify.",
+                        "Elige algo de tu biblioteca o pulsa A para reanudar tu última canción en Spotify."
+                    ))
+                }
+            }
+            .font(.system(size: isTV ? 18 : 15.5, weight: .medium, design: .default))
+            .foregroundStyle(.white.opacity(0.72))
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 620)
+            .fixedSize(horizontal: false, vertical: true)
+
+            nowPlayingTransportRow(playback: nil, compact: false)
+                .padding(.top, 6)
+        }
+        .padding(.horizontal, 44)
+    }
+
     private var nowPlayingDevicePickerOverlay: some View {
         let receiverLabel = effectiveReceiverLabel
+        let devices = SpotifyConsoleController.visibleDevices(for: service)
         return ZStack {
             Color.black.opacity(0.55)
                 .ignoresSafeArea()
@@ -1564,7 +1852,7 @@ struct SpotifyConsoleView: View {
                     }
                 }
 
-                if service.devices.isEmpty {
+                if devices.isEmpty {
                     Text(tr("No active Spotify Connect devices detected.", "No se detectan dispositivos Spotify Connect activos."))
                         .font(.system(size: 13, weight: .medium, design: .default))
                         .foregroundStyle(.white.opacity(0.65))
@@ -1572,7 +1860,7 @@ struct SpotifyConsoleView: View {
                 } else {
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(spacing: 8) {
-                            ForEach(Array(service.devices.enumerated()), id: \.element.id) { idx, device in
+                            ForEach(Array(devices.enumerated()), id: \.element.id) { idx, device in
                                 let isFocused = ui.devicePickerIndex == idx
                                 Button {
                                     ui.isShowingDevicePicker = false
@@ -1588,7 +1876,7 @@ struct SpotifyConsoleView: View {
                                                 .font(.system(size: 14, weight: .bold, design: .default))
                                                 .foregroundStyle(isFocused ? .black : .white)
                                                 .lineLimit(1)
-                                            Text(device.type)
+                                            Text(device.localizedType)
                                                 .font(.system(size: 11.5, weight: .medium, design: .default))
                                                 .foregroundStyle(isFocused ? .black.opacity(0.7) : .white.opacity(0.6))
                                         }
@@ -1617,12 +1905,12 @@ struct SpotifyConsoleView: View {
                     .frame(maxHeight: 240)
                 }
 
-                let wakeIdx = service.devices.count
+                let wakeIdx = devices.count
                 let wakeFocused = ui.devicePickerIndex == wakeIdx
                 Button {
                     Task {
                         _ = await service.wakeLocalReceiverAndWaitForDevice()
-                        await service.refreshPlaybackState()
+                        await service.refreshPlaybackState(includeDevices: true)
                     }
                 } label: {
                     HStack(spacing: 10) {
@@ -1673,36 +1961,47 @@ struct SpotifyConsoleView: View {
 
     private func nowPlayingTransportRow(playback: SpotifyPlaybackState?, compact: Bool) -> some View {
         let lyricsActive = ui.showLyrics && (service.currentLyrics?.hasAnyText == true || ui.userPinnedLyrics)
+        let controls = SpotifyConsoleController.nowPlayingControls(for: service)
         return HStack(spacing: compact ? (isTV ? 14 : 10) : (isTV ? 22 : 16)) {
-            transportButton(.shuffle, icon: "shuffle", active: playback?.shuffleState == true, compact: compact) {
-                Task { await service.toggleShuffle() }
-            }
-            transportButton(.previous, icon: "backward.end.fill", active: false, compact: compact) {
-                Task { await service.previousTrack() }
-            }
-            transportButton(.playPause, icon: playback?.isPlaying == true ? "pause.fill" : "play.fill", active: true, large: true, compact: compact) {
-                Task { await service.togglePlayPause() }
-            }
-            transportButton(.next, icon: "forward.end.fill", active: false, compact: compact) {
-                Task { await service.nextTrack() }
-            }
-            transportButton(.repeatMode, icon: (playback?.repeatState ?? .off).symbolName, active: (playback?.repeatState ?? .off) != .off, compact: compact) {
-                Task { await service.cycleRepeat() }
-            }
-            transportButton(.like, icon: service.isCurrentTrackLiked ? "heart.fill" : "heart", active: service.isCurrentTrackLiked, compact: compact) {
-                Task { await service.toggleLikeCurrentTrack() }
-            }
-            transportButton(.lyrics, icon: ui.showLyrics ? "quote.bubble.fill" : "quote.bubble", active: lyricsActive, compact: compact) {
-                ui.showLyrics.toggle()
-                ui.userPinnedLyrics = ui.showLyrics
-                if ui.showLyrics {
-                    service.loadLyricsIfNeeded(for: service.playback?.track)
+            ForEach(controls, id: \.self) { control in
+                switch control {
+                case .shuffle:
+                    transportButton(.shuffle, icon: "shuffle", active: playback?.shuffleState == true, compact: compact) {
+                        Task { await service.toggleShuffle() }
+                    }
+                case .previous:
+                    transportButton(.previous, icon: "backward.end.fill", active: false, compact: compact) {
+                        Task { await service.previousTrack() }
+                    }
+                case .playPause:
+                    transportButton(.playPause, icon: playback?.isPlaying == true ? "pause.fill" : "play.fill", active: true, large: true, compact: compact) {
+                        Task { await service.togglePlayPause() }
+                    }
+                case .next:
+                    transportButton(.next, icon: "forward.end.fill", active: false, compact: compact) {
+                        Task { await service.nextTrack() }
+                    }
+                case .repeatMode:
+                    transportButton(.repeatMode, icon: (playback?.repeatState ?? .off).symbolName, active: (playback?.repeatState ?? .off) != .off, compact: compact) {
+                        Task { await service.cycleRepeat() }
+                    }
+                case .like:
+                    transportButton(.like, icon: service.isCurrentTrackLiked ? "heart.fill" : "heart", active: service.isCurrentTrackLiked, compact: compact) {
+                        Task { await service.toggleLikeCurrentTrack() }
+                    }
+                case .lyrics:
+                    transportButton(.lyrics, icon: ui.showLyrics ? "quote.bubble.fill" : "quote.bubble", active: lyricsActive, compact: compact) {
+                        ui.toggleLyrics(service: service)
+                    }
+                case .devices:
+                    transportButton(.devices, icon: "hifispeaker.2.fill", active: ui.isShowingDevicePicker, compact: compact) {
+                        ui.openDevicePicker(service: service)
+                    }
+                case .openApp:
+                    transportButton(.openApp, icon: "arrow.up.forward.app.fill", active: false, compact: compact) {
+                        openOfficialSpotifyApp()
+                    }
                 }
-            }
-            transportButton(.devices, icon: "hifispeaker.2.fill", active: ui.isShowingDevicePicker, compact: compact) {
-                ui.devicePickerIndex = service.devices.firstIndex(where: \.isActive) ?? 0
-                ui.isShowingDevicePicker = true
-                Task { await service.refreshPlaybackState() }
             }
         }
     }
@@ -1734,61 +2033,16 @@ struct SpotifyConsoleView: View {
 
     // MARK: - Mini-Player & Footer
 
-    private func miniPlayerBar(_ playback: SpotifyPlaybackState) -> some View {
-        let track = playback.track
-        return Button {
-            ui.nowPlayingControl = .playPause
-            ui.focusZone = .nowPlaying
-        } label: {
-            HStack(spacing: 14) {
-                artworkImage(track?.thumbnailURL ?? track?.artworkURL, size: 46, cornerRadius: 9)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(track?.name ?? "")
-                        .font(.system(size: 14, weight: .bold, design: .default))
-                        .foregroundStyle(theme.textPrimary)
-                        .lineLimit(1)
-                    Text("\(track?.artistsText ?? "")\(playback.device.map { " · \($0.name)" } ?? "")")
-                        .font(.system(size: 12, weight: .medium, design: .default))
-                        .foregroundStyle(theme.textSecondary)
-                        .lineLimit(1)
-                }
-
-                Spacer()
-
-                if playback.durationMs > 0 {
-                    TimelineView(.animation(minimumInterval: 1.0, paused: !playback.isPlaying)) { ctx in
-                        let ms = playback.interpolatedProgressMs(at: ctx.date)
-                        ProgressView(value: Double(ms), total: Double(playback.durationMs))
-                            .tint(Self.spotifyGreen)
-                            .frame(width: 180)
-                    }
-                }
-
-                Image(systemName: playback.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.system(size: 28))
-                    .foregroundStyle(Self.spotifyGreen)
-
-                Text(tr("R3 · Expand", "R3 · Expandir"))
-                    .font(.system(size: 11, weight: .bold, design: .default))
-                    .foregroundStyle(theme.textMuted)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 9)
-            .background(theme.surfacePanel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(theme.borderElevated, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-    }
-
     private var footerBar: some View {
         HStack(spacing: 14) {
             ConsoleKeycapHint(key: "↑↓←→", label: tr("Move", "Mover"), theme: theme)
-            ConsoleKeycapHint(key: "A", label: tr("Open / Play", "Abrir / Play"), theme: theme, emphasized: true)
+            ConsoleKeycapHint(key: "A", label: tr("Open / Play", "Abrir / Reproducir"), theme: theme, emphasized: true)
             ConsoleKeycapHint(key: "B", label: ui.focusZone == .sidebar ? "Hub" : tr("Back", "Atrás"), theme: theme)
-            ConsoleKeycapHint(key: "X", label: tr("Play / Pause", "Play/Pausa"), theme: theme)
+            ConsoleKeycapHint(key: "X", label: tr("Play / Pause", "Reproducir / Pausa"), theme: theme)
             ConsoleKeycapHint(key: "LB/RB", label: tr("Track", "Pista"), theme: theme)
-            ConsoleKeycapHint(key: "Y", label: tr("Queue", "Cola"), theme: theme)
+            if service.supportsConnectFeatures {
+                ConsoleKeycapHint(key: "Y", label: tr("Queue", "Cola"), theme: theme)
+            }
             Spacer()
             ConsoleKeycapHint(key: tr("Menu (+)", "Menú (+)"), label: tr("Audio / Quit", "Audio / Salir"), theme: theme)
         }
@@ -1955,10 +2209,13 @@ struct SpotifyConsoleView: View {
         }
         if launcher.isSpotifastInstalled { return "Auto (Spotifast)" }
         if launcher.isSpotifyOfficialInstalled { return "Auto (Spotify)" }
-        return "Auto (Solo Connect)"
+        return tr("Auto (Connect only)", "Auto (Solo Connect)")
     }
 
     private var preferredExternalReceiver: SpotifyAudioReceiverPreference? {
+        if service.usesLocalPlayback {
+            return launcher.isSpotifyOfficialInstalled ? .spotify : nil
+        }
         if let chosen = settings.spotifyAudioReceiver {
             switch chosen {
             case .spotifast:
@@ -1975,6 +2232,10 @@ struct SpotifyConsoleView: View {
     }
 
     private func openPreferredReceiverForQuality() {
+        if service.usesLocalPlayback {
+            openOfficialSpotifyApp()
+            return
+        }
         guard let target = preferredExternalReceiver else {
             service.statusMessage = tr("Change audio quality in the Spotify Connect app you are using.", "Cambia la calidad de audio directamente desde la app Spotify Connect que estés usando.")
             return
@@ -1988,11 +2249,82 @@ struct SpotifyConsoleView: View {
     }
 }
 
+// MARK: - Isolated Mini-Player
+
+/// Mini-player as its own view: it is the only part of the browsing UI that observes the full playback state,
+/// so progress/play-state polls re-render just this bar instead of the sidebar and lists.
+struct SpotifyMiniPlayerBar: View {
+    let service: SpotifyService
+    let theme: SlumberTheme
+    let accentColor: Color
+    let onExpand: () -> Void
+
+    var body: some View {
+        let playback = service.playback
+        let track = playback?.track
+        Button(action: onExpand) {
+            HStack(spacing: 14) {
+                CachedSpotifyArtwork(
+                    url: track?.thumbnailURL ?? track?.artworkURL,
+                    fallbackSymbol: "music.note",
+                    fallbackBackground: theme.surfacePill,
+                    fallbackForeground: theme.textMuted
+                )
+                .frame(width: 46, height: 46)
+                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(track?.name ?? "")
+                        .font(.system(size: 14, weight: .bold, design: .default))
+                        .foregroundStyle(theme.textPrimary)
+                        .lineLimit(1)
+                    Text("\(track?.artistsText ?? "")\(playback?.device.map { " · \($0.name)" } ?? "")")
+                        .font(.system(size: 12, weight: .medium, design: .default))
+                        .foregroundStyle(theme.textSecondary)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                if let playback, playback.durationMs > 0 {
+                    TimelineView(.animation(minimumInterval: 1.0, paused: !playback.isPlaying)) { ctx in
+                        let ms = playback.interpolatedProgressMs(at: ctx.date)
+                        ProgressView(value: Double(ms), total: Double(playback.durationMs))
+                            .tint(accentColor)
+                            .frame(width: 180)
+                    }
+                }
+
+                Image(systemName: playback?.isPlaying == true ? "pause.circle.fill" : "play.circle.fill")
+                    .font(.system(size: 28))
+                    .foregroundStyle(accentColor)
+
+                Text(tr("R3 · Expand", "R3 · Expandir"))
+                    .font(.system(size: 11, weight: .bold, design: .default))
+                    .foregroundStyle(theme.textMuted)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .background(theme.surfacePanel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(theme.borderElevated, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 // MARK: - Artwork Cache & Isolated Now Playing Components
+
+/// Decoded bitmap handed from the background decoder to the main actor.
+private nonisolated struct DecodedArtwork: @unchecked Sendable {
+    let cgImage: CGImage
+}
 
 @MainActor
 final class SpotifyImageCache {
     static let shared = SpotifyImageCache()
+
+    /// Spotify artwork is at most 640 px; decoding to that size keeps RAM bounded even for large sources.
+    private nonisolated static let maxPixelSize = 640
 
     private let memoryCache: NSCache<NSURL, NSImage>
     private let session: URLSession
@@ -2000,11 +2332,14 @@ final class SpotifyImageCache {
 
     private init() {
         let cache = NSCache<NSURL, NSImage>()
-        cache.countLimit = 140
+        cache.countLimit = 160
+        // Cost = decoded bytes (w × h × 4). ~64 MB keeps a few hundred thumbnails plus large covers.
+        cache.totalCostLimit = 64 * 1024 * 1024
         memoryCache = cache
 
         let config = URLSessionConfiguration.default
-        config.urlCache = URLCache(memoryCapacity: 50_000_000, diskCapacity: 200_000_000)
+        // The decoded bitmaps live in `memoryCache`; the URL cache only needs a small RAM tier plus disk.
+        config.urlCache = URLCache(memoryCapacity: 4_000_000, diskCapacity: 200_000_000)
         config.requestCachePolicy = .returnCacheDataElseLoad
         config.httpMaximumConnectionsPerHost = 6
         session = URLSession(configuration: config)
@@ -2024,21 +2359,37 @@ final class SpotifyImageCache {
 
         let session = self.session
         let task = Task<NSImage?, Never> {
-            guard let (data, response) = try? await session.data(from: url) else {
-                return nil
-            }
-            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                return nil
-            }
-            return NSImage(data: data)
+            // Download and decode off the main thread, so scrolling never waits on JPEG decoding at draw time.
+            let decoded = await Task.detached(priority: .userInitiated) { () -> DecodedArtwork? in
+                guard let (data, response) = try? await session.data(from: url) else { return nil }
+                if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    return nil
+                }
+                return Self.decode(data)
+            }.value
+            guard let decoded else { return nil }
+            let cg = decoded.cgImage
+            return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
         }
         inFlight[url] = task
-        let decoded = await task.value
+        let image = await task.value
         inFlight[url] = nil
-        if let decoded {
-            memoryCache.setObject(decoded, forKey: url as NSURL)
+        if let image, let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            memoryCache.setObject(image, forKey: url as NSURL, cost: cg.width * cg.height * 4)
         }
-        return decoded
+        return image
+    }
+
+    private nonisolated static func decode(_ data: Data) -> DecodedArtwork? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return DecodedArtwork(cgImage: image)
     }
 }
 

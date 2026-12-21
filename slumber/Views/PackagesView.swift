@@ -368,7 +368,7 @@ struct PackagesView: View {
             .id(PackagesFocusItem.braveTVPackage)
 
             packageRow(
-                title: tr("Spotify Console (Recommended · Premium)", "Spotify Consola (Recomendado · Premium)"),
+                title: tr("Spotify Console (Recommended · Free & Premium)", "Spotify Consola (Recomendado · Free y Premium)"),
                 subtitle: packageManager.isSpotifyModuleInstalled
                     ? tr(
                         "Native 10-foot module enabled (0 MB extra) · Uses Spotifast, Spotify, or any Connect device without modifying them",

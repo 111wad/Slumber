@@ -172,6 +172,11 @@ final class AppLauncherService {
     /// Notification when Slumber regains actual focus so the view and controller can reactivate without a click.
     @ObservationIgnored var onFocusRestored: (() -> Void)?
 
+    /// Fired shortly after a Steam session ends so the controller layer can fully reinitialize
+    /// (Steam Input may still hold the HID device when focus returns to Slumber).
+    @ObservationIgnored var onSteamSessionEnded: (() -> Void)?
+    @ObservationIgnored private var steamRecoveryTask: Task<Void, Never>?
+
     @ObservationIgnored private var workspaceObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var lastLaunchedExternalBundleID: String?
     @ObservationIgnored private var focusRestoreTask: Task<Void, Never>?
@@ -943,6 +948,7 @@ final class AppLauncherService {
                 isSteamSessionActive = false
                 lastLaunchedExternalBundleID = nil
                 updateActiveSession(nil)
+                scheduleSteamControllerRecovery()
             }
             updateActiveSession(nil)
             onFocusRestored?()
@@ -998,6 +1004,7 @@ final class AppLauncherService {
         if bundleID == "com.valvesoftware.steam", isSteamSessionActive {
             isSteamSessionActive = false
             updateActiveSession(nil)
+            scheduleSteamControllerRecovery()
             bringSlumberToFront()
             return
         }
@@ -1018,6 +1025,18 @@ final class AppLauncherService {
             }
         }
         return nil
+    }
+
+    /// After Steam closes, wait for it to release the HID device and then rebuild Slumber's controller
+    /// listeners (including the Home button gesture capture).
+    private func scheduleSteamControllerRecovery() {
+        steamRecoveryTask?.cancel()
+        steamRecoveryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard let self, !Task.isCancelled, !self.isSteamSessionActive else { return }
+            self.onSteamSessionEnded?()
+            self.steamRecoveryTask = nil
+        }
     }
 
     private func updateActiveSession(_ target: ExternalAppTarget?) {

@@ -383,6 +383,9 @@ struct ContentView: View {
         .onChange(of: settings.spotifyClientID) { _, newID in
             spotifyService.setClientID(newID)
         }
+        .onChange(of: settings.spotifyLocalModeEnabled) { _, enabled in
+            spotifyService.isLocalModeEnabled = enabled
+        }
         .onChange(of: settings.customPackageInstallDirectoryPath) { _, newPath in
             packageManager.customInstallDirectoryPath = newPath
             launcher.customInstallDirectoryPath = newPath
@@ -565,6 +568,9 @@ struct ContentView: View {
                 NSApplication.shared.hide(nil)
             }
         }
+        launcher.onSteamSessionEnded = {
+            Task { _ = await gamepadManager.restartControllerDetection() }
+        }
         launcher.onControllerInputSuspensionChange = { isSuspended in
             gamepadManager.setControllerInputSuspended(isSuspended)
         }
@@ -595,6 +601,15 @@ struct ContentView: View {
         spotifyService.onRequestWakeFallbackReceiver = { [weak launcher, weak settings] in
             guard let launcher, let settings, settings.spotifyAudioReceiver == nil else { return nil }
             return launcher.launchSpotifyAudioReceiverInfo(preference: nil, skipSpotifast: true)
+        }
+        spotifyService.isLocalModeEnabled = settings.spotifyLocalModeEnabled
+        spotifyService.onRequestLaunchOfficialSpotify = { [weak launcher] in
+            guard let launcher else { return nil }
+            launcher.refreshInstalledApps()
+            return launcher.launchSpotifyAudioReceiverInfo(preference: .spotify)
+        }
+        spotifyService.onSignedIn = { [weak settings] in
+            settings?.spotifyLocalModeEnabled = false
         }
         packageManager.customInstallDirectoryPath = settings.customPackageInstallDirectoryPath
         launcher.customInstallDirectoryPath = settings.customPackageInstallDirectoryPath
@@ -776,8 +791,8 @@ struct ContentView: View {
         guard settings.isSpotifyModuleInstalled else {
             openPackages(initialFocus: .spotifyModulePackage)
             packageManager.statusBanner = tr(
-                "Spotify Console isn't preinstalled. Press A to enable it (0 MB extra · requires Spotify Premium).",
-                "Spotify Consola no está instalado de fábrica. Pulsa A para activarlo (0 MB extra · requiere Spotify Premium)."
+                "Spotify Console isn't preinstalled. Press A to enable it (0 MB extra · works with Spotify Free and Premium).",
+                "Spotify Consola no está instalado de fábrica. Pulsa A para activarlo (0 MB extra · funciona con Spotify Free y Premium)."
             )
             return
         }
@@ -1332,7 +1347,7 @@ struct ContentView: View {
         quickMenuExternalApp = externalApp
 
         let externalName = externalApp?.localizedName
-        let showSpotifyWidget = spotifyService.isAuthenticated && spotifyService.playback?.track != nil
+        let showSpotifyWidget = spotifyService.isAvailable && spotifyService.playback?.track != nil
         let showReload = (route == .youtubeTV && externalApp == nil)
         let showQuit = (externalApp != nil || route == .youtubeTV)
         let showReturnToHub = (route != .hub || externalApp != nil)
@@ -1434,7 +1449,7 @@ struct ContentView: View {
         quickMenuDisplayID = displayID
         mediaControl.refreshBrightness(for: displayID)
         startQuickMenuLevelRefreshLoop()
-        if spotifyService.isAuthenticated {
+        if spotifyService.isAvailable {
             Task { @MainActor in
                 await spotifyService.refreshPlaybackState()
                 guard quickMenuState.isVisible else { return }

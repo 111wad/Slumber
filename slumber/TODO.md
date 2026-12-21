@@ -10,12 +10,17 @@
 - [ ] **Review notch safe-area margin in secondary views:** apply `slumberTopSafeInset` where needed in `GamepadRadarView`, `SpotifyConsoleView`, and `YouTubeTVView` (already applied in Hub, Settings, Packages, and Controllers).
 - [x] **Steam / controller handoff:** Steam launches via Launch Services from `SteamLaunchService.swift` with an environment limited to `PATH`/`HOME`; `steam_osx` is never invoked directly. Before opening any external app in the foreground, Slumber stops wireless discovery, removes `GameController` handlers, releases snapshots retaining elements, restores system gestures, and stops HID/battery polling. Steam retains full handoff until closed; non-Steam apps restore integrations when activated.
 - [x] **Listener reset in Settings:** **System & Controllers > Reset controller detection** button to reinitialize Slumber's callbacks/HID and run an 8-second wireless discovery scan.
-- [ ] **Validate Steam with FF7 Remake on Mac:** confirm with the physical controller that Steam Input works again with Slumber both open and closed. Also check Steam's PPID on the machine: `NSWorkspace` launches it via Launch Services, though the public API cannot force or guarantee a parent of exactly PID 1.
+- [ ] **Steam — Home button lost after closing Steam:** when Steam is opened from Slumber and then closed, the controller's Home button is no longer recognized and the user cannot return to the controller's main screen. Slumber hands the controller over to Steam (suspends `GameController`/HID, restores system gestures) and resumes afterwards; a recovery step was added (`onSteamSessionEnded` → `restartControllerDetection()` 1.5 s after Steam exits, so Slumber re-captures Home once Steam releases the HID device). **Pending validation on Mac.** If it persists, check whether Steam stays alive in the background after its window is closed (still holding the device through Steam Input) and consider quitting it fully on return, or dropping the full handoff when Steam is not the foreground app.
 - [ ] **Slumber custom logo (`AppIcon`) and startup animation:** design official app icon and brief animated splash before the Hub / detection modal (respecting *Reduce Motion*).
-- [ ] **Spotify Console — pending validations:** test *Liked Songs* playback (native context + fallback), inline floating device list, `L2/R2` ±10 s, and automatic fallback to official Spotify if Spotifast fails to register on Connect cloud.
-- [ ] **Spotify — future improvements:** **Spotify Free** mode; **direct audio quality** / **standalone app** mode (would require integrating `librespot` in Rust to remove dependency on Spotifast/Spotify and Personal-tier `Client ID`); and an optional shortcut compatible with **Steam Big Picture** (passthrough) to open the Spotify widget mid-game without colliding with `Start`.
+- [ ] **PRIORITY — Improve and optimize our native Spotify app (`Spotify Console`):**
+  - [x] **Optimization (implemented 2026-12-21, see DONE.md):** adaptive polling, device list only while visible, Spotify distributed notifications, dropped no-op polls, isolated mini-player, optimistic transport, on-disk library cache, off-main artwork decoding.
+  - [x] **Non-Premium (Spotify Free) users (implemented 2026-12-21):** account-less mode driving the official Spotify app via Apple Events + Free-account routing with automatic `PREMIUM_REQUIRED` fallback, ad handling, and explicit "requires Premium" messages for queue/device switching.
+  - [x] **Languages:** remaining hard-coded Spotify strings localized (ES/EN).
+  - **Pending validations on Mac (new):** first Automation consent dialog (Slumber → Spotify) and the hint shown while it is open; account-less mode end to end (A resumes last song with Spotify closed, Y opens Spotify, return with View + Menu); Liked Songs on a Free account through the local app (`spotify:user:{id}:collection` context — if the desktop app rejects it, fall back to `spotify:collection:tracks`); ad detection; library cache startup; that background `NSAppleScript` on a serial queue stays stable over long sessions.
+  - **Pending validations (previous):** test *Liked Songs* playback (native context + fallback), inline floating device list, `L2/R2` ±10 s, and automatic fallback to official Spotify if Spotifast fails to register on Connect cloud.
+  - **Distribution note:** if Slumber is ever shipped with Hardened Runtime (notarized DMG), add the `com.apple.security.automation.apple-events` entitlement or Apple Events to Spotify will be blocked.
+  - **Later ideas:** **direct audio quality** / **standalone app** mode (would require integrating `librespot` in Rust to remove dependency on Spotifast/Spotify and Personal-tier `Client ID`); optional shortcut compatible with **Steam Big Picture** (passthrough) to open the Spotify widget mid-game without colliding with `Start`.
 - [ ] **YouTube (polish & testing):** none of the 3 options come preinstalled (VacuumTube recommended). Confirm whether a gray screen still appears on VacuumTube's first launch after a clean install, and test **Brave TV** later.
-- [ ] **Infuse — playback speed shortcuts on Spanish ISO keyboard:** `⇧]`, `⇧[`, and `⇧⌘[` (speed +/−/1×) use ANSI keycodes (`[`/`]`) which send `^`/`*` on a Spanish layout; verify whether Infuse accepts them or adapt keycode resolution per layout (also customizable in Infuse > Settings > Shortcuts).
 - **Infuse `R2 + ↓`:** left unassigned; can be configured in the Audio section of the Infuse profile (Infuse only has an official shortcut to cycle forward through audio tracks, not backward).
 - *(Upstream note for VacuumTube 2.1.1: its internal `Ctrl+O` menu in `settings/input.js` reads gamepad input even when `controller_support` is `false`; use mouse/keyboard inside it if double inputs occur.)*
 
@@ -30,6 +35,7 @@
 - **Future improvement — Infuse gyro mouse:** user tested the gyroscope and reported low control/precision. Revisit motion filtering, sensitivity, and deadzone before offering it again as a usable option; currently disabled by default.
 
 ### Advanced Package Manager (Speed, Formats & QoL)
+- [ ] **Prevent apps/packages from auto-updating because of Slumber:** make sure Slumber never triggers or allows automatic updates of installed apps/packages (disable built-in updaters when possible, pin installed versions, and only update when the user explicitly requests it), so that modified or patched installations are not overwritten behind the user's back.
 - [ ] **Improve download speed** in the future (multi-part/parallel downloads or faster mirrors).
 - [ ] **Support for command-based packages / non-ZIP installers** (e.g., `.pkg`, Homebrew casks, Chromium/Brave profiles with preinstalled uBlock Origin) alongside `.zip`/`.dmg`, while keeping automatic temp file cleanup bypassing Trash.
 - [ ] **Automatic cloud sync:** full local JSON export/import (`schema v4`) already covers all settings and light/dark covers, with manual iCloud Drive backup; design automatic multi-Mac cloud sync in the future.
@@ -37,12 +43,14 @@
 - [ ] Automatic update detection for more catalog apps without full-disk scanning, plus new living-room packages (Jellyfin Media Player, Moonlight, RetroArch / EmulationStation) with source and size preview.
 
 ### Future Apps & Integrations (Low Priority · After Spotify)
+- [ ] **Infuse — playback speed shortcuts on Spanish ISO keyboard:** `⇧]`, `⇧[`, and `⇧⌘[` (speed +/−/1×) use ANSI keycodes (`[`/`]`) which send `^`/`*` on a Spanish layout; verify whether Infuse accepts them or adapt keycode resolution per layout (also customizable in Infuse > Settings > Shortcuts). *(Non-priority.)*
 - [ ] **Widget system and Photos gallery:** add a **Photos** section/support and extensible Hub (or bar/sidebar) widgets: **Photos widget**, **Weather widget**, **Calendar widget**, and more in the future.
 - [ ] **WhatsApp and Messages notifications in Quick Menu** *(investigate safe integration/permissions on macOS to display alerts or recent messages in the floating panel)*.
 - [ ] **Prime Video** (official macOS app).
 - [ ] **IINA** (native macOS media player).
 - [ ] **CSS Loader + SteamGridDB-style customization for Steam on macOS** *(user will research this independently for their Steam library)*.
 - [ ] **Apple TV** (launching, fullscreen, and controller navigation).
+- [ ] **Google Maps (Tauri + MapLibre GL JS):** add it as a lightweight desktop app built with **Tauri (Rust)** on the system `WKWebView`, using **MapLibre GL JS** for the map. Good balance if reusing Slumber's JS/TS UI; it has excellent future potential (vector layers, 3D terrain, and popups linking out to Google Street View). Other approaches (SwiftUI + MapKit, Leaflet/MapLibre in a local window) are discarded for now.
 - [ ] **Apple Maps** *(investigate feasibility of living-room / controller usage)*.
 - [ ] **Open Spatial** (spatial audio support and integration).
 - [ ] **melonDS** (Nintendo DS emulator).
@@ -68,10 +76,16 @@
 - [ ] Implement a dedicated mode while Infuse is in the foreground. Use `ScreenCaptureKit` to capture the active window and process it locally with Apple's `Vision` framework. With `VNDetectRectanglesRequest`, detect movie-cover rectangles in real time without loading large AI models or using significant resources. From the detected coordinates, when the user moves the controller's D-pad or stick, Slumber should find the center of the nearest cover in that direction and move the cursor there using `CGWarpMouseCursorPosition` (or mouse events through `CGEvent`). Keep a lightweight CoreML model (such as YOLO) as a future improvement only if small, non-rectangular UI buttons need to be detected.
 
 ### Modular First-Run Onboarding
-- [ ] Create a modular guided setup flow for Slumber's first launch, with independent steps so more configuration can be added later without rebuilding the view. The first version should include:
-  - **Quick access with the Home button (Xbox / 8BitDo):** guide users step by step through configuring macOS (*System Settings → Game Controllers*) so pressing the controller's Guide button opens Slumber instead of the Games app or Spotlight. Pair this with an option to keep Slumber resident in the menu bar (`MenuBarExtra`) so it appears immediately.
-  - **Initial app detector / scanner:** automatically scan `/Applications` for compatible apps and games, then let users choose which ones to add to the launcher when setup is complete.
-  - **Extensible structure:** prepare onboarding to accommodate future steps such as Accessibility permissions, theme selection, and pack imports.
+- [ ] Create a **first-steps guide** shown the first time the user opens the app, built as independent steps so more can be added later without rebuilding the view. The first version should:
+  - **Accessibility permission:** guide the user to grant Slumber access (*System Settings → Privacy & Security → Accessibility*).
+  - **Install apps:** let the user pick and install the apps they want (via the Package Manager / initial app scanner).
+  - **Remove the Home button opening Games:** step by step, configure macOS (*System Settings → Game Controllers*) so pressing the controller's Home/Guide button no longer opens Apple's native **Games** app, so Slumber can use it instead. Optionally keep Slumber resident in the menu bar (`MenuBarExtra`).
+  - **Language:** choose the app language (English / Spanish).
+  - **Initial app detector / scanner:** scan `/Applications` for compatible apps and games and let users choose which to add to the launcher.
+  - **Extensible structure:** leave room for future steps such as theme selection and pack imports.
+
+### Controller Type Detection (Xbox / PlayStation)
+- [ ] **Detect whether the controller is Xbox or PlayStation** (by its distinct buttons/profile: DualSense/DualShock vs Xbox/generic) and **adapt the interface accordingly**: PlayStation layout and glyphs for PlayStation controllers, and Xbox layout/glyphs for Xbox and generic controllers. Should update live when the active controller changes.
 
 ### Icon Extraction and Spotify / Spotifast Support
 - [ ] Get application icons with `NSWorkspace.shared.icon(forFile:)` instead of searching manually for `.icns` files inside app bundles. This avoids failures with modern apps whose icons are stored in `.car` catalogs and provides high-resolution icons. For Spotify and Spotifast, check which paths or **Bundle Identifiers** are installed: if the user has only one, show its icon and link to that app automatically; if both are installed, provide a Settings selector (saved with `@AppStorage`) to choose which app and logo to show.
