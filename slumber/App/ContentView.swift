@@ -418,6 +418,7 @@ struct ContentView: View {
                 let firstMissing = packageManager.initialScanEntries.firstIndex(where: { !$0.isInstalled })
                 detectionModalFocusedIndex = firstMissing ?? (packageManager.initialScanEntries.count + 1)
             }
+            syncHubLongPressState()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             networkMonitor.isHubVisibleAndActive = (route == .hub)
@@ -712,6 +713,8 @@ struct ContentView: View {
             withAnimation(.easeOut(duration: 0.2)) {
                 presentDetection(trigger)
             }
+            // The modal is up now: turn the Hub's hold-A reorder back off before the button is released.
+            syncHubLongPressState()
         }
     }
 

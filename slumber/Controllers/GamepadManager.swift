@@ -302,6 +302,9 @@ final class GamepadManager {
     }
     @ObservationIgnored private var confirmHoldTask: Task<Void, Never>?
     @ObservationIgnored private var confirmLongPressFired: Bool = false
+    /// `true` only while an `A` press that started in the Hub is held. A release confirms only if its press was armed,
+    /// so a press handled elsewhere (guide, modal, App Options) cannot confirm a second time on release.
+    @ObservationIgnored private var isConfirmHoldArmed: Bool = false
     @ObservationIgnored private var currentProfile: ControllerProfile = .fallbackProfile
     @ObservationIgnored private var activeDirection: GamepadDirection?
     @ObservationIgnored private var directionRepeatTask: Task<Void, Never>?
@@ -322,6 +325,10 @@ final class GamepadManager {
     @ObservationIgnored private var gesturePreferenceSnapshots: [String: [SystemGesturePreferenceSnapshot]] = [:]
     @ObservationIgnored private var terminationObserver: NSObjectProtocol?
     @ObservationIgnored private var isSteamHomeWatcherInstalled = false
+    /// Passive HID reader for controllers whose Home only shows up in raw reports (8BitDo), during Steam sessions.
+    @ObservationIgnored private var steamHomeHIDMonitor: HIDBatteryMonitor?
+    /// Home gesture state to put back when the Steam watcher is removed.
+    @ObservationIgnored private var steamHomeGestureRestore: [(button: GCControllerButtonInput, state: GCControllerElement.SystemGestureState)] = []
     @ObservationIgnored private var steamHomeHoldTask: Task<Void, Never>?
     @ObservationIgnored private var steamHomePressedControllerIDs: Set<String> = []
     @ObservationIgnored private var lastSteamHomeReturn: ContinuousClock.Instant?
@@ -735,8 +742,8 @@ final class GamepadManager {
 
     // MARK: - Steam Home Watcher
 
-    /// While Steam owns the controller, Slumber still listens to the Home button and nothing else: no HID monitor,
-    /// no other buttons and no system gesture changes, so Steam Input keeps full control of the controller.
+    /// While Steam owns the controller, Slumber still listens to the Home button and nothing else: it captures only
+    /// Home's system gesture and reads HID passively (never seizing the device), so Steam Input keeps the controller.
     /// Home is what brings the user back to the Hub, also when Steam is minimized or hidden.
     private func refreshSteamHomeWatcher() {
         guard isSteamPassthroughActive, captureHomeButton else {
@@ -748,6 +755,11 @@ final class GamepadManager {
         for controller in GCController.controllers() {
             guard let homeButton = Self.homeButton(of: controller) else { continue }
             let controllerID = Self.controllerIdentifier(for: controller)
+            // Otherwise macOS keeps Home for its own gesture and the press never reaches Slumber.
+            if !steamHomeGestureRestore.contains(where: { $0.button === homeButton }) {
+                steamHomeGestureRestore.append((homeButton, homeButton.preferredSystemGestureState))
+            }
+            homeButton.preferredSystemGestureState = .disabled
             homeButton.pressedChangedHandler = { [weak self] _, _, pressed in
                 Task { @MainActor [weak self] in
                     self?.handleSteamHomeButton(pressed: pressed, controllerID: controllerID)
@@ -755,11 +767,32 @@ final class GamepadManager {
             }
         }
         isSteamHomeWatcherInstalled = true
+        startSteamHomeHIDMonitor()
+    }
+
+    private func startSteamHomeHIDMonitor() {
+        guard steamHomeHIDMonitor == nil else { return }
+        let monitor = HIDBatteryMonitor(
+            onBatteryUpdate: { _, _ in },
+            onExtraButtonsUpdate: { [weak self] productName, extras in
+                Task { @MainActor [weak self] in
+                    self?.handleSteamHomeButton(pressed: extras.home, controllerID: "hid:\(productName)")
+                }
+            }
+        )
+        steamHomeHIDMonitor = monitor
+        monitor.start()
     }
 
     private func removeSteamHomeWatcher() {
         cancelSteamHomeHold()
         steamHomePressedControllerIDs.removeAll()
+        steamHomeHIDMonitor?.stop()
+        steamHomeHIDMonitor = nil
+        for entry in steamHomeGestureRestore {
+            entry.button.preferredSystemGestureState = entry.state
+        }
+        steamHomeGestureRestore.removeAll()
         guard isSteamHomeWatcherInstalled else { return }
         isSteamHomeWatcherInstalled = false
         for controller in GCController.controllers() {
@@ -1448,6 +1481,7 @@ final class GamepadManager {
     private func startConfirmHold() {
         cancelConfirmHold()
         confirmLongPressFired = false
+        isConfirmHoldArmed = true
         confirmHoldTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(450))
             guard let self,
@@ -1465,6 +1499,7 @@ final class GamepadManager {
     private func cancelConfirmHold() {
         confirmHoldTask?.cancel()
         confirmHoldTask = nil
+        isConfirmHoldArmed = false
     }
 
     private func emitButtonEdges(
@@ -1478,10 +1513,11 @@ final class GamepadManager {
                 if !previous.buttonA && current.buttonA {
                     startConfirmHold()
                 } else if previous.buttonA && !current.buttonA {
+                    let wasArmed = isConfirmHoldArmed
                     let wasLongPress = confirmLongPressFired
                     cancelConfirmHold()
                     confirmLongPressFired = false
-                    if !wasLongPress {
+                    if wasArmed && !wasLongPress {
                         emit(.confirm, target: target)
                     }
                 }
