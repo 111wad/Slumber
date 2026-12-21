@@ -306,14 +306,18 @@ struct AppDetectionModalView: View {
         let badgeText: String = if entry.isInstalled {
             if let version = entry.version, version != "Instalada" && version != "Installed" {
                 tr("Detected · v\(version)", "Detectada · v\(version)")
-            } else if entry.packageID == .youtubeTV || entry.packageID == .spotifyModule {
+            } else if entry.packageID == .spotifyModule {
+                tr("Installed · \(PackageManagerService.spontrolSizeText)", "Instalado · \(PackageManagerService.spontrolSizeText)")
+            } else if entry.packageID == .youtubeTV {
                 tr("Installed", "Instalado")
             } else {
                 tr("Detected", "Detectada")
             }
         } else if entry.isExternalStore {
             "App Store"
-        } else if entry.packageID == .youtubeTV || entry.packageID == .spotifyModule {
+        } else if entry.packageID == .spotifyModule {
+            tr("Install (\(PackageManagerService.spontrolSizeText))", "Instalar (\(PackageManagerService.spontrolSizeText))")
+        } else if entry.packageID == .youtubeTV {
             tr("Install (0 MB)", "Instalar (0 MB)")
         } else {
             tr("Install", "Instalar")

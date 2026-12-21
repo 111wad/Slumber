@@ -169,8 +169,9 @@ final class AppLauncherService {
     /// Notification when the controlled foreground app changes (Infuse or Plex HTPC).
     @ObservationIgnored var onControlledMediaAppChange: ((Bool) -> Void)?
 
-    /// Notification after launching an external app that should automatically open in full screen.
-    @ObservationIgnored var onRequestAutoFullScreen: ((String) -> Void)?
+    /// Fired after opening an external app: moves its window to the Hub's screen and, when `fullScreen` is set,
+    /// puts it in native full screen there.
+    @ObservationIgnored var onPrepareExternalWindow: ((_ bundleID: String, _ fullScreen: Bool) -> Void)?
 
     /// Notification when Slumber regains actual focus so the view and controller can reactivate without a click.
     @ObservationIgnored var onFocusRestored: (() -> Void)?
@@ -321,8 +322,8 @@ final class AppLauncherService {
         focusRestoreTask?.cancel()
         lastLaunchedExternalBundleID = customApp.bundleIdentifier
         activeExternalBundleID = customApp.bundleIdentifier
-        if forceFullScreen, let bundleID = customApp.bundleIdentifier {
-            onRequestAutoFullScreen?(bundleID)
+        if let bundleID = customApp.bundleIdentifier {
+            onPrepareExternalWindow?(bundleID, forceFullScreen)
         }
         return .launched(
             message: tr(
@@ -399,9 +400,7 @@ final class AppLauncherService {
         focusRestoreTask?.cancel()
         lastLaunchedExternalBundleID = bundleID
         activeExternalBundleID = bundleID
-        if forceFullScreen {
-            onRequestAutoFullScreen?(bundleID)
-        }
+        onPrepareExternalWindow?(bundleID, forceFullScreen)
         return .launched(
             message: tr(
                 "Opening \(label) · Press \(buttonName(.home)) to return",
@@ -425,12 +424,23 @@ final class AppLauncherService {
         let profileDir = appSupport.appendingPathComponent("Slumber/BraveYouTubeTV", isDirectory: true)
         try? FileManager.default.createDirectory(at: profileDir, withIntermediateDirectories: true)
 
+        // Chromium places the window (and its full screen) on the screen holding `--window-position`,
+        // given in global top-left coordinates.
+        let screenArea = SlumberScreens.toGlobalTopLeft(SlumberScreens.hubScreen().visibleFrame)
+        let windowSize = CGSize(width: min(1280, screenArea.width), height: min(720, screenArea.height))
+        let windowOrigin = CGPoint(
+            x: screenArea.midX - windowSize.width / 2,
+            y: screenArea.midY - windowSize.height / 2
+        )
+
         let args = [
             "-na", braveURL.path,
             "--args",
             "--user-data-dir=\(profileDir.path)",
             "--user-agent=Mozilla/5.0 (PS4; Leanback Shell) Cobalt/26.lts.0-qa; compatible;",
             "--app=https://www.youtube.com/tv",
+            "--window-position=\(Int(windowOrigin.x)),\(Int(windowOrigin.y))",
+            "--window-size=\(Int(windowSize.width)),\(Int(windowSize.height))",
             "--start-fullscreen",
             "--no-first-run",
         ]
@@ -441,9 +451,7 @@ final class AppLauncherService {
 
         focusRestoreTask?.cancel()
         lastLaunchedExternalBundleID = Self.braveBundleID
-        if forceFullScreen {
-            onRequestAutoFullScreen?(Self.braveBundleID)
-        }
+        onPrepareExternalWindow?(Self.braveBundleID, forceFullScreen)
         return .launched(
             message: tr(
                 "Opening YouTube TV in Brave (AdBlock Shields) · \(buttonName(.home)) to return",
@@ -539,9 +547,7 @@ final class AppLauncherService {
         let vtBundleID = Bundle(url: appURL)?.bundleIdentifier ?? Self.vacuumTubeBundleID
         lastLaunchedExternalBundleID = vtBundleID
         refreshVacuumTubeStatus(accessibilityGranted: accessibilityGranted)
-        if forceFullScreen {
-            onRequestAutoFullScreen?(vtBundleID)
-        }
+        onPrepareExternalWindow?(vtBundleID, forceFullScreen)
 
         if restarted {
             return .launched(
@@ -667,16 +673,17 @@ final class AppLauncherService {
             if autoStartPlexServer {
                 ensurePlexServerRunningIfInstalled()
             }
+            placePlexHTPCWindowOnHubScreen()
             let outcome = launchCleanViaOpen(target: target, appURL: appURL)
-            if forceFullScreen, case .launched = outcome {
-                onRequestAutoFullScreen?(Self.plexHTPCBundleID)
+            if case .launched = outcome {
+                onPrepareExternalWindow?(Self.plexHTPCBundleID, forceFullScreen)
             }
             return outcome
 
         case .infuse:
             let outcome = launchCleanViaOpen(target: target, appURL: appURL)
-            if forceFullScreen, case .launched = outcome {
-                onRequestAutoFullScreen?("com.firecore.infuse")
+            if case .launched = outcome {
+                onPrepareExternalWindow?("com.firecore.infuse", forceFullScreen)
             }
             return outcome
         }
@@ -790,8 +797,12 @@ final class AppLauncherService {
         onControllerInputSuspensionChange?(true)
         isSteamSessionActive = true
         updateActiveSession(.steamBigPicture)
+        // Steam has no screen setting of its own on macOS: the pointer on Slumber's screen makes macOS open it there,
+        // and the window is moved afterwards if Steam restores it on another screen.
+        SlumberScreens.moveCursorIfNeeded(to: SlumberScreens.hubScreen())
         do {
             try await steamLaunchService.launchBigPicture(at: appURL)
+            onPrepareExternalWindow?("com.valvesoftware.steam", false)
             return .launched(
                 message: tr(
                     "Opening Steam Big Picture (passthrough mode active)",
@@ -833,6 +844,57 @@ final class AppLauncherService {
         )
     }
 
+    /// Plex HTPC restores its window from `windowX`/`windowY` in `plex.ini` (global top-left coordinates) and ignores
+    /// its `screen` key, so it always came back on the MacBook and had to be moved afterwards (leaving and re-entering
+    /// full screen). Writing a position on the Hub's screen before launching makes it open, and go full screen, there.
+    /// Only when Plex HTPC is closed (it rewrites the file on quit) and only the `[ui]` geometry keys are touched.
+    private func placePlexHTPCWindowOnHubScreen() {
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: Self.plexHTPCBundleID).isEmpty else { return }
+        let iniURL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Plex HTPC/plex.ini")
+        guard let text = try? String(contentsOf: iniURL, encoding: .utf8) else { return }
+
+        var lines = text.components(separatedBy: "\n")
+        guard let sectionStart = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "[ui]" }) else {
+            return
+        }
+        let sectionEnd = lines[(sectionStart + 1)...].firstIndex {
+            $0.trimmingCharacters(in: .whitespaces).hasPrefix("[")
+        } ?? lines.endIndex
+        var keyLines: [String: Int] = [:]
+        for index in (sectionStart + 1)..<sectionEnd {
+            if let separator = lines[index].firstIndex(of: "=") {
+                keyLines[String(lines[index][..<separator])] = index
+            }
+        }
+        func value(_ key: String) -> Double? {
+            guard let index = keyLines[key], let separator = lines[index].firstIndex(of: "=") else { return nil }
+            return Double(lines[index][lines[index].index(after: separator)...].trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        guard let savedX = value("windowX"), let savedY = value("windowY") else { return }
+
+        let screen = SlumberScreens.hubScreen()
+        let area = SlumberScreens.toGlobalTopLeft(screen.visibleFrame)
+        let width = min(value("windowWidth") ?? 1280, area.width)
+        let height = min(value("windowHeight") ?? 720, area.height)
+        let savedCenter = CGPoint(x: savedX + width / 2, y: savedY + height / 2)
+        guard !SlumberScreens.toGlobalTopLeft(screen.frame).contains(savedCenter) else { return }
+
+        let placement: [String: Int] = [
+            "windowX": Int((area.midX - width / 2).rounded()),
+            "windowY": Int((area.midY - height / 2).rounded()),
+            "windowWidth": Int(width.rounded()),
+            "windowHeight": Int(height.rounded()),
+        ]
+        for (key, newValue) in placement {
+            let line = "\(key)=\(newValue)"
+            if let index = keyLines[key] {
+                lines[index] = lines[index].hasSuffix("\r") ? line + "\r" : line
+            }
+        }
+        try? lines.joined(separator: "\n").write(to: iniURL, atomically: true, encoding: .utf8)
+    }
+
     private func ensurePlexServerRunningIfInstalled() {
         guard let serverURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.plexServerBundleID) else {
             return
@@ -857,6 +919,8 @@ final class AppLauncherService {
         } ?? false
         if isForegroundExternalLaunch {
             prepareControllerHandoff()
+            // macOS opens new windows on the screen with the pointer: put the (hidden) pointer on the Hub's screen.
+            SlumberScreens.moveCursorIfNeeded(to: SlumberScreens.hubScreen())
         }
 
         let process = Process()

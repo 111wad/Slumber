@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/platform-macOS%20(Apple%20Silicon)-000000?style=flat-square&logo=apple&logoColor=white" alt="macOS Apple Silicon" />
   <img src="https://img.shields.io/badge/Swift-SwiftUI%20%7C%20AppKit-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift & SwiftUI" />
   <img src="https://img.shields.io/badge/Graphics-Metal%20%26%20SceneKit-5E5CE6?style=flat-square" alt="Metal & SceneKit" />
-  <img src="https://img.shields.io/badge/status-Pre--v1.0%20Active%20Dev-E5A32E?style=flat-square" alt="Status: Pre-v1.0" />
+  <img src="https://img.shields.io/badge/version-1.0.0-2EA44F?style=flat-square" alt="Version 1.0.0" />
 </p>
 
 </div>

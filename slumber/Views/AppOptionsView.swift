@@ -296,7 +296,10 @@ struct AppOptionsView: View {
                     id: 2,
                     title: settings.isSpotifyModuleInstalled
                         ? tr("Disable Spontrol", "Desactivar Spontrol")
-                        : tr("Install Spontrol (0 MB)", "Instalar Spontrol (0 MB)"),
+                        : tr(
+                            "Install Spontrol (\(PackageManagerService.spontrolSizeText))",
+                            "Instalar Spontrol (\(PackageManagerService.spontrolSizeText))"
+                        ),
                     subtitle: tr(
                         "Native 10-foot Slumber module for Spotify (never modifies your installed apps)",
                         "Módulo nativo 10-foot de Slumber para Spotify (no modifica tus apps instaladas)"

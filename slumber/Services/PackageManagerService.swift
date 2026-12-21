@@ -206,6 +206,14 @@ struct InstallDirectoryStatus: Equatable, Sendable {
 @MainActor
 @Observable
 final class PackageManagerService {
+    /// Spontrol is compiled into Slumber: enabling it downloads nothing, but its code takes this much of the app.
+    /// Measured 2026-12-21 on a Release build: `size` of `SpotifyConsoleView.o` + `SpotifyService.o` +
+    /// `SpotifyLocalPlayer.o` (`__TEXT` 1.35 MB + `__DATA` 0.05 MB); the module has no assets of its own.
+    /// Re-measure when the module grows or shrinks a lot.
+    nonisolated static var spontrolSizeText: String {
+        tr("1.4 MB", "1,4 MB")
+    }
+
     static let defaultInstallDirectoryPath = "/Applications"
     private static let customAppsKey = "slumber.customApps"
     private static let lastSeenAppVersionKey = "slumber.lastSeenAppVersion"
@@ -569,7 +577,10 @@ final class PackageManagerService {
                 packageID: .spotifyModule,
                 group: .music,
                 name: tr("Spontrol", "Spontrol"),
-                detail: tr("Native Slumber 10-foot UI for Spotify (Free & Premium · 0 MB extra)", "Interfaz nativa 10-foot de Slumber para Spotify (Free y Premium · 0 MB extra)"),
+                detail: tr(
+                    "Native Slumber 10-foot UI for Spotify (Free & Premium · \(Self.spontrolSizeText), built in)",
+                    "Interfaz nativa 10-foot de Slumber para Spotify (Free y Premium · \(Self.spontrolSizeText), integrada)"
+                ),
                 isInstalled: isSpotifyModuleInstalled,
                 isRecommended: true,
                 isExternalStore: false,
@@ -751,7 +762,10 @@ final class PackageManagerService {
                     version: tr("Native Slumber module", "Módulo nativo de Slumber"),
                     summary: tr("Disables Spontrol, the console-style Spotify client inside Slumber. Does not delete or modify Spotifast or Spotify.app.", "Desactiva Spontrol, el cliente estilo consola de Spotify dentro de Slumber. No borra ni modifica Spotifast ni Spotify.app."),
                     sourceName: tr("Optional Slumber module", "Módulo opcional de Slumber"),
-                    sizeText: "0 MB",
+                    sizeText: tr(
+                        "\(Self.spontrolSizeText) · stays inside Slumber",
+                        "\(Self.spontrolSizeText) · se queda dentro de Slumber"
+                    ),
                     destinationNote: tr("Local Slumber preference", "Preferencia local de Slumber"),
                     downloadURL: nil,
                     installKind: .setSpotifyModule(installed: false)
@@ -764,7 +778,10 @@ final class PackageManagerService {
                     version: tr("Native SwiftUI module (PKCE + Connect)", "Módulo nativo SwiftUI (PKCE + Connect)"),
                     summary: tr("Enables the gamepad-navigable 10-foot Spotify UI inside Slumber. With Premium it uses Spotifast, Spotify, or any Spotify Connect device; with Spotify Free it controls the official Spotify app on this Mac. It never modifies your apps.", "Activa la interfaz 10-foot de Spotify navegable con mando dentro de Slumber. Con Premium usa Spotifast, Spotify o cualquier dispositivo Spotify Connect; con Spotify Free controla la app oficial de Spotify de este Mac. Nunca modifica tus apps."),
                     sourceName: tr("Optional built-in Slumber module", "Integrado opcional en Slumber"),
-                    sizeText: tr("0 MB extra download", "0 MB de descarga extra"),
+                    sizeText: tr(
+                        "\(Self.spontrolSizeText) · built into Slumber, nothing to download",
+                        "\(Self.spontrolSizeText) · integrado en Slumber, sin descargas"
+                    ),
                     destinationNote: tr("Internal Slumber module", "Módulo interno de Slumber"),
                     downloadURL: nil,
                     installKind: .setSpotifyModule(installed: true)
@@ -877,7 +894,7 @@ final class PackageManagerService {
         case .setSpotifyModule(let installed):
             setSpotifyModuleInstalled(installed, notify: true)
             statusBanner = installed
-                ? tr("Spontrol enabled (0 MB extra).", "Spontrol activado (0 MB extra).")
+                ? tr("Spontrol enabled (\(Self.spontrolSizeText), built into Slumber).", "Spontrol activado (\(Self.spontrolSizeText), integrado en Slumber).")
                 : tr("Spontrol disabled.", "Spontrol desactivado.")
             if installed {
                 onPackageInstalled?(.spotifyModule)

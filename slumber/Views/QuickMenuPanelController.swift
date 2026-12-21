@@ -211,11 +211,8 @@ final class QuickMenuPanelController {
         appObservers = []
     }
 
+    /// Same screen as the Hub and the apps Slumber opens, wherever the pointer is.
     private func targetScreen() -> NSScreen {
-        let mouseLocation = NSEvent.mouseLocation
-        if let underMouse = NSScreen.screens.first(where: { NSMouseInRect(mouseLocation, $0.frame, false) }) {
-            return underMouse
-        }
-        return NSScreen.main ?? NSScreen.screens.first ?? NSScreen()
+        SlumberScreens.hubScreen()
     }
 }

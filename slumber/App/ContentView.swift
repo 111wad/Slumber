@@ -158,7 +158,6 @@ struct ContentView: View {
                     focusedItem: $settingsFocusedItem,
                     onToggleFullScreen: { windowController.toggleFullScreen() },
                     onOpenControllerSettings: { openControllerSettings(returnToSettings: true) },
-                    onOpenQuickStartGuide: presentOnboarding,
                     onShowToast: showToast,
                     onBack: returnToHub
                 )
@@ -330,6 +329,10 @@ struct ContentView: View {
         .onAppear {
             isRootFocused = true
             configureServices()
+        }
+        .onChange(of: settings.preferredScreenID) { _, _ in
+            windowController.moveToSlumberScreen()
+            displayModeManager.refreshDisplayState()
         }
         .onChange(of: settings.captureHomeButton) { _, newValue in
             gamepadManager.captureHomeButton = newValue
@@ -613,8 +616,8 @@ struct ContentView: View {
                 accessibilityControl.stopRescueCursor()
             }
         }
-        launcher.onRequestAutoFullScreen = { bundleID in
-            accessibilityControl.forceFullScreen(bundleIdentifier: bundleID)
+        launcher.onPrepareExternalWindow = { bundleID, fullScreen in
+            accessibilityControl.prepareExternalWindow(bundleIdentifier: bundleID, fullScreen: fullScreen)
         }
 
         packageManager.setIntegratedYouTubeInstalled(settings.isIntegratedYouTubeInstalled)
@@ -877,8 +880,8 @@ struct ContentView: View {
         guard settings.isSpotifyModuleInstalled else {
             openPackages(initialFocus: .spotifyModulePackage)
             packageManager.statusBanner = tr(
-                "Spontrol isn't preinstalled. Press \(buttonName(.a)) to enable it (0 MB extra · works with Spotify Free and Premium).",
-                "Spontrol no está instalado de fábrica. Pulsa \(buttonName(.a)) para activarlo (0 MB extra · funciona con Spotify Free y Premium)."
+                "Spontrol isn't preinstalled. Press \(buttonName(.a)) to enable it (\(PackageManagerService.spontrolSizeText), nothing to download · works with Spotify Free and Premium).",
+                "Spontrol no está instalado de fábrica. Pulsa \(buttonName(.a)) para activarlo (\(PackageManagerService.spontrolSizeText), sin descargas · funciona con Spotify Free y Premium)."
             )
             return
         }
@@ -2143,7 +2146,7 @@ struct ContentView: View {
         case .cycleDisplayMode:
             switch direction {
             case .up: .toggleAnimatedBackdrops
-            case .down: .toggleLaunchFullScreen
+            case .down: .cycleSlumberScreen
             case .left, .right:
                 {
                     withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
@@ -2152,9 +2155,31 @@ struct ContentView: View {
                     return .cycleDisplayMode
                 }()
             }
-        case .toggleLaunchFullScreen:
+        case .cycleSlumberScreen:
             switch direction {
             case .up: .cycleDisplayMode
+            case .down: .toggleScreenMirroring
+            case .left, .right:
+                {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                        settings.cyclePreferredScreen(forward: direction == .right)
+                    }
+                    return .cycleSlumberScreen
+                }()
+            }
+        case .toggleScreenMirroring:
+            switch direction {
+            case .up: .cycleSlumberScreen
+            case .down: .toggleLaunchFullScreen
+            case .left, .right:
+                {
+                    showToast(displayModeManager.toggleMirroring())
+                    return .toggleScreenMirroring
+                }()
+            }
+        case .toggleLaunchFullScreen:
+            switch direction {
+            case .up: .toggleScreenMirroring
             case .down: .toggleForceExternalFullScreen
             case .left, .right:
                 {
@@ -2209,18 +2234,12 @@ struct ContentView: View {
         case .restartControllerDetection:
             switch direction {
             case .up: .cycleControllerLayout
-            case .down: .openQuickStartGuide
-            case .left, .right: .restartControllerDetection
-            }
-        case .openQuickStartGuide:
-            switch direction {
-            case .up: .restartControllerDetection
             case .down: .chooseInstallDirectory
-            case .left, .right: .openQuickStartGuide
+            case .left, .right: .restartControllerDetection
             }
         case .chooseInstallDirectory:
             switch direction {
-            case .up: .openQuickStartGuide
+            case .up: .restartControllerDetection
             case .down: settings.customPackageInstallDirectoryPath != nil ? .resetInstallDirectory : .exportManualJSON
             case .left, .right: .chooseInstallDirectory
             }
@@ -2293,6 +2312,12 @@ struct ContentView: View {
             withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                 settings.displayModePreference = settings.displayModePreference.next
             }
+        case .cycleSlumberScreen:
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                settings.cyclePreferredScreen()
+            }
+        case .toggleScreenMirroring:
+            showToast(displayModeManager.toggleMirroring())
         case .toggleLaunchFullScreen:
             withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                 settings.launchInFullScreen.toggle()
@@ -2311,8 +2336,6 @@ struct ContentView: View {
             withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                 settings.controllerLayout = settings.controllerLayout.next
             }
-        case .openQuickStartGuide:
-            presentOnboarding()
         case .restartControllerDetection:
             Task {
                 let restarted = await gamepadManager.restartControllerDetection()

@@ -692,6 +692,26 @@ final class AppSettingsStore {
         }
     }
 
+    /// Screen Slumber runs on, and where it opens every app (display UUID); `nil` = Automatic
+    /// (TV first, then the largest external screen, then the MacBook). Mac-specific, so not exported.
+    private(set) var preferredScreenID: String? {
+        didSet {
+            UserDefaults.standard.set(preferredScreenID, forKey: SlumberScreens.preferredScreenIDKey)
+        }
+    }
+
+    /// Name of the chosen screen, shown in Settings while it is disconnected.
+    private(set) var preferredScreenName: String? {
+        didSet {
+            UserDefaults.standard.set(preferredScreenName, forKey: SlumberScreens.preferredScreenNameKey)
+        }
+    }
+
+    func setPreferredScreen(_ option: SlumberScreenOption?) {
+        preferredScreenName = option?.name
+        preferredScreenID = option?.id
+    }
+
     /// Forces native full screen in external apps when opening them (Infuse, Plex HTPC, custom apps).
     var forceExternalAppsFullScreen: Bool {
         didSet {
@@ -754,7 +774,7 @@ final class AppSettingsStore {
         }
     }
 
-    /// Optional Spontrol module (Spotify Free or Premium, 0 MB extra). It is not installed by default.
+    /// Optional Spontrol module (Spotify Free or Premium, built into Slumber: nothing to download). It is not installed by default.
     var isSpotifyModuleInstalled: Bool {
         didSet {
             UserDefaults.standard.set(isSpotifyModuleInstalled, forKey: Self.spotifyModuleInstalledKey)
@@ -883,6 +903,9 @@ final class AppSettingsStore {
         } else {
             self.displayModePreference = .automatic
         }
+
+        self.preferredScreenID = UserDefaults.standard.string(forKey: SlumberScreens.preferredScreenIDKey)
+        self.preferredScreenName = UserDefaults.standard.string(forKey: SlumberScreens.preferredScreenNameKey)
 
         if UserDefaults.standard.object(forKey: Self.forceExternalFullScreenKey) != nil {
             self.forceExternalAppsFullScreen = UserDefaults.standard.bool(forKey: Self.forceExternalFullScreenKey)

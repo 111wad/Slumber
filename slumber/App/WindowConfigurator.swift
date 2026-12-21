@@ -53,7 +53,10 @@ final class SlumberAppDelegate: NSObject, NSApplicationDelegate {
         let hosting = NSHostingView(rootView: ContentView())
         hosting.safeAreaRegions = []
         window.contentView = hosting
-        window.center()
+        // Open on Slumber's screen (Settings → Slumber Screen, TV first in Automatic), not on the macOS main display.
+        let screen = SlumberScreens.targetScreen()
+        window.setFrame(WindowController.centeredFrame(size: window.frame.size, on: screen), display: false)
+        SlumberScreens.moveCursorIfNeeded(to: screen)
         window.makeKeyAndOrderFront(nil)
         NSApplication.shared.activate()
         self.mainWindow = window
@@ -88,6 +91,8 @@ final class WindowController {
     @ObservationIgnored private var initialFullScreenTask: Task<Void, Never>?
     @ObservationIgnored private var cursorIdleTask: Task<Void, Never>?
     @ObservationIgnored private var mouseEventMonitor: Any?
+    @ObservationIgnored private var connectedScreenIDs: Set<String> = Set(SlumberScreens.connectedOptions().map(\.id))
+    @ObservationIgnored private var screenChangeTask: Task<Void, Never>?
 
     init() {
         setupCursorAutoHide()
@@ -220,11 +225,13 @@ final class WindowController {
         window.hasShadow = true
         configure(window)
 
+        let screen = window.screen ?? SlumberScreens.targetScreen()
         if let saved = savedWindowedFrame {
-            window.setFrame(saved, display: true)
+            // Keep the window on the screen it was full screen on, even if it was moved there meanwhile.
+            let onSameScreen = screen.frame.contains(NSPoint(x: saved.midX, y: saved.midY))
+            window.setFrame(onSameScreen ? saved : Self.centeredFrame(size: saved.size, on: screen), display: true)
         } else {
-            window.setContentSize(NSSize(width: 1360, height: 840))
-            window.center()
+            window.setFrame(Self.centeredFrame(size: NSSize(width: 1360, height: 840), on: screen), display: true)
         }
         window.makeKeyAndOrderFront(nil)
 
@@ -233,6 +240,62 @@ final class WindowController {
         }
         if isFullScreen {
             isFullScreen = false
+        }
+    }
+
+    /// A frame of `size` (shrunk to fit if needed) centered in the usable area of `screen`.
+    static func centeredFrame(size: NSSize, on screen: NSScreen) -> NSRect {
+        let visible = screen.visibleFrame
+        let width = min(size.width, visible.width)
+        let height = min(size.height, visible.height)
+        return NSRect(
+            x: (visible.midX - width / 2).rounded(),
+            y: (visible.midY - height / 2).rounded(),
+            width: width,
+            height: height
+        )
+    }
+
+    /// Moves the Hub to Slumber's screen (Settings → Slumber Screen) if it is on another one,
+    /// keeping edge-to-edge full screen or the windowed size.
+    func moveToSlumberScreen() {
+        let target = SlumberScreens.targetScreen()
+        guard let mainWin = (window as? SlumberMainWindow)
+            ?? NSApplication.shared.windows.compactMap({ $0 as? SlumberMainWindow }).first else { return }
+        // Native full screen (fallback path only) cannot be moved between screens without leaving it first.
+        guard !mainWin.styleMask.contains(.fullScreen), !SlumberScreens.isSame(mainWin.screen, target) else { return }
+
+        if isBorderlessFullScreen {
+            if let saved = savedWindowedFrame {
+                savedWindowedFrame = Self.centeredFrame(size: saved.size, on: target)
+            }
+            mainWin.setFrame(target.frame, display: true)
+            let newInset = target.safeAreaInsets.top
+            if topSafeInset != newInset {
+                topSafeInset = newInset
+            }
+        } else {
+            mainWin.setFrame(Self.centeredFrame(size: mainWin.frame.size, on: target), display: true)
+        }
+        if NSApplication.shared.isActive {
+            SlumberScreens.moveCursorIfNeeded(to: target)
+        }
+    }
+
+    /// When a screen is connected or disconnected (not on resolution changes), sends the Hub to Slumber's screen:
+    /// plugging in the TV moves Slumber there in Automatic mode.
+    private func handleScreenParametersChange() {
+        syncEdgeToEdgeFrameIfNeeded()
+        screenChangeTask?.cancel()
+        screenChangeTask = Task { @MainActor [weak self] in
+            // macOS sends several notifications while a display is being set up.
+            try? await Task.sleep(for: .milliseconds(700))
+            guard let self, !Task.isCancelled else { return }
+            let current = Set(SlumberScreens.connectedOptions().map(\.id))
+            guard current != self.connectedScreenIDs else { return }
+            self.connectedScreenIDs = current
+            self.moveToSlumberScreen()
+            self.syncEdgeToEdgeFrameIfNeeded()
         }
     }
 
@@ -418,7 +481,7 @@ final class WindowController {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.syncEdgeToEdgeFrameIfNeeded()
+                self?.handleScreenParametersChange()
             }
         }
 

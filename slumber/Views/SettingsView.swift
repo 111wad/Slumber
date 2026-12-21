@@ -5,6 +5,8 @@ enum SettingsFocusItem: Equatable, Hashable, Sendable {
     case palette(SlumberPalette)
     case toggleAnimatedBackdrops
     case cycleDisplayMode
+    case cycleSlumberScreen
+    case toggleScreenMirroring
     case toggleLaunchFullScreen
     case toggleForceExternalFullScreen
     case toggleFullScreenNow
@@ -12,7 +14,6 @@ enum SettingsFocusItem: Equatable, Hashable, Sendable {
     case openControllerSettings
     case cycleControllerLayout
     case restartControllerDetection
-    case openQuickStartGuide
     case chooseInstallDirectory
     case resetInstallDirectory
     case exportManualJSON
@@ -40,7 +41,6 @@ struct SettingsView: View {
     @Binding var focusedItem: SettingsFocusItem
     let onToggleFullScreen: () -> Void
     let onOpenControllerSettings: () -> Void
-    let onOpenQuickStartGuide: () -> Void
     let onShowToast: (String) -> Void
     let onBack: () -> Void
     @Environment(\.slumberTopSafeInset) private var topSafeInset
@@ -403,6 +403,44 @@ struct SettingsView: View {
                 SlumberHairlineDivider(theme: theme)
 
                 settingsRow(
+                    title: tr("Slumber Screen", "Pantalla de Slumber"),
+                    subtitle: slumberScreenSubtitle,
+                    systemImage: "display.2",
+                    focusTarget: .cycleSlumberScreen,
+                    action: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                            settings.cyclePreferredScreen()
+                        }
+                    }
+                ) {
+                    actionCapsule(
+                        title: slumberScreenLabel,
+                        isFocused: focusedItem == .cycleSlumberScreen
+                    )
+                }
+                .id(SettingsFocusItem.cycleSlumberScreen)
+
+                SlumberHairlineDivider(theme: theme)
+
+                settingsRow(
+                    title: tr("Screens: Extend or Mirror", "Pantallas: extender o duplicar"),
+                    subtitle: screenMirroringSubtitle,
+                    systemImage: displayModeManager.arrangement == .mirrored ? "rectangle.on.rectangle" : "rectangle.split.2x1",
+                    focusTarget: .toggleScreenMirroring,
+                    action: {
+                        onShowToast(displayModeManager.toggleMirroring())
+                    }
+                ) {
+                    actionCapsule(
+                        title: screenMirroringLabel,
+                        isFocused: focusedItem == .toggleScreenMirroring
+                    )
+                }
+                .id(SettingsFocusItem.toggleScreenMirroring)
+
+                SlumberHairlineDivider(theme: theme)
+
+                settingsRow(
                     title: tr("Launch Slumber in Full Screen", "Iniciar Slumber a pantalla completa"),
                     subtitle: tr("Opens the Hub directly in edge-to-edge console mode on startup", "Abre el Hub directamente en modo consola al arrancar"),
                     systemImage: "arrow.up.left.and.arrow.down.right",
@@ -460,6 +498,69 @@ struct SettingsView: View {
             .padding(6)
             .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)
         }
+    }
+
+    private var isPreferredScreenDisconnected: Bool {
+        guard let id = settings.preferredScreenID else { return false }
+        return !displayModeManager.screenOptions.contains { $0.id == id }
+    }
+
+    private var slumberScreenLabel: String {
+        guard let id = settings.preferredScreenID else {
+            _ = displayModeManager.screenOptions // Refresh the name when displays change.
+            let automaticName = SlumberScreens.automaticScreen().localizedName
+            return tr("Automatic (\(automaticName))", "Automática (\(automaticName))")
+        }
+        if let option = displayModeManager.screenOptions.first(where: { $0.id == id }) {
+            return option.name
+        }
+        let savedName = settings.preferredScreenName ?? tr("Saved screen", "Pantalla guardada")
+        return tr("\(savedName) · Not connected", "\(savedName) · No conectada")
+    }
+
+    private var screenMirroringLabel: String {
+        switch displayModeManager.arrangement {
+        case .single: tr("One screen", "Una pantalla")
+        case .extended: tr("Extend", "Extender")
+        case .mirrored: tr("Mirror", "Duplicar")
+        }
+    }
+
+    private var screenMirroringSubtitle: String {
+        switch displayModeManager.arrangement {
+        case .single:
+            tr("Connect the TV or a monitor to choose how screens are used", "Conecta la tele o un monitor para elegir cómo se usan las pantallas")
+        case .extended:
+            tr(
+                "Each screen shows its own content · Slumber runs on its own screen",
+                "Cada pantalla muestra su propio contenido · Slumber va en su pantalla"
+            )
+        case .mirrored:
+            tr(
+                "Every screen shows the same image · The Mac's main display stays the source",
+                "Todas las pantallas muestran lo mismo · La pantalla principal del Mac sigue siendo la fuente"
+            )
+        }
+    }
+
+    private var slumberScreenSubtitle: String {
+        if displayModeManager.arrangement == .mirrored {
+            return tr(
+                "Screens are mirrored: the Hub and every app show on all of them",
+                "Las pantallas están duplicadas: el Hub y todas las apps se ven en todas"
+            )
+        }
+        if isPreferredScreenDisconnected {
+            let fallbackName = SlumberScreens.automaticScreen().localizedName
+            return tr(
+                "Using \(fallbackName) until it is connected again",
+                "Usando \(fallbackName) hasta que se vuelva a conectar"
+            )
+        }
+        return tr(
+            "The Hub, the Quick Menu and every app it opens use this screen, even if it is not the Mac's main display",
+            "El Hub, el Menú rápido y todo lo que abre usan esta pantalla, aunque no sea la principal del Mac"
+        )
     }
 
     private var controllerSection: some View {
@@ -584,25 +685,6 @@ struct SettingsView: View {
                     )
                 }
                 .id(SettingsFocusItem.restartControllerDetection)
-
-                SlumberHairlineDivider(theme: theme)
-
-                settingsRow(
-                    title: tr("Quick Start Guide", "Guía rápida"),
-                    subtitle: tr(
-                        "Language, the Home button, Accessibility, and your apps, step by step.",
-                        "Idioma, botón Home, Accesibilidad y tus apps, paso a paso."
-                    ),
-                    systemImage: "sparkles",
-                    focusTarget: .openQuickStartGuide,
-                    action: onOpenQuickStartGuide
-                ) {
-                    actionCapsule(
-                        title: tr("Open", "Abrir"),
-                        isFocused: focusedItem == .openQuickStartGuide
-                    )
-                }
-                .id(SettingsFocusItem.openQuickStartGuide)
             }
             .padding(6)
             .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)

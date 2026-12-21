@@ -68,14 +68,23 @@ final class AccessibilityControlService {
         refreshPermissionStatus()
     }
 
-    // MARK: - Auto Fullscreen on External Apps
+    // MARK: - External Apps: Slumber's Screen + Auto Fullscreen
 
-    /// Tries to put the main window of a newly launched app (Infuse, Plex HTPC, custom apps) into native full screen.
-    func forceFullScreen(bundleIdentifier: String) {
+    /// Sends the main window of an app Slumber just opened (Infuse, Plex HTPC, YouTube, Steam, custom apps)
+    /// to the Hub's screen, then puts it in native full screen there when `fullScreen` is set
+    /// (or when it already was full screen on another screen).
+    func prepareExternalWindow(bundleIdentifier: String, fullScreen: Bool) {
         refreshPermissionStatus()
-        guard isAccessibilityGranted else { return }
+        guard isAccessibilityGranted else {
+            SlumberLog.write("[Window] \(bundleIdentifier): no Accessibility permission, window left where macOS put it")
+            return
+        }
 
         fullScreenTask?.cancel()
+        if bundleIdentifier == "com.valvesoftware.steam" {
+            prepareSteamWindow()
+            return
+        }
         let isChromiumBased = (bundleIdentifier == AppLauncherService.vacuumTubeBundleID
             || bundleIdentifier == AppLauncherService.braveBundleID)
         fullScreenTask = Task { @MainActor [weak self] in
@@ -98,36 +107,182 @@ final class AccessibilityControlService {
                 }
 
                 if let window = Self.primaryAXWindow(for: runningApp.processIdentifier) {
-                    if Self.isWindowFullScreen(window) {
-                        return
-                    }
-
-                    // 1) Direct attempt via the AXFullScreen attribute
-                    let axResult = AXUIElementSetAttributeValue(
-                        window,
-                        "AXFullScreen" as CFString,
-                        kCFBooleanTrue
+                    let targetScreen = SlumberScreens.hubScreen()
+                    let wasFullScreen = Self.isWindowFullScreen(window)
+                    SlumberLog.write(
+                        "[Window] \(bundleIdentifier): \(Self.describe(window)) · hub screen \(targetScreen.localizedName)"
                     )
-                    if axResult == .success {
-                        try? await Task.sleep(for: .milliseconds(380))
-                        if Self.isWindowFullScreen(window) {
-                            return
+
+                    if !Self.isWindow(window, on: targetScreen) {
+                        if wasFullScreen {
+                            // A full-screen window stays on its screen: leave full screen, move it, and enter again.
+                            guard await Self.exitFullScreen(window), !Task.isCancelled else { return }
                         }
+                        Self.move(window, to: targetScreen)
+                        try? await Task.sleep(for: .milliseconds(250))
+                        if !Self.isWindow(window, on: targetScreen) {
+                            Self.move(window, to: targetScreen)
+                            try? await Task.sleep(for: .milliseconds(250))
+                        }
+                        guard !Task.isCancelled else { return }
+                        SlumberLog.write("[Window] \(bundleIdentifier): moved → \(Self.describe(window))")
                     }
 
-                    // 2) Native green button (very reliable in Mac Catalyst apps such as Infuse)
-                    if Self.pressFullScreenButton(on: window) {
-                        try? await Task.sleep(for: .milliseconds(420))
-                        if Self.isWindowFullScreen(window) {
-                            return
+                    guard fullScreen || wasFullScreen else { return }
+                    if !wasFullScreen {
+                        // Apps that restore their own full screen (Plex HTPC, VacuumTube) may still be animating into
+                        // it: forcing it now (green button, Ctrl+Cmd+F) would fight that animation.
+                        for _ in 0..<10 {
+                            if Self.isWindowFullScreen(window) { return }
+                            try? await Task.sleep(for: .milliseconds(150))
+                            guard !Task.isCancelled else { return }
                         }
                     }
-
-                    // 3) Standard macOS fallback: Ctrl + Cmd + F
-                    Self.postKeyPress(keyCode: CGKeyCode(kVK_ANSI_F), flags: [.maskControl, .maskCommand])
+                    await Self.enterFullScreen(window)
+                    SlumberLog.write("[Window] \(bundleIdentifier): full screen forced → \(Self.describe(window))")
                     return
                 }
             }
+        }
+    }
+
+    /// Steam Big Picture (SDL3) is created as a 1280×800 window centered on display 0, the macOS main display
+    /// (`webhelper.txt`: `SP BPM_uid0: Created window … pos: 805240832` = `SDL_WINDOWPOS_CENTERED`), then goes
+    /// full screen there. Watching every Steam process quickly from the start catches that window before it goes
+    /// full screen, so moving it makes Steam go full screen on the Hub's screen. If it is already full screen
+    /// elsewhere, it leaves full screen, moves and enters again; if Steam moves it back, it is corrected again.
+    /// Every Steam window is handled, not only the largest: on a cold start the desktop window (1429×885) shows up
+    /// before Big Picture (1280×800). Watches the full 45 s, since Big Picture can appear late (sign-in, updates).
+    /// Every step goes to `~/Library/Logs/Slumber/slumber.log`.
+    private func prepareSteamWindow() {
+        fullScreenTask = Task { @MainActor [weak self] in
+            let start = Date()
+            var corrections = 0
+            var lastState = ""
+            SlumberLog.write("[Steam] watching for Big Picture · hub screen \(SlumberScreens.hubScreen().localizedName)")
+            while Date().timeIntervalSince(start) < 45 {
+                let elapsed = Date().timeIntervalSince(start)
+                try? await Task.sleep(for: .milliseconds(elapsed < 25 ? 100 : 400))
+                guard self != nil, !Task.isCancelled else { return }
+
+                let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+                let windows = Self.steamWindows()
+                let targetScreen = SlumberScreens.hubScreen()
+                let state = windows.isEmpty
+                    ? "no Steam window via Accessibility · on screen: \(Self.steamWindowsOnScreen())"
+                    : windows.map { "\($0.owner): \(Self.describe($0.window))" }.joined(separator: " | ")
+                if "\(front) \(state)" != lastState {
+                    lastState = "\(front) \(state)"
+                    SlumberLog.write("[Steam] +\(String(format: "%.1f", elapsed))s front \(front) · \(state)")
+                }
+                // Largest window that is not on the Hub's screen yet (Big Picture once it exists).
+                guard front.hasPrefix("com.valvesoftware"),
+                      let window = windows.first(where: { !Self.isWindow($0.window, on: targetScreen) })?.window else {
+                    continue
+                }
+
+                guard corrections < 8 else {
+                    SlumberLog.write("[Steam] gave up after \(corrections) corrections")
+                    return
+                }
+                corrections += 1
+                let wasFullScreen = Self.isWindowFullScreen(window)
+                if wasFullScreen {
+                    let exited = await Self.exitFullScreen(window)
+                    SlumberLog.write("[Steam] leave full screen: \(exited ? "ok" : "refused") → \(Self.describe(window))")
+                    guard exited, !Task.isCancelled else { continue }
+                }
+                let result = Self.move(window, to: targetScreen)
+                try? await Task.sleep(for: .milliseconds(200))
+                guard !Task.isCancelled else { return }
+                SlumberLog.write("[Steam] move (\(result)) → \(Self.describe(window))")
+                if wasFullScreen, Self.isWindow(window, on: targetScreen) {
+                    await Self.enterFullScreen(window, allowKeyboardFallback: false)
+                    SlumberLog.write("[Steam] enter full screen → \(Self.describe(window))")
+                }
+            }
+            SlumberLog.write("[Steam] stopped watching after 45 s")
+        }
+    }
+
+    /// Visible windows of any Steam process (its UI can live in helpers), at least 640×360, largest first.
+    private static func steamWindows() -> [(window: AXUIElement, owner: String)] {
+        var found: [(window: AXUIElement, owner: String, area: CGFloat)] = []
+        for app in NSWorkspace.shared.runningApplications
+        where app.bundleIdentifier?.hasPrefix("com.valvesoftware") == true {
+            let appElement = AXUIElementCreateApplication(app.processIdentifier)
+            var windowsRef: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &windowsRef) == .success,
+                  let windows = windowsRef as? [AXUIElement] else { continue }
+            for window in windows {
+                var minimizedRef: CFTypeRef?
+                if AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimizedRef) == .success,
+                   (minimizedRef as? Bool) == true {
+                    continue
+                }
+                guard let frame = frame(of: window), frame.width >= 640, frame.height >= 360 else { continue }
+                found.append((window, app.bundleIdentifier ?? "?", frame.width * frame.height))
+            }
+        }
+        return found.sorted { $0.area > $1.area }.map { ($0.window, $0.owner) }
+    }
+
+    /// Steam windows macOS reports on screen (owner and bounds only, no Screen Recording permission needed),
+    /// to tell an Accessibility problem from a missing window in the log.
+    private static func steamWindowsOnScreen() -> String {
+        let steamPIDs = Set(NSWorkspace.shared.runningApplications
+            .filter { $0.bundleIdentifier?.hasPrefix("com.valvesoftware") == true }
+            .map(\.processIdentifier))
+        guard !steamPIDs.isEmpty else { return "Steam not running" }
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] else { return "unknown" }
+        let found = windows.compactMap { info -> String? in
+            guard let pid = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value, steamPIDs.contains(pid),
+                  let boundsInfo = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsInfo as CFDictionary),
+                  bounds.width >= 200 else { return nil }
+            let layer = (info[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
+            return "\(Int(bounds.minX)),\(Int(bounds.minY)) \(Int(bounds.width))×\(Int(bounds.height)) layer \(layer)"
+        }
+        return found.isEmpty ? "none" : found.joined(separator: " | ")
+    }
+
+    /// "1710,0 1280×800 · full screen · on Built-in Retina Display" for the log.
+    private static func describe(_ window: AXUIElement) -> String {
+        guard let frame = frame(of: window) else { return "no geometry" }
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+        let screenName = NSScreen.screens
+            .first { SlumberScreens.toGlobalTopLeft($0.frame).contains(center) }?.localizedName ?? "no screen"
+        let fullScreen = isWindowFullScreen(window) ? "full screen" : "windowed"
+        return "\(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))×\(Int(frame.height)) · \(fullScreen) · on \(screenName)"
+    }
+
+    /// Native full screen: AXFullScreen, then the green button, then (if allowed) Ctrl + Cmd + F.
+    private static func enterFullScreen(_ window: AXUIElement, allowKeyboardFallback: Bool = true) async {
+        if isWindowFullScreen(window) {
+            return
+        }
+
+        // 1) Direct attempt via the AXFullScreen attribute
+        let axResult = AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, kCFBooleanTrue)
+        if axResult == .success {
+            try? await Task.sleep(for: .milliseconds(380))
+            if isWindowFullScreen(window) {
+                return
+            }
+        }
+
+        // 2) Native green button (very reliable in Mac Catalyst apps such as Infuse)
+        if pressFullScreenButton(on: window) {
+            try? await Task.sleep(for: .milliseconds(420))
+            if isWindowFullScreen(window) {
+                return
+            }
+        }
+
+        // 3) Standard macOS fallback: Ctrl + Cmd + F
+        if allowKeyboardFallback {
+            postKeyPress(keyCode: CGKeyCode(kVK_ANSI_F), flags: [.maskControl, .maskCommand])
         }
     }
 
@@ -544,6 +699,87 @@ final class AccessibilityControlService {
         return nil
     }
 
+    /// Window frame in the global top-left space Accessibility uses.
+    private static func frame(of window: AXUIElement) -> CGRect? {
+        var positionRef: CFTypeRef?
+        var sizeRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &positionRef) == .success,
+              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &sizeRef) == .success,
+              let positionRef, let sizeRef,
+              CFGetTypeID(positionRef) == AXValueGetTypeID(),
+              CFGetTypeID(sizeRef) == AXValueGetTypeID() else {
+            return nil
+        }
+        var origin = CGPoint.zero
+        var size = CGSize.zero
+        guard AXValueGetValue(positionRef as! AXValue, .cgPoint, &origin),
+              AXValueGetValue(sizeRef as! AXValue, .cgSize, &size) else {
+            return nil
+        }
+        return CGRect(origin: origin, size: size)
+    }
+
+    /// Whether the window's center is on `screen`. Unknown geometry counts as yes so the window is left alone.
+    private static func isWindow(_ window: AXUIElement, on screen: NSScreen) -> Bool {
+        guard let frame = frame(of: window) else { return true }
+        return SlumberScreens.toGlobalTopLeft(screen.frame).contains(CGPoint(x: frame.midX, y: frame.midY))
+    }
+
+    /// Centers the window on `screen` keeping its size (shrunk to fit). A borderless window that covers its whole
+    /// screen (e.g. Steam Big Picture) is stretched over the whole target screen instead.
+    @discardableResult
+    private static func move(_ window: AXUIElement, to screen: NSScreen) -> String {
+        guard let current = frame(of: window) else { return "no geometry" }
+        let center = CGPoint(x: current.midX, y: current.midY)
+        let currentScreen = NSScreen.screens.first { SlumberScreens.toGlobalTopLeft($0.frame).contains(center) }
+        let coversWholeScreen = currentScreen.map {
+            abs(current.width - $0.frame.width) < 2 && abs(current.height - $0.frame.height) < 2
+        } ?? false
+
+        let destination: CGRect
+        if coversWholeScreen {
+            destination = SlumberScreens.toGlobalTopLeft(screen.frame)
+        } else {
+            let visible = SlumberScreens.toGlobalTopLeft(screen.visibleFrame)
+            let width = min(current.width, visible.width)
+            let height = min(current.height, visible.height)
+            destination = CGRect(
+                x: (visible.midX - width / 2).rounded(),
+                y: (visible.midY - height / 2).rounded(),
+                width: width,
+                height: height
+            )
+        }
+
+        var origin = destination.origin
+        var size = destination.size
+        guard let positionValue = AXValueCreate(.cgPoint, &origin),
+              let sizeValue = AXValueCreate(.cgSize, &size) else { return "no AXValue" }
+        // Position → size → position: the window first lands on the new screen, then gets a size that fits it,
+        // then is re-centered in case the app clamped the size.
+        let first = AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, positionValue)
+        let resize = AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, sizeValue)
+        let second = AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, positionValue)
+        return "position \(first.rawValue)/\(second.rawValue) size \(resize.rawValue)"
+    }
+
+    /// Leaves native full screen and waits for the Space animation to end. `false` if the window stayed full screen.
+    private static func exitFullScreen(_ window: AXUIElement) async -> Bool {
+        AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, kCFBooleanFalse)
+        for _ in 0..<15 {
+            try? await Task.sleep(for: .milliseconds(100))
+            if !isWindowFullScreen(window) {
+                // AX reports the change before the animation ends; moving the window during it does nothing.
+                try? await Task.sleep(for: .milliseconds(450))
+                return true
+            }
+        }
+        if pressFullScreenButton(on: window) {
+            try? await Task.sleep(for: .milliseconds(900))
+        }
+        return !isWindowFullScreen(window)
+    }
+
     private static func isWindowFullScreen(_ window: AXUIElement) -> Bool {
         var value: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(window, "AXFullScreen" as CFString, &value)
@@ -709,18 +945,39 @@ final class AccessibilityControlService {
         return nil
     }
 
+    /// Modifier keys pressed around a shortcut, outermost first.
+    private static let shortcutModifierKeys: [(flag: CGEventFlags, keyCode: Int)] = [
+        (.maskCommand, kVK_Command),
+        (.maskControl, kVK_Control),
+        (.maskAlternate, kVK_Option),
+        (.maskShift, kVK_Shift),
+    ]
+
+    /// Sends a key press. A shortcut presses and releases its modifier keys like a real keyboard, and every event
+    /// carries exactly the modifiers it needs: an event built from the HID state otherwise inherits any modifier the
+    /// system still believes is held. After a Ctrl+Cmd+F, Plex HTPC received every arrow as Ctrl+arrow and ignored it.
     private static func postKeyPress(keyCode: CGKeyCode, flags: CGEventFlags = []) {
-        guard let source = CGEventSource(stateID: .hidSystemState),
-              let keyDown = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
-              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) else {
-            return
+        guard let source = CGEventSource(stateID: .hidSystemState) else { return }
+        let modifiers = shortcutModifierKeys.filter { flags.contains($0.flag) }
+        var held: CGEventFlags = []
+        for modifier in modifiers {
+            held.insert(modifier.flag)
+            postKey(source: source, keyCode: CGKeyCode(modifier.keyCode), down: true, modifiers: held)
         }
-        if !flags.isEmpty {
-            keyDown.flags = flags
-            keyUp.flags = flags
+        postKey(source: source, keyCode: keyCode, down: true, modifiers: flags)
+        postKey(source: source, keyCode: keyCode, down: false, modifiers: flags)
+        for modifier in modifiers.reversed() {
+            held.remove(modifier.flag)
+            postKey(source: source, keyCode: CGKeyCode(modifier.keyCode), down: false, modifiers: held)
         }
-        keyDown.post(tap: .cghidEventTap)
-        keyUp.post(tap: .cghidEventTap)
+    }
+
+    private static func postKey(source: CGEventSource, keyCode: CGKeyCode, down: Bool, modifiers: CGEventFlags) {
+        guard let event = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: down) else { return }
+        // Keep the key's own bits (numeric pad and fn on arrows) and set the modifiers to exactly `modifiers`.
+        let ownBits = event.flags.intersection([.maskNumericPad, .maskSecondaryFn, .maskNonCoalesced])
+        event.flags = ownBits.union(modifiers)
+        event.post(tap: .cghidEventTap)
     }
 
     private static func moveCursor(dx: Double, dy: Double) {

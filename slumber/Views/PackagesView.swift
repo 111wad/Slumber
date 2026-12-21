@@ -371,16 +371,18 @@ struct PackagesView: View {
                 title: tr("Spontrol for Spotify (Recommended · Free & Premium)", "Spontrol para Spotify (Recomendado · Free y Premium)"),
                 subtitle: packageManager.isSpotifyModuleInstalled
                     ? tr(
-                        "Native 10-foot module enabled (0 MB extra) · Uses Spotifast, Spotify, or any Connect device without modifying them",
-                        "Módulo nativo 10-foot activado (0 MB extra) · Usa Spotifast, Spotify o cualquier dispositivo Connect sin modificarlos"
+                        "Native 10-foot module built into Slumber (\(PackageManagerService.spontrolSizeText)) · Uses Spotifast, Spotify, or any Connect device without modifying them",
+                        "Módulo nativo 10-foot integrado en Slumber (\(PackageManagerService.spontrolSizeText)) · Usa Spotifast, Spotify o cualquier dispositivo Connect sin modificarlos"
                     )
                     : tr(
-                        "Not preinstalled · Native gamepad-driven Spotify UI inside Slumber (0 MB extra)",
-                        "No instalado de fábrica · Interfaz nativa de Spotify navegable con mando dentro de Slumber (0 MB extra)"
+                        "Not preinstalled · Native gamepad-driven Spotify UI built into Slumber (\(PackageManagerService.spontrolSizeText), nothing to download)",
+                        "No instalado de fábrica · Interfaz nativa de Spotify navegable con mando, integrada en Slumber (\(PackageManagerService.spontrolSizeText), sin descargas)"
                     ),
                 systemImage: "waveform",
                 brandColor: Color(hex: 0x1DB954),
-                badge: packageManager.isSpotifyModuleInstalled ? tr("Installed", "Instalado") : tr("Install (0 MB)", "Instalar (0 MB)"),
+                badge: packageManager.isSpotifyModuleInstalled
+                    ? tr("Installed · \(PackageManagerService.spontrolSizeText)", "Instalado · \(PackageManagerService.spontrolSizeText)")
+                    : tr("Install (\(PackageManagerService.spontrolSizeText))", "Instalar (\(PackageManagerService.spontrolSizeText))"),
                 focusTarget: .spotifyModulePackage
             ) {
                 Task { await packageManager.preparePackage(.spotifyModule) }
