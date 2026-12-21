@@ -141,8 +141,8 @@ struct SettingsView: View {
 
                 Text(
                     tr(
-                        "Language, themes, display mode, permissions, and controllers · Per-app options for Plex or YouTube open with \(buttonName(.view)) on each tile",
-                        "Idioma, paletas, modo de pantalla, permisos y mandos · Los ajustes propios de Plex o YouTube están con \(buttonName(.view)) sobre cada app"
+                        "Language, themes, display mode, permissions, and controllers · Per-app options for Plex or YouTube open with \(buttonName(.menu)) on each tile",
+                        "Idioma, paletas, modo de pantalla, permisos y mandos · Los ajustes propios de Plex o YouTube están con \(buttonName(.menu)) sobre cada app"
                     )
                 )
                     .font(.system(size: 13, weight: .medium, design: .default))
@@ -422,8 +422,8 @@ struct SettingsView: View {
                 settingsRow(
                     title: tr("Force Full Screen When Launching Apps", "Forzar pantalla completa al abrir apps"),
                     subtitle: tr(
-                        "Automatically switches Infuse, Plex HTPC, and custom apps to full screen (also toggleable via \(buttonName(.view)) + \(buttonName(.y)))",
-                        "Pasa automáticamente a pantalla completa Infuse, Plex HTPC y tus apps (también con \(buttonName(.view)) + \(buttonName(.y)))"
+                        "Automatically switches Infuse, Plex HTPC, and custom apps to full screen (also toggleable via \(buttonName(.r3)))",
+                        "Pasa automáticamente a pantalla completa Infuse, Plex HTPC y tus apps (también con \(buttonName(.r3)))"
                     ),
                     systemImage: "rectangle.inset.filled.and.person.filled",
                     focusTarget: .toggleForceExternalFullScreen,
@@ -485,8 +485,8 @@ struct SettingsView: View {
 
         let accessibilitySubtitle = accessibilityControl.isAccessibilityGranted
             ? tr(
-                "Granted · Forced full screen, \(buttonName(.view)) + \(buttonName(.y)) shortcut, and Infuse controller + rescue cursor active",
-                "Concedido · Pantalla completa forzada, atajo \(buttonName(.view)) + \(buttonName(.y)) y mando + puntero de rescate en Infuse activos"
+                "Granted · Forced full screen, \(buttonName(.r3)) shortcut, and Infuse controller + rescue cursor active",
+                "Concedido · Pantalla completa forzada, atajo \(buttonName(.r3)) y mando + puntero de rescate en Infuse activos"
             )
             : tr(
                 "Pending · Required to force full screen on external apps and control Infuse with a gamepad",

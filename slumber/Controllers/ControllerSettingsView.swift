@@ -316,8 +316,10 @@ struct ControllerSettingsView: View {
                 fixedChip(buttonName(.r3), tr("Click", "Clic"))
             }
             fixedChip(tr("Right Stick", "Stick Der."), tr("Rescue pointer", "Puntero de rescate"))
-            fixedChip(tr("Hold \(buttonComboName(.view, .menu))", "Mantener \(buttonComboName(.view, .menu))"), tr("Return to Hub", "Volver al Hub"))
-            fixedChip("\(ControllerButton.view.compactName(for: activeControllerGlyphStyle())) + \(buttonName(.y))", tr("Full Screen", "Pantalla completa"))
+            fixedChip(buttonName(.home), tr("Return to Hub", "Volver al Hub"))
+            if selectedScopeKey != ControllerBindingScope.infuseKey {
+                fixedChip(buttonName(.r3), tr("Full Screen", "Pantalla completa"))
+            }
             Spacer()
         }
         .padding(.horizontal, 12)

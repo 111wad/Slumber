@@ -97,7 +97,7 @@ nonisolated enum ControllerButton: String, CaseIterable, Sendable {
         }
     }
 
-    /// Shorter label for combos drawn in one keycap ("View + Menu", "Create + Options").
+    /// Shorter label for combos drawn in one keycap ("View + Y", "Create + Options").
     func compactName(for style: ControllerGlyphStyle) -> String {
         switch (style, self) {
         case (.xbox, .view): "View"

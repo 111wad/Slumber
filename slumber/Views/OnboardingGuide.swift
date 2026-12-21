@@ -627,7 +627,7 @@ struct OnboardingGuideView: View {
                 icon: isAccessibilityGranted ? "checkmark.shield.fill" : "hand.raised.fill",
                 title: tr("Allow Slumber in Accessibility", "Permitir Slumber en Accesibilidad"),
                 detail: isAccessibilityGranted
-                    ? tr("Granted · full screen, \(buttonName(.view)) + \(buttonName(.y)), and Infuse controls are ready.", "Concedido · pantalla completa, \(buttonName(.view)) + \(buttonName(.y)) y el mando en Infuse listos.")
+                    ? tr("Granted · full screen, \(buttonName(.r3)), and Infuse controls are ready.", "Concedido · pantalla completa, \(buttonName(.r3)) y el mando en Infuse listos.")
                     : tr("System Settings → Privacy & Security → Accessibility → turn on Slumber.", "Ajustes del Sistema → Privacidad y seguridad → Accesibilidad → activa Slumber."),
                 status: isAccessibilityGranted ? .good : .bad,
                 buttonTitle: isAccessibilityGranted ? tr("Granted", "Concedido") : tr("Open Settings", "Abrir Ajustes")

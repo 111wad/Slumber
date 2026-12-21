@@ -1829,8 +1829,8 @@ final class SpotifyService {
 
         if receiverName == "Spotifast" {
             statusMessage = tr(
-                "Spotifast started, but Spotify doesn't see it in the cloud. Open Spotifast once to sign in, or switch the receiver to official Spotify (\(buttonName(.view)) on Hub).",
-                "Spotifast arrancó, pero Spotify no lo ve en la nube. Ábrelo una vez para iniciar sesión en Spotifast o cambia el receptor a Spotify oficial (\(buttonName(.view)) en el Hub)."
+                "Spotifast started, but Spotify doesn't see it in the cloud. Open Spotifast once to sign in, or switch the receiver to official Spotify (\(buttonName(.menu)) on Hub).",
+                "Spotifast arrancó, pero Spotify no lo ve en la nube. Ábrelo una vez para iniciar sesión en Spotifast o cambia el receptor a Spotify oficial (\(buttonName(.menu)) en el Hub)."
             )
         } else {
             statusMessage = tr(

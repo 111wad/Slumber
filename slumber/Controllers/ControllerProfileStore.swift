@@ -729,7 +729,7 @@ struct ControllerBindingScope: Identifiable, Equatable, Hashable, Sendable {
 }
 
 struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
-    static let currentBindingsVersion = 6
+    static let currentBindingsVersion = 8
 
     let id: String
     var modelName: String
@@ -783,7 +783,7 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
             ?? Self.defaultBindings(for: decodedModel)
 
         // Fill in recent global assignments without overwriting customizations, and remove old hard-coded combos.
-        if decodedVersion < Self.currentBindingsVersion {
+        if decodedVersion < 6 {
             let defaults = Self.defaultBindings(for: decodedModel)
             for (key, value) in defaults where loaded[key] == nil {
                 loaded[key] = value
@@ -793,12 +793,28 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
             }
         }
 
+        // v7: Quick Menu moved to View and App Options to Menu. Only profiles still on the old pair are swapped.
+        let viewKey = MappableControllerButton.view.rawValue
+        let menuKey = MappableControllerButton.menu.rawValue
+        if decodedVersion < 7, loaded[viewKey] == .openAppOptions, loaded[menuKey] == .openQuickMenu {
+            loaded[viewKey] = .openQuickMenu
+            loaded[menuKey] = .openAppOptions
+        }
+
+        // v8: R3 toggles full screen and Home returns to the Hub (they replace the View + Y and View + Menu combos).
+        if decodedVersion < 8 {
+            let r3Key = MappableControllerButton.r3.rawValue
+            let homeKey = MappableControllerButton.home.rawValue
+            if loaded[r3Key] == nil { loaded[r3Key] = .toggleFullScreen }
+            if loaded[homeKey] == .focusSlumber { loaded[homeKey] = .returnToHub }
+        }
+
         self.bindingsVersion = Self.currentBindingsVersion
         self.buttonBindings = loaded
         var loadedPerApp = try container.decodeIfPresent([String: [String: SystemControlAction]].self, forKey: .perAppBindings)
             ?? [:]
         // v5/v6 migration: fill in per-app defaults without overwriting previous customizations.
-        if decodedVersion < Self.currentBindingsVersion {
+        if decodedVersion < 6 {
             for (scopeKey, defaults) in Self.defaultPerAppBindings() {
                 var existing = loadedPerApp[scopeKey] ?? [:]
                 for (buttonKey, action) in defaults where existing[buttonKey] == nil {
@@ -855,12 +871,13 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
         let normalized = Self.normalizeID(modelName)
         var map: [String: SystemControlAction] = [
             // Slumber default shortcuts, visible and editable in the editor
-            MappableControllerButton.home.rawValue: .focusSlumber,
+            MappableControllerButton.home.rawValue: .returnToHub,
             MappableControllerButton.y.rawValue: .openSettings,
             MappableControllerButton.x.rawValue: .switchPalette,
-            MappableControllerButton.view.rawValue: .openAppOptions,
-            MappableControllerButton.menu.rawValue: .openQuickMenu,
+            MappableControllerButton.view.rawValue: .openQuickMenu,
+            MappableControllerButton.menu.rawValue: .openAppOptions,
             MappableControllerButton.l3.rawValue: .quitCurrentApp,
+            MappableControllerButton.r3.rawValue: .toggleFullScreen,
         ]
         if normalized.contains("8bitdo") || normalized.contains("ultimate") || normalized.contains("pro-2") || normalized.contains("pro-3") {
             map[MappableControllerButton.l4.rawValue] = .volumeDown

@@ -10,7 +10,7 @@ import Foundation
 /// commit (e.g. `0.2.0` for a bigger update) is kept as is.
 nonisolated enum SlumberVersion {
     /// Spotify Console module version. Keep it on one line: the pre-commit hook edits it in place.
-    static let spotifyConsoleVersion = "1.6.0"
+    static let spotifyConsoleVersion = "1.6.1"
 
     /// `CFBundleShortVersionString`, e.g. `0.1.0`.
     static var marketing: String {

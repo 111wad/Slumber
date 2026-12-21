@@ -555,11 +555,6 @@ struct ContentView: View {
         gamepadManager.onGyroMotion = { sample in
             accessibilityControl.updateInfuseGyroMouse(from: sample)
         }
-        gamepadManager.onGlobalReturnToHub = {
-            launcher.bringSlumberToFront()
-            returnToHub()
-            showToast(tr("Back in Slumber", "De vuelta en Slumber"))
-        }
         gamepadManager.steamHomeButtonBehavior = settings.steamHomeButtonBehavior
         gamepadManager.isSteamVisibleInFront = {
             launcher.isSteamSessionVisibleInFront()
@@ -569,9 +564,6 @@ struct ContentView: View {
             launcher.bringSlumberToFront()
             returnToHub()
             showToast(tr("Back in Slumber · Steam is still open", "De vuelta en Slumber · Steam sigue abierto"))
-        }
-        gamepadManager.onGlobalToggleFullScreen = {
-            accessibilityControl.toggleFrontmostAppFullScreen()
         }
         gamepadManager.onSystemAction = { action in
             handleSystemControlAction(action)
@@ -1665,7 +1657,7 @@ struct ContentView: View {
                 withAnimation(.easeOut(duration: 0.16)) {
                     quickMenuState.isPickingAudioOutput = false
                 }
-            case .menu:
+            case .options, .menu:
                 dismissQuickMenu()
             default:
                 break
@@ -1723,7 +1715,7 @@ struct ContentView: View {
             }
         case .confirm:
             executeQuickMenuOption(quickMenuState.selectedOption)
-        case .back, .menu:
+        case .back, .options, .menu:
             dismissQuickMenu()
         default:
             break

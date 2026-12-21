@@ -1401,14 +1401,14 @@ struct HubView: View {
                     emphasized: true
                 )
                 ConsoleKeycapHint([.text(tr("Hold", "Mantener")), .button(.a)], label: tr("Organize", "Organizar"), theme: theme)
-                ConsoleKeycapHint(button: .view, label: tr("Options", "Opciones"), theme: theme)
+                ConsoleKeycapHint(button: .menu, label: tr("Options", "Opciones"), theme: theme)
                 ConsoleKeycapHint(button: .x, label: tr("Theme", "Paleta"), theme: theme)
                 ConsoleKeycapHint(button: .y, label: tr("Settings", "Ajustes"), theme: theme)
-                ConsoleKeycapHint(button: .menu, label: tr("Audio / Quit", "Audio / Salir"), theme: theme)
+                ConsoleKeycapHint(button: .view, label: tr("Audio / Quit", "Audio / Salir"), theme: theme)
 
                 Spacer()
 
-                ConsoleKeycapHint([.compactButton(.view), .text("+"), .compactButton(.menu)], label: tr("Back to Hub", "Volver al Hub"), theme: theme)
+                ConsoleKeycapHint([.compactButton(.home)], label: tr("Back to Hub", "Volver al Hub"), theme: theme)
             }
         }
         .padding(.horizontal, 16)

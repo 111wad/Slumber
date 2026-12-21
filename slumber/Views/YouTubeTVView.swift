@@ -544,7 +544,7 @@ struct YouTubeTVView: View {
                         HStack(spacing: 8) {
                             Image(systemName: "moon.stars.fill")
                                 .font(.system(size: 12, weight: .bold))
-                            Text(tr("\(buttonName(.menu)) · Slumber", "\(buttonName(.menu)) · Slumber"))
+                            Text(tr("\(buttonName(.view)) · Slumber", "\(buttonName(.view)) · Slumber"))
                                 .font(.system(size: 12, weight: .semibold, design: .default))
                         }
                         .foregroundStyle(theme.textPrimary)
@@ -584,8 +584,8 @@ struct YouTubeTVView: View {
 
                 Text(
                     adBlockerEnabled
-                        ? tr("Native AdBlocker active · \(buttonName(.menu)) to return", "Bloqueador nativo de anuncios activo · \(buttonName(.menu)) para volver")
-                        : tr("Use D-pad or stick · \(buttonName(.menu)) to return to Slumber", "Usa la cruceta o el stick · \(buttonName(.menu)) para volver a Slumber")
+                        ? tr("Native AdBlocker active · \(buttonName(.view)) to return", "Bloqueador nativo de anuncios activo · \(buttonName(.view)) para volver")
+                        : tr("Use D-pad or stick · \(buttonName(.view)) to return to Slumber", "Usa la cruceta o el stick · \(buttonName(.view)) para volver a Slumber")
                 )
                     .font(.system(size: 13, weight: .medium, design: .default))
                     .foregroundStyle(theme.textSecondary)

@@ -2250,8 +2250,8 @@ struct SpotifyConsoleView: View {
                     Text(SpotifyService.localAppMissingMessage)
                 } else if service.isLocalOnly {
                     Text(tr(
-                        "Press \(buttonName(.a)) to resume your last song in Spotify, or \(buttonName(.y)) to open Spotify and choose music. Then come back with \(buttonName(.view)) + \(buttonName(.menu)).",
-                        "Pulsa \(buttonName(.a)) para reanudar tu última canción en Spotify, o \(buttonName(.y)) para abrir Spotify y elegir música. Después vuelve con \(buttonName(.view)) + \(buttonName(.menu))."
+                        "Press \(buttonName(.a)) to resume your last song in Spotify, or \(buttonName(.y)) to open Spotify and choose music. Then come back with \(buttonName(.home)).",
+                        "Pulsa \(buttonName(.a)) para reanudar tu última canción en Spotify, o \(buttonName(.y)) para abrir Spotify y elegir música. Después vuelve con \(buttonName(.home))."
                     ))
                 } else {
                     Text(tr(
@@ -2488,7 +2488,7 @@ struct SpotifyConsoleView: View {
                 ConsoleKeycapHint(button: .y, label: tr("Queue", "Cola"), theme: theme)
             }
             Spacer()
-            ConsoleKeycapHint(button: .menu, label: tr("Audio / Quit", "Audio / Salir"), theme: theme)
+            ConsoleKeycapHint(button: .view, label: tr("Audio / Quit", "Audio / Salir"), theme: theme)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 9)

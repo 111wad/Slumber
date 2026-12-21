@@ -299,8 +299,8 @@ final class AppLauncherService {
         }
         return .launched(
             message: tr(
-                "Opening \(customApp.name) · Hold \(buttonName(.view)) + \(buttonName(.menu)) to return",
-                "Abriendo \(customApp.name) · Mantén \(buttonName(.view)) + \(buttonName(.menu)) para volver"
+                "Opening \(customApp.name) · Press \(buttonName(.home)) to return",
+                "Abriendo \(customApp.name) · Pulsa \(buttonName(.home)) para volver"
             )
         )
     }
@@ -377,8 +377,8 @@ final class AppLauncherService {
         }
         return .launched(
             message: tr(
-                "Opening \(label) · Hold \(buttonName(.view)) + \(buttonName(.menu)) to return",
-                "Abriendo \(label) · Mantén \(buttonName(.view)) + \(buttonName(.menu)) para volver"
+                "Opening \(label) · Press \(buttonName(.home)) to return",
+                "Abriendo \(label) · Pulsa \(buttonName(.home)) para volver"
             )
         )
     }
@@ -419,8 +419,8 @@ final class AppLauncherService {
         }
         return .launched(
             message: tr(
-                "Opening YouTube TV in Brave (AdBlock Shields) · \(buttonName(.view)) + \(buttonName(.menu)) to return",
-                "Abriendo YouTube TV en Brave (AdBlock Shields) · \(buttonName(.view)) + \(buttonName(.menu)) para volver"
+                "Opening YouTube TV in Brave (AdBlock Shields) · \(buttonName(.home)) to return",
+                "Abriendo YouTube TV en Brave (AdBlock Shields) · \(buttonName(.home)) para volver"
             )
         )
     }
@@ -524,7 +524,7 @@ final class AppLauncherService {
                 )
             )
         }
-        return .launched(message: tr("Opening VacuumTube · \(buttonName(.menu)) for Quick Menu", "Abriendo VacuumTube · \(buttonName(.menu)) para Menú rápido"))
+        return .launched(message: tr("Opening VacuumTube · \(buttonName(.view)) for Quick Menu", "Abriendo VacuumTube · \(buttonName(.view)) para Menú rápido"))
     }
 
     func refreshVacuumTubeStatus(accessibilityGranted: Bool) {
@@ -800,8 +800,8 @@ final class AppLauncherService {
         let launchedName = target == .plex ? resolvedPlexDisplayName : target.displayName
         return .launched(
             message: tr(
-                "Opening \(launchedName) · Hold \(buttonName(.view)) + \(buttonName(.menu)) to return",
-                "Abriendo \(launchedName) · Mantén \(buttonName(.view)) + \(buttonName(.menu)) para volver"
+                "Opening \(launchedName) · Press \(buttonName(.home)) to return",
+                "Abriendo \(launchedName) · Pulsa \(buttonName(.home)) para volver"
             )
         )
     }

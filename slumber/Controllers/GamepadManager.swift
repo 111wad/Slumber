@@ -208,11 +208,7 @@ final class GamepadManager {
         }
     }
 
-    /// Global callback when the user holds View (-) + Menu (+) from another app (e.g. Plex / Infuse).
-    @ObservationIgnored var onGlobalReturnToHub: (() -> Void)?
 
-    /// Global callback when the user presses View (-) + Y from another app to toggle full screen.
-    @ObservationIgnored var onGlobalToggleFullScreen: (() -> Void)?
 
     /// Global callback when the user presses a remapped button or combo (volume, brightness, media controls, etc.).
     @ObservationIgnored var onSystemAction: ((SystemControlAction) -> Void)?
@@ -221,7 +217,6 @@ final class GamepadManager {
     var isQuickMenuActive: Bool = false {
         didSet {
             cancelBindingRepeat()
-            cancelGlobalReturnChord()
             cancelDirectionRepeat()
         }
     }
@@ -249,11 +244,10 @@ final class GamepadManager {
     @ObservationIgnored var onCaptureMacroKeys: ((Set<MacroTriggerKey>) -> Void)?
 
     /// Automatically disabled during strict passthrough (Steam Big Picture) to avoid interfering with games.
-    var isGlobalReturnChordEnabled: Bool = true {
+    var areShortcutsEnabled: Bool = true {
         didSet {
-            if !isGlobalReturnChordEnabled {
+            if !areShortcutsEnabled {
                 cancelBindingRepeat()
-                cancelGlobalReturnChord()
             }
         }
     }
@@ -311,7 +305,6 @@ final class GamepadManager {
     @ObservationIgnored private var currentProfile: ControllerProfile = .fallbackProfile
     @ObservationIgnored private var activeDirection: GamepadDirection?
     @ObservationIgnored private var directionRepeatTask: Task<Void, Never>?
-    @ObservationIgnored private var globalReturnChordTask: Task<Void, Never>?
     @ObservationIgnored private var bindingRepeatTask: Task<Void, Never>?
     @ObservationIgnored private var repeatingBindingButton: MappableControllerButton?
     @ObservationIgnored private var macroHoldTask: Task<Void, Never>?
@@ -360,7 +353,7 @@ final class GamepadManager {
         // If Slumber starts with Steam in front, do not touch the controller or install callbacks
         // (only the Home watcher, once `captureHomeButton` is applied).
         isSteamPassthroughActive = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.valvesoftware.steam"
-        isGlobalReturnChordEnabled = !isSteamPassthroughActive
+        areShortcutsEnabled = !isSteamPassthroughActive
         // Slumber reads input in the background for controlled apps; Steam gets everything but the Home watcher.
         GCController.shouldMonitorBackgroundEvents = !isSteamPassthroughActive
         setupNotifications()
@@ -633,7 +626,6 @@ final class GamepadManager {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.reapplySystemGesturePreferences()
-                self?.cancelGlobalReturnChord()
                 self?.refreshActiveBattery()
             }
         }
@@ -698,7 +690,6 @@ final class GamepadManager {
             lastHIDExtras = HIDExtraButtonsState()
             cancelConfirmHold()
             cancelDirectionRepeat()
-            cancelGlobalReturnChord()
             cancelBindingRepeat()
             onActiveControllerChanged?("Ninguno")
         }
@@ -731,7 +722,7 @@ final class GamepadManager {
     func setSteamPassthroughActive(_ active: Bool) {
         guard isSteamPassthroughActive != active else { return }
         isSteamPassthroughActive = active
-        isGlobalReturnChordEnabled = !active
+        areShortcutsEnabled = !active
 
         if !active {
             removeSteamHomeWatcher()
@@ -837,7 +828,6 @@ final class GamepadManager {
             isQuickMenuActive = false
             cancelConfirmHold()
             cancelDirectionRepeat()
-            cancelGlobalReturnChord()
             cancelBindingRepeat()
             GCController.shouldMonitorBackgroundEvents = false
             GCController.stopWirelessControllerDiscovery()
@@ -949,7 +939,6 @@ final class GamepadManager {
     private func restoreSystemInputStateForTermination() {
         cancelConfirmHold()
         cancelDirectionRepeat()
-        cancelGlobalReturnChord()
         cancelBindingRepeat()
         wirelessDiscoveryStopTask?.cancel()
         wirelessDiscoveryStopTask = nil
@@ -1079,18 +1068,9 @@ final class GamepadManager {
         )
 
         if !isSlumberActive {
-            updateGlobalReturnChord(with: snapshot)
-
-            // Global View (-) + Y shortcut to force/exit full screen in any non-Steam app
-            if isGlobalReturnChordEnabled && snapshot.buttonOptions && !previous.buttonY && snapshot.buttonY {
-                onGlobalToggleFullScreen?()
-                return
-            }
-
             if isBackgroundForwardingEnabled {
                 onBackgroundSnapshot?(snapshot)
-                // Avoid triggering individual actions while View (-) is held for global combos
-                if !snapshot.buttonOptions && !consumedByCombo {
+                if !consumedByCombo {
                     emitButtonEdges(from: previous, to: snapshot, target: .background, skipping: consumedButtons)
                     updateDirectionalNavigation(with: snapshot, target: .background)
                 } else {
@@ -1102,7 +1082,6 @@ final class GamepadManager {
             return
         }
 
-        cancelGlobalReturnChord()
         emitButtonEdges(from: previous, to: snapshot, target: .foreground, skipping: consumedButtons)
         if !consumedByCombo {
             updateDirectionalNavigation(with: snapshot, target: .foreground)
@@ -1249,7 +1228,7 @@ final class GamepadManager {
         let scopeKey = activeBindingScopeProvider?() ?? ControllerBindingScope.globalKey
         let effectiveBindings = currentProfile.effectiveBindings(forScopeKey: scopeKey)
         var consumed: Set<MappableControllerButton> = []
-        let reserved: Set<MappableControllerButton> = [.a, .b, .menu]
+        let reserved: Set<MappableControllerButton> = [.a, .b, .view, .menu]
 
         for button in MappableControllerButton.allCases where !reserved.contains(button) {
             guard let action = effectiveBindings[button.rawValue], action.isQuickLevelControl else { continue }
@@ -1275,7 +1254,7 @@ final class GamepadManager {
         to current: GamepadSnapshot,
         isSlumberActive: Bool
     ) -> (consumedDirection: Bool, consumedButtons: Set<MappableControllerButton>) {
-        guard isGlobalReturnChordEnabled, !isControllerTesterActive else {
+        guard areShortcutsEnabled, !isControllerTesterActive else {
             cancelBindingRepeat()
             return (false, [])
         }
@@ -1363,11 +1342,6 @@ final class GamepadManager {
                 continue
             }
 
-            // In YouTube TV / external apps, do not trigger individual actions while View + Menu is held to return to the Hub.
-            if !isSlumberActive && (button == .view || button == .menu) && current.buttonOptions && current.buttonMenu {
-                continue
-            }
-
             let wasPressed = isPhysicalButtonPressed(button, in: previous)
             let isPressed = isPhysicalButtonPressed(button, in: current)
 
@@ -1395,7 +1369,7 @@ final class GamepadManager {
             try? await Task.sleep(for: .milliseconds(500))
             guard let self,
                   !Task.isCancelled,
-                  self.isGlobalReturnChordEnabled,
+                  self.areShortcutsEnabled,
                   !self.isControllerTesterActive,
                   self.holdingMacroID == macro.id,
                   macro.keys.allSatisfy({ self.isMacroKeyPressed($0, in: self.state) }) else {
@@ -1414,7 +1388,7 @@ final class GamepadManager {
             try? await Task.sleep(for: .milliseconds(320))
             while !Task.isCancelled {
                 guard let self,
-                      self.isGlobalReturnChordEnabled,
+                      self.areShortcutsEnabled,
                       !self.isControllerTesterActive,
                       self.repeatingMacroID == macro.id,
                       macro.keys.allSatisfy({ self.isMacroKeyPressed($0, in: self.state) }) else {
@@ -1445,7 +1419,7 @@ final class GamepadManager {
             try? await Task.sleep(for: .milliseconds(320))
             while !Task.isCancelled {
                 guard let self,
-                      self.isGlobalReturnChordEnabled,
+                      self.areShortcutsEnabled,
                       !self.isControllerTesterActive,
                       self.repeatingBindingButton == button,
                       self.isPhysicalButtonPressed(button, in: self.state) else {
@@ -1463,34 +1437,6 @@ final class GamepadManager {
         repeatingBindingButton = nil
         cancelMacroHold()
         cancelMacroRepeat()
-    }
-
-    private func updateGlobalReturnChord(with snapshot: GamepadSnapshot) {
-        let chordHeld = isGlobalReturnChordEnabled && snapshot.buttonOptions && snapshot.buttonMenu
-        guard chordHeld else {
-            cancelGlobalReturnChord()
-            return
-        }
-
-        guard globalReturnChordTask == nil else { return }
-        globalReturnChordTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(650))
-            guard let self,
-                  !Task.isCancelled,
-                  self.isGlobalReturnChordEnabled,
-                  self.state.buttonOptions,
-                  self.state.buttonMenu,
-                  !NSApplication.shared.isActive else {
-                return
-            }
-            self.globalReturnChordTask = nil
-            self.onGlobalReturnToHub?()
-        }
-    }
-
-    private func cancelGlobalReturnChord() {
-        globalReturnChordTask?.cancel()
-        globalReturnChordTask = nil
     }
 
     private enum EmitTarget {

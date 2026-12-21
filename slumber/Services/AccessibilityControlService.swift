@@ -17,7 +17,6 @@ final class AccessibilityControlService {
     @ObservationIgnored private var rightStickVector: CGPoint = .zero
     @ObservationIgnored private var gyroCursorRate: CGPoint = .zero
     @ObservationIgnored private var previousRightTriggerPressed: Bool = false
-    @ObservationIgnored private var previousRightStickClicked: Bool = false
 
     var isInfuseGyroMouseEnabled: Bool = false {
         didSet {
@@ -405,7 +404,6 @@ final class AccessibilityControlService {
         stopRescueCursorLoop()
         gyroCursorRate = .zero
         previousRightTriggerPressed = false
-        previousRightStickClicked = false
     }
 
     func updateRescueCursor(from snapshot: GamepadSnapshot, isControlledAppFrontmost: Bool) {
@@ -413,21 +411,18 @@ final class AccessibilityControlService {
             stopRescueCursorLoop()
             gyroCursorRate = .zero
             previousRightTriggerPressed = false
-            previousRightStickClicked = false
             return
         }
 
-        // Plex keeps direct click on R3/RT. In Infuse, R3 is remappable and R2
+        // Plex keeps direct click on RT (R3 toggles full screen). In Infuse, clicking is an R3 binding and R2
         // is reserved as a modifier for audio and subtitle combos.
         let triggerPressed = snapshot.rightTrigger > 0.65
-        let stickClicked = snapshot.rightStickClick
         let isInfuseFrontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.infuseBundleID
         if !isInfuseFrontmost,
-           (!previousRightTriggerPressed && triggerPressed || !previousRightStickClicked && stickClicked) {
+           !previousRightTriggerPressed && triggerPressed {
             Self.postLeftMouseClickAtCurrentLocation()
         }
         previousRightTriggerPressed = triggerPressed
-        previousRightStickClicked = stickClicked
 
         let rx = Double(snapshot.rightX)
         let ry = Double(snapshot.rightY)
