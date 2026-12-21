@@ -657,11 +657,16 @@ final class AppLauncherService {
 
     func bringSlumberToFront() {
         NSApplication.shared.unhide(nil)
+        let endedSteamSession = isSteamSessionActive
         isSteamSessionActive = false
         finishControllerHandoff()
         updateActiveSession(nil)
         lastLaunchedExternalBundleID = nil
         activateSlumberWindowNow()
+        if endedSteamSession {
+            // Steam keeps running in the background: rebuild Slumber's listeners once it lets go of the controller.
+            scheduleSteamControllerRecovery()
+        }
 
         // When macOS closes an external app in full screen, the Space closing animation
         // lasts ~300–600 ms and sometimes leaves Finder/Xcode with focus. Retry gently
@@ -680,6 +685,54 @@ final class AppLauncherService {
                 self.activateSlumberWindowNow()
             }
             self?.onFocusRestored?()
+        }
+    }
+
+    /// `true` while a Steam session is on screen: Steam (or a game it launched) is the frontmost app and has a
+    /// visible window. `false` when Steam is minimized or hidden (Steam can stay frontmost with no window on screen)
+    /// or the desktop is in front.
+    func isSteamSessionVisibleInFront() -> Bool {
+        guard isSteamSessionActive,
+              let front = NSWorkspace.shared.frontmostApplication,
+              !front.isHidden else {
+            return false
+        }
+        let bundleID = front.bundleIdentifier
+        if bundleID == Bundle.main.bundleIdentifier || bundleID == "com.apple.finder" {
+            return false
+        }
+
+        var ownerPIDs: Set<pid_t> = [front.processIdentifier]
+        if bundleID?.hasPrefix("com.valvesoftware") == true {
+            // Steam's UI can be drawn by its helper processes.
+            for app in NSWorkspace.shared.runningApplications where app.bundleIdentifier?.hasPrefix("com.valvesoftware") == true {
+                ownerPIDs.insert(app.processIdentifier)
+            }
+        }
+        return Self.hasVisibleWindow(ownedBy: ownerPIDs)
+    }
+
+    /// Whether any of these processes has a normal, reasonably sized window on the current Space.
+    /// Owner and bounds are readable without Screen Recording permission.
+    nonisolated static func hasVisibleWindow(ownedBy pids: Set<pid_t>) -> Bool {
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] else {
+            return true
+        }
+        return windows.contains { info in
+            guard let pid = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+                  pids.contains(pid),
+                  (info[kCGWindowLayer as String] as? NSNumber)?.intValue == 0 else {
+                return false
+            }
+            if let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue, alpha < 0.05 {
+                return false
+            }
+            guard let boundsInfo = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsInfo as CFDictionary) else {
+                return false
+            }
+            return bounds.width >= 200 && bounds.height >= 150
         }
     }
 

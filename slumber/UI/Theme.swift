@@ -592,6 +592,8 @@ final class AppSettingsStore {
     private static let pinnedHubItemIDsKey = "slumber.pinnedHubItemIDs"
     private static let launchFullScreenKey = "slumber.launchInFullScreen"
     private static let captureHomeButtonKey = "slumber.captureHomeButton"
+    private static let steamHomeButtonBehaviorKey = "slumber.steamHomeButtonBehavior"
+    private static let hasCompletedOnboardingKey = "slumber.hasCompletedOnboarding"
     private static let youtubeAdBlockerKey = "slumber.youtubeAdBlockerEnabled"
     private static let youtubeEngineKey = "slumber.youtubeEnginePreference"
     private static let integratedYouTubeInstalledKey = "slumber.integratedYouTubeInstalled"
@@ -679,6 +681,20 @@ final class AppSettingsStore {
     var captureHomeButton: Bool {
         didSet {
             UserDefaults.standard.set(captureHomeButton, forKey: Self.captureHomeButtonKey)
+        }
+    }
+
+    /// What Home does while Steam owns the controller: return to Slumber (default) or stay in Steam on a short press.
+    var steamHomeButtonBehavior: SteamHomeButtonBehavior {
+        didSet {
+            UserDefaults.standard.set(steamHomeButtonBehavior.rawValue, forKey: Self.steamHomeButtonBehaviorKey)
+        }
+    }
+
+    /// Set once the user finishes or skips the quick start guide shown on first launch.
+    var hasCompletedOnboarding: Bool {
+        didSet {
+            UserDefaults.standard.set(hasCompletedOnboarding, forKey: Self.hasCompletedOnboardingKey)
         }
     }
 
@@ -835,6 +851,10 @@ final class AppSettingsStore {
         } else {
             self.captureHomeButton = true
         }
+
+        self.steamHomeButtonBehavior = UserDefaults.standard.string(forKey: Self.steamHomeButtonBehaviorKey)
+            .flatMap(SteamHomeButtonBehavior.init(rawValue:)) ?? .returnToSlumber
+        self.hasCompletedOnboarding = UserDefaults.standard.bool(forKey: Self.hasCompletedOnboardingKey)
 
         if UserDefaults.standard.object(forKey: Self.youtubeAdBlockerKey) != nil {
             self.youtubeAdBlockerEnabled = UserDefaults.standard.bool(forKey: Self.youtubeAdBlockerKey)

@@ -948,6 +948,7 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
     var displayModePreference: String
     var forceExternalAppsFullScreen: Bool
     var captureHomeButton: Bool
+    var steamHomeButtonBehavior: String? = nil
     var infuseGyroMouseEnabled: Bool? = nil
     var youtubeEnginePreference: String? = nil
     var isIntegratedYouTubeInstalled: Bool? = nil
@@ -978,6 +979,7 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         displayModePreference: String,
         forceExternalAppsFullScreen: Bool,
         captureHomeButton: Bool,
+        steamHomeButtonBehavior: String? = nil,
         infuseGyroMouseEnabled: Bool? = nil,
         youtubeEnginePreference: String? = nil,
         isIntegratedYouTubeInstalled: Bool? = nil,
@@ -1007,6 +1009,7 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.displayModePreference = displayModePreference
         self.forceExternalAppsFullScreen = forceExternalAppsFullScreen
         self.captureHomeButton = captureHomeButton
+        self.steamHomeButtonBehavior = steamHomeButtonBehavior
         self.infuseGyroMouseEnabled = infuseGyroMouseEnabled
         self.youtubeEnginePreference = youtubeEnginePreference
         self.isIntegratedYouTubeInstalled = isIntegratedYouTubeInstalled
@@ -1039,6 +1042,7 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.displayModePreference = try c.decodeIfPresent(String.self, forKey: .displayModePreference) ?? DisplayModePreference.automatic.rawValue
         self.forceExternalAppsFullScreen = try c.decodeIfPresent(Bool.self, forKey: .forceExternalAppsFullScreen) ?? true
         self.captureHomeButton = try c.decodeIfPresent(Bool.self, forKey: .captureHomeButton) ?? true
+        self.steamHomeButtonBehavior = try c.decodeIfPresent(String.self, forKey: .steamHomeButtonBehavior)
         self.infuseGyroMouseEnabled = try c.decodeIfPresent(Bool.self, forKey: .infuseGyroMouseEnabled)
         self.youtubeEnginePreference = try c.decodeIfPresent(String.self, forKey: .youtubeEnginePreference)
         self.isIntegratedYouTubeInstalled = try c.decodeIfPresent(Bool.self, forKey: .isIntegratedYouTubeInstalled)
@@ -1331,6 +1335,7 @@ final class ControllerProfileStore {
             displayModePreference: settings.displayModePreference.rawValue,
             forceExternalAppsFullScreen: settings.forceExternalAppsFullScreen,
             captureHomeButton: settings.captureHomeButton,
+            steamHomeButtonBehavior: settings.steamHomeButtonBehavior.rawValue,
             infuseGyroMouseEnabled: settings.infuseGyroMouseEnabled,
             youtubeEnginePreference: settings.youtubeEnginePreference?.rawValue,
             isIntegratedYouTubeInstalled: settings.isIntegratedYouTubeInstalled,
@@ -1388,6 +1393,9 @@ final class ControllerProfileStore {
             }
             settings.forceExternalAppsFullScreen = doc.forceExternalAppsFullScreen
             settings.captureHomeButton = doc.captureHomeButton
+            if let raw = doc.steamHomeButtonBehavior, let behavior = SteamHomeButtonBehavior(rawValue: raw) {
+                settings.steamHomeButtonBehavior = behavior
+            }
             if let enabled = doc.infuseGyroMouseEnabled {
                 settings.infuseGyroMouseEnabled = enabled
             }

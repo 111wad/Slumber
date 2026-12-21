@@ -11,7 +11,9 @@ enum SettingsFocusItem: Equatable, Hashable, Sendable {
     case requestAccessibility
     case openControllerSettings
     case cycleControllerLayout
+    case cycleSteamHomeButton
     case restartControllerDetection
+    case openQuickStartGuide
     case chooseInstallDirectory
     case resetInstallDirectory
     case syncToICloud
@@ -42,6 +44,7 @@ struct SettingsView: View {
     @Binding var focusedItem: SettingsFocusItem
     let onToggleFullScreen: () -> Void
     let onOpenControllerSettings: () -> Void
+    let onOpenQuickStartGuide: () -> Void
     let onShowToast: (String) -> Void
     let onBack: () -> Void
     @Environment(\.slumberTopSafeInset) private var topSafeInset
@@ -564,6 +567,26 @@ struct SettingsView: View {
                 SlumberHairlineDivider(theme: theme)
 
                 settingsRow(
+                    title: tr("Home Button in Steam", "Botón Home en Steam"),
+                    subtitle: steamHomeButtonSubtitle,
+                    systemImage: "house.circle.fill",
+                    focusTarget: .cycleSteamHomeButton,
+                    action: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                            settings.steamHomeButtonBehavior = settings.steamHomeButtonBehavior.next
+                        }
+                    }
+                ) {
+                    actionCapsule(
+                        title: settings.steamHomeButtonBehavior.label,
+                        isFocused: focusedItem == .cycleSteamHomeButton
+                    )
+                }
+                .id(SettingsFocusItem.cycleSteamHomeButton)
+
+                SlumberHairlineDivider(theme: theme)
+
+                settingsRow(
                     title: tr("Restart Controller Detection", "Reiniciar detección del mando"),
                     subtitle: tr(
                         "Restarts Slumber's GameController callbacks, HID monitor, and a short wireless discovery.",
@@ -588,9 +611,50 @@ struct SettingsView: View {
                     )
                 }
                 .id(SettingsFocusItem.restartControllerDetection)
+
+                SlumberHairlineDivider(theme: theme)
+
+                settingsRow(
+                    title: tr("Quick Start Guide", "Guía rápida"),
+                    subtitle: tr(
+                        "Language, the Home button, Accessibility, and your apps, step by step.",
+                        "Idioma, botón Home, Accesibilidad y tus apps, paso a paso."
+                    ),
+                    systemImage: "sparkles",
+                    focusTarget: .openQuickStartGuide,
+                    action: onOpenQuickStartGuide
+                ) {
+                    actionCapsule(
+                        title: tr("Open", "Abrir"),
+                        isFocused: focusedItem == .openQuickStartGuide
+                    )
+                }
+                .id(SettingsFocusItem.openQuickStartGuide)
             }
             .padding(6)
             .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)
+        }
+    }
+
+    private var steamHomeButtonSubtitle: String {
+        let home = buttonName(.home)
+        guard settings.captureHomeButton else {
+            return tr(
+                "\(home) is left to macOS (Controllers → Home: macOS), so Slumber does not use it in Steam.",
+                "\(home) queda para macOS (Mandos → Home: macOS), así que Slumber no lo usa en Steam."
+            )
+        }
+        switch settings.steamHomeButtonBehavior {
+        case .returnToSlumber:
+            return tr(
+                "\(home) always returns to the Hub, also with Steam in front or minimized.",
+                "\(home) siempre vuelve al Hub, también con Steam delante o minimizado."
+            )
+        case .steamFirst:
+            return tr(
+                "A short press stays in Steam · hold \(home) to return · with Steam minimized it returns right away.",
+                "Pulsación corta para Steam · mantén \(home) para volver · con Steam minimizado vuelve al momento."
+            )
         }
     }
 

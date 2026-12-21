@@ -121,6 +121,26 @@ enum GamepadDirection: Equatable, Sendable {
     }
 }
 
+/// What the controller's Home button does while Steam owns the controller (Big Picture or a game Steam launched).
+nonisolated enum SteamHomeButtonBehavior: String, CaseIterable, Codable, Sendable {
+    /// Every Home press returns to Slumber's Hub, also with Steam in front.
+    case returnToSlumber
+    /// A short press stays in Steam (its Guide menu). Holding Home, or pressing it while Steam is minimized or
+    /// hidden, returns to Slumber.
+    case steamFirst
+
+    var label: String {
+        switch self {
+        case .returnToSlumber: "Slumber"
+        case .steamFirst: tr("Steam (hold to return)", "Steam (mantén para volver)")
+        }
+    }
+
+    var next: SteamHomeButtonBehavior {
+        self == .returnToSlumber ? .steamFirst : .returnToSlumber
+    }
+}
+
 enum GamepadAction: Equatable, Sendable {
     case up
     case down
@@ -254,8 +274,23 @@ final class GamepadManager {
     var captureHomeButton: Bool = false {
         didSet {
             reapplySystemGesturePreferences()
+            refreshSteamHomeWatcher()
         }
     }
+
+    /// What Home does during a Steam session (see `SteamHomeButtonBehavior`).
+    var steamHomeButtonBehavior: SteamHomeButtonBehavior = .returnToSlumber {
+        didSet {
+            cancelSteamHomeHold()
+        }
+    }
+
+    /// Whether Steam (or a game it launched) is in front with a window on screen.
+    /// `false` when Steam is minimized or hidden and the desktop is in front.
+    @ObservationIgnored var isSteamVisibleInFront: (() -> Bool)?
+
+    /// Called when Home is used to leave a Steam session and go back to Slumber's Hub.
+    @ObservationIgnored var onSteamHomeReturn: (() -> Void)?
 
     /// Callback when the active connected controller changes (to load its profile automatically).
     @ObservationIgnored var onActiveControllerChanged: ((String) -> Void)?
@@ -293,6 +328,13 @@ final class GamepadManager {
     @ObservationIgnored private let backgroundMonitoringPreferenceBeforeSlumber = GCController.shouldMonitorBackgroundEvents
     @ObservationIgnored private var gesturePreferenceSnapshots: [String: [SystemGesturePreferenceSnapshot]] = [:]
     @ObservationIgnored private var terminationObserver: NSObjectProtocol?
+    @ObservationIgnored private var isSteamHomeWatcherInstalled = false
+    @ObservationIgnored private var steamHomeHoldTask: Task<Void, Never>?
+    @ObservationIgnored private var steamHomePressedControllerIDs: Set<String> = []
+    @ObservationIgnored private var lastSteamHomeReturn: ContinuousClock.Instant?
+
+    /// How long Home has to be held to leave Steam when `steamHomeButtonBehavior` is `.steamFirst`.
+    private static let steamHomeHoldDuration: Duration = .milliseconds(700)
 
     private var isControllerInputUnavailable: Bool {
         isSteamPassthroughActive || isControllerInputSuspended
@@ -315,10 +357,11 @@ final class GamepadManager {
     }
 
     init() {
-        // If Slumber starts with Steam in front, do not touch the controller or install callbacks.
+        // If Slumber starts with Steam in front, do not touch the controller or install callbacks
+        // (only the Home watcher, once `captureHomeButton` is applied).
         isSteamPassthroughActive = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.valvesoftware.steam"
         isGlobalReturnChordEnabled = !isSteamPassthroughActive
-        // Slumber reads input in the background for controlled apps, but fully yields control to Steam.
+        // Slumber reads input in the background for controlled apps; Steam gets everything but the Home watcher.
         GCController.shouldMonitorBackgroundEvents = !isSteamPassthroughActive
         setupNotifications()
         if isSteamPassthroughActive {
@@ -672,6 +715,9 @@ final class GamepadManager {
                 startHIDBatteryMonitor()
                 startBatteryPolling()
             }
+        } else if isSteamPassthroughActive {
+            // A controller connected during a Steam session also gets the Home-only watcher.
+            refreshSteamHomeWatcher()
         }
     }
 
@@ -687,7 +733,96 @@ final class GamepadManager {
         isSteamPassthroughActive = active
         isGlobalReturnChordEnabled = !active
 
+        if !active {
+            removeSteamHomeWatcher()
+        }
         setControllerInputSuspended(active)
+        if active {
+            refreshSteamHomeWatcher()
+        }
+    }
+
+    // MARK: - Steam Home Watcher
+
+    /// While Steam owns the controller, Slumber still listens to the Home button and nothing else: no HID monitor,
+    /// no other buttons and no system gesture changes, so Steam Input keeps full control of the controller.
+    /// Home is what brings the user back to the Hub, also when Steam is minimized or hidden.
+    private func refreshSteamHomeWatcher() {
+        guard isSteamPassthroughActive, captureHomeButton else {
+            removeSteamHomeWatcher()
+            return
+        }
+
+        GCController.shouldMonitorBackgroundEvents = true
+        for controller in GCController.controllers() {
+            guard let homeButton = Self.homeButton(of: controller) else { continue }
+            let controllerID = Self.controllerIdentifier(for: controller)
+            homeButton.pressedChangedHandler = { [weak self] _, _, pressed in
+                Task { @MainActor [weak self] in
+                    self?.handleSteamHomeButton(pressed: pressed, controllerID: controllerID)
+                }
+            }
+        }
+        isSteamHomeWatcherInstalled = true
+    }
+
+    private func removeSteamHomeWatcher() {
+        cancelSteamHomeHold()
+        steamHomePressedControllerIDs.removeAll()
+        guard isSteamHomeWatcherInstalled else { return }
+        isSteamHomeWatcherInstalled = false
+        for controller in GCController.controllers() {
+            Self.homeButton(of: controller)?.pressedChangedHandler = nil
+        }
+        if isSteamPassthroughActive {
+            GCController.shouldMonitorBackgroundEvents = false
+        }
+    }
+
+    private static func homeButton(of controller: GCController) -> GCControllerButtonInput? {
+        controller.physicalInputProfile.buttons[GCInputButtonHome] ?? controller.extendedGamepad?.buttonHome
+    }
+
+    private func handleSteamHomeButton(pressed: Bool, controllerID: String) {
+        guard isSteamPassthroughActive, isSteamHomeWatcherInstalled else { return }
+
+        guard pressed else {
+            steamHomePressedControllerIDs.remove(controllerID)
+            if steamHomePressedControllerIDs.isEmpty {
+                cancelSteamHomeHold()
+            }
+            return
+        }
+        guard steamHomePressedControllerIDs.insert(controllerID).inserted, steamHomeHoldTask == nil else { return }
+
+        // Steam minimized or hidden: there is nothing of Steam's to use Home in, so go straight back.
+        let isSteamInFront = isSteamVisibleInFront?() ?? true
+        guard steamHomeButtonBehavior == .steamFirst, isSteamInFront else {
+            returnFromSteamWithHome()
+            return
+        }
+
+        // A short press belongs to Steam (Guide menu); holding it returns to Slumber.
+        steamHomeHoldTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.steamHomeHoldDuration)
+            guard let self, !Task.isCancelled else { return }
+            self.steamHomeHoldTask = nil
+            guard self.isSteamPassthroughActive, !self.steamHomePressedControllerIDs.isEmpty else { return }
+            self.returnFromSteamWithHome()
+        }
+    }
+
+    private func returnFromSteamWithHome() {
+        let now = ContinuousClock.now
+        if let last = lastSteamHomeReturn, now - last < .seconds(1) { return }
+        lastSteamHomeReturn = now
+        appendLog(tr("Home: back to Slumber from Steam", "Home: vuelta a Slumber desde Steam"))
+        onSteamHomeReturn?()
+    }
+
+    private func cancelSteamHomeHold() {
+        steamHomeHoldTask?.cancel()
+        steamHomeHoldTask = nil
     }
 
     /// Yields GameController and HID before handing focus to another app.
@@ -717,6 +852,9 @@ final class GamepadManager {
             previousState = GamepadSnapshot()
             lastGCSnapshotByID.removeAll()
             lastHIDExtras = HIDExtraButtonsState()
+            // `releaseControllerCallbacks()` also dropped the Home watcher; put it back if Steam owns the controller.
+            isSteamHomeWatcherInstalled = false
+            refreshSteamHomeWatcher()
         } else {
             GCController.shouldMonitorBackgroundEvents = !isSteamPassthroughActive
             reapplySystemGesturePreferences()

@@ -40,6 +40,7 @@ struct ContentView: View {
     @State private var isShowingQuitConfirmation: Bool = false
     @State private var quitConfirmSelectedQuit: Bool = false
     @State private var detectionModalFocusedIndex: Int = 0
+    @State private var onboarding = OnboardingGuideController()
     @State private var settingsFocusedItem: SettingsFocusItem = .palette(.carbonSalvia)
     @State private var packagesFocusedItem: PackagesFocusItem = .vacuumTubePackage
     @State private var appOptionsItem: HubAppItem?
@@ -156,6 +157,7 @@ struct ContentView: View {
                     focusedItem: $settingsFocusedItem,
                     onToggleFullScreen: { windowController.toggleFullScreen() },
                     onOpenControllerSettings: { openControllerSettings(returnToSettings: true) },
+                    onOpenQuickStartGuide: presentOnboarding,
                     onShowToast: showToast,
                     onBack: returnToHub
                 )
@@ -260,6 +262,17 @@ struct ContentView: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.97)))
             }
 
+            if onboarding.isPresented {
+                OnboardingGuideView(
+                    guide: onboarding,
+                    theme: settings.theme,
+                    language: settings.appLanguage,
+                    isAccessibilityGranted: accessibilityControl.isAccessibilityGranted
+                )
+                .zIndex(35)
+                .transition(.opacity.combined(with: .scale(scale: 0.97)))
+            }
+
             if isShowingQuitConfirmation {
                 QuitSlumberModalView(
                     theme: settings.theme,
@@ -319,6 +332,9 @@ struct ContentView: View {
         }
         .onChange(of: settings.captureHomeButton) { _, newValue in
             gamepadManager.captureHomeButton = newValue
+        }
+        .onChange(of: settings.steamHomeButtonBehavior) { _, newValue in
+            gamepadManager.steamHomeButtonBehavior = newValue
         }
         .onChange(of: settings.updateCheckFrequency) { _, frequency in
             updateService.startAutomaticChecks(frequency: frequency)
@@ -467,7 +483,8 @@ struct ContentView: View {
             guard route != .youtubeTV,
                   route != .spotify,
                   !isShowingQuitConfirmation,
-                  !packageManager.isShowingDetectionModal else { return .ignored }
+                  !packageManager.isShowingDetectionModal,
+                  !onboarding.isPresented else { return .ignored }
             let char = press.characters.lowercased()
             switch char {
             case "f":
@@ -542,6 +559,16 @@ struct ContentView: View {
             launcher.bringSlumberToFront()
             returnToHub()
             showToast(tr("Back in Slumber", "De vuelta en Slumber"))
+        }
+        gamepadManager.steamHomeButtonBehavior = settings.steamHomeButtonBehavior
+        gamepadManager.isSteamVisibleInFront = {
+            launcher.isSteamSessionVisibleInFront()
+        }
+        gamepadManager.onSteamHomeReturn = {
+            hideQuickMenuPanel()
+            launcher.bringSlumberToFront()
+            returnToHub()
+            showToast(tr("Back in Slumber · Steam is still open", "De vuelta en Slumber · Steam sigue abierto"))
         }
         gamepadManager.onGlobalToggleFullScreen = {
             accessibilityControl.toggleFrontmostAppFullScreen()
@@ -659,10 +686,59 @@ struct ContentView: View {
         audioOutput.startPeriodicRefresh()
         syncHubLongPressState()
 
-        if let trigger = packageManager.pendingStartupDetectionTrigger {
+        configureOnboarding()
+        if !settings.hasCompletedOnboarding {
+            presentOnboarding()
+        } else if let trigger = packageManager.pendingStartupDetectionTrigger {
             launcher.refreshInstalledApps()
             packageManager.presentDetectionModal(trigger: trigger)
         }
+    }
+
+    // MARK: - Quick Start Guide
+
+    private func configureOnboarding() {
+        onboarding.currentLanguage = { settings.appLanguage }
+        onboarding.onSelectLanguage = { language in
+            withAnimation(.easeInOut(duration: 0.2)) {
+                settings.appLanguage = language
+            }
+        }
+        onboarding.isAccessibilityGranted = {
+            accessibilityControl.refreshPermissionStatus()
+            return accessibilityControl.isAccessibilityGranted
+        }
+        onboarding.onRequestAccessibility = {
+            accessibilityControl.requestAccessibilityPermission()
+        }
+        onboarding.onClose = { finished in
+            settings.hasCompletedOnboarding = true
+            syncHubLongPressState()
+            isRootFocused = true
+            // Finishing leads to the app picker; skipping keeps the old first-launch behavior.
+            let trigger = packageManager.pendingStartupDetectionTrigger ?? (finished ? .manual : nil)
+            guard let trigger else { return }
+            launcher.refreshInstalledApps()
+            withAnimation(.easeOut(duration: 0.2)) {
+                packageManager.presentDetectionModal(trigger: trigger)
+            }
+        }
+    }
+
+    private func presentOnboarding() {
+        appOptionsItem = nil
+        hideQuickMenuPanel()
+        if packageManager.isShowingDetectionModal {
+            packageManager.dismissDetectionModal(markVersionSeen: false)
+        }
+        if route != .hub {
+            returnToHub()
+        }
+        accessibilityControl.refreshPermissionStatus()
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+            onboarding.present()
+        }
+        syncHubLongPressState()
     }
 
     // MARK: - Routing
@@ -677,6 +753,7 @@ struct ContentView: View {
                 && !quickMenuState.isVisible
                 && !isShowingQuitConfirmation
                 && !packageManager.isShowingDetectionModal
+                && !onboarding.isPresented
         )
     }
 
@@ -1026,6 +1103,12 @@ struct ContentView: View {
         // Action dropdown inside the Yuzu-style editor
         if let pickerBtn = mapperPickerButton, case .controllerSettings = route {
             handleMapperPickerAction(action, for: pickerBtn)
+            return
+        }
+
+        // Quick start guide (first launch or Settings → Quick Start Guide)
+        if onboarding.isPresented && !isShowingQuitConfirmation {
+            onboarding.handle(action)
             return
         }
 
@@ -1696,6 +1779,11 @@ struct ContentView: View {
             return
         }
 
+        if onboarding.isPresented {
+            onboarding.goBack()
+            return
+        }
+
         if packageManager.pendingConfirmation != nil {
             packageManager.cancelPendingInstall()
             return
@@ -1749,6 +1837,11 @@ struct ContentView: View {
             return
         }
 
+        if onboarding.isPresented {
+            onboarding.handle(direction.action)
+            return
+        }
+
         if packageManager.isShowingDetectionModal && packageManager.pendingConfirmation == nil {
             handleDetectionModalAction(direction.action)
             return
@@ -1789,6 +1882,11 @@ struct ContentView: View {
                     isShowingQuitConfirmation = false
                 }
             }
+            return
+        }
+
+        if onboarding.isPresented {
+            onboarding.activateFocused()
             return
         }
 
@@ -2071,7 +2169,7 @@ struct ContentView: View {
         case .cycleControllerLayout:
             switch direction {
             case .up: .openControllerSettings
-            case .down: .restartControllerDetection
+            case .down: .cycleSteamHomeButton
             case .left, .right:
                 {
                     withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
@@ -2080,15 +2178,33 @@ struct ContentView: View {
                     return .cycleControllerLayout
                 }()
             }
-        case .restartControllerDetection:
+        case .cycleSteamHomeButton:
             switch direction {
             case .up: .cycleControllerLayout
-            case .down: .chooseInstallDirectory
+            case .down: .restartControllerDetection
+            case .left, .right:
+                {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                        settings.steamHomeButtonBehavior = settings.steamHomeButtonBehavior.next
+                    }
+                    return .cycleSteamHomeButton
+                }()
+            }
+        case .restartControllerDetection:
+            switch direction {
+            case .up: .cycleSteamHomeButton
+            case .down: .openQuickStartGuide
             case .left, .right: .restartControllerDetection
+            }
+        case .openQuickStartGuide:
+            switch direction {
+            case .up: .restartControllerDetection
+            case .down: .chooseInstallDirectory
+            case .left, .right: .openQuickStartGuide
             }
         case .chooseInstallDirectory:
             switch direction {
-            case .up: .restartControllerDetection
+            case .up: .openQuickStartGuide
             case .down: settings.customPackageInstallDirectoryPath != nil ? .resetInstallDirectory : .syncToICloud
             case .left, .right: .chooseInstallDirectory
             }
@@ -2198,6 +2314,12 @@ struct ContentView: View {
             withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                 settings.controllerLayout = settings.controllerLayout.next
             }
+        case .cycleSteamHomeButton:
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                settings.steamHomeButtonBehavior = settings.steamHomeButtonBehavior.next
+            }
+        case .openQuickStartGuide:
+            presentOnboarding()
         case .restartControllerDetection:
             Task {
                 let restarted = await gamepadManager.restartControllerDetection()
@@ -2288,7 +2410,7 @@ struct ContentView: View {
                 openQuickMenu(forExternalApp: currentFrontmostExternalApp(), startInAudioList: false)
             }
         case .openSettings:
-            guard !isShowingQuitConfirmation && !packageManager.isShowingDetectionModal else { return }
+            guard !isShowingQuitConfirmation && !packageManager.isShowingDetectionModal && !onboarding.isPresented else { return }
             if route == .hub {
                 isQuitButtonFocused = false
                 openSettings()
@@ -2296,7 +2418,7 @@ struct ContentView: View {
                 returnToHub()
             }
         case .openAppOptions:
-            guard !isShowingQuitConfirmation && !packageManager.isShowingDetectionModal else { return }
+            guard !isShowingQuitConfirmation && !packageManager.isShowingDetectionModal && !onboarding.isPresented else { return }
             if appOptionsItem != nil {
                 closeAppOptions()
             } else if route == .hub, !isQuitButtonFocused, hubItems.indices.contains(hubFocusedIndex) {
