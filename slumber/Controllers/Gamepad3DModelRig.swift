@@ -244,7 +244,8 @@ final class Gamepad3DModelRig {
         case .dpad:
             turn = simd_quatf(angle: -0.14 * state.y, axis: [1, 0, 0]) * simd_quatf(angle: 0.14 * state.x, axis: [0, 1, 0])
         case .pl, .pr:
-            offset.z = 0.045 * state.amount
+            // They barely stand out: any more and they would sink into the shell.
+            offset.z = 0.018 * state.amount
         case .touchpad:
             offset.z = -0.015 * state.amount
         default:

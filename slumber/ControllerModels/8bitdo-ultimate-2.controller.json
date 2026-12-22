@@ -1,0 +1,73 @@
+{
+  "id": "8bitdo-ultimate-2",
+  "name": "8BitDo Ultimate 2",
+  "file": "8bitdo-ultimate-2.glb",
+  "version": "1.0.0",
+  "license": "CC BY 4.0",
+  "author": "Isshan",
+  "source": "https://sketchfab.com/3d-models/8bitdo-ultimate-2c-controller-low-poly-ae49e071dc174f008940ed59d1eebb9c",
+  "download": "https://raw.githubusercontent.com/111wad/slumber/main/controller-models/8bitdo-ultimate-2-1.0.0.glb",
+  "size": 1856768,
+  "sha256": "e96b9b13927df6eb678ac311b5a2779aadf3de3b075844f653a7dee9c5a9a146",
+  "controllers": ["Ultimate 2 Wireless"],
+  "similar": ["Ultimate 2C", "Ultimate 2"],
+  "buttons": {
+    "a": "button_a",
+    "b": "button_b",
+    "x": "button_x",
+    "y": "button_y",
+    "lb": "button_lb",
+    "rb": "button_rb",
+    "lt": "trigger_left",
+    "rt": "trigger_right",
+    "l4": "button_l4",
+    "r4": "button_r4",
+    "l3": "stick_left",
+    "r3": "stick_right",
+    "pl": "paddle_left",
+    "pr": "paddle_right",
+    "view": "button_minus",
+    "menu": "button_plus",
+    "home": "button_home",
+    "square": "button_square",
+    "star": "button_star",
+    "profile": "button_profile",
+    "dpad": "dpad",
+    "dpadUp": "button_up",
+    "dpadDown": "button_down",
+    "dpadLeft": "button_left",
+    "dpadRight": "button_right"
+  },
+  "light": 1.2,
+  "colors": [
+    {
+      "id": "purple",
+      "name": { "en": "Purple", "es": "Morado" },
+      "swatch": "#543682"
+    },
+    {
+      "id": "black",
+      "name": { "en": "Black", "es": "Negro" },
+      "swatch": "#222326",
+      "materials": {
+        "shell": "#222326",
+        "small": "#222326",
+        "paddle": "#1C1D20",
+        "mark_small": "#6E7076"
+      },
+      "light": 2.2
+    },
+    {
+      "id": "white",
+      "name": { "en": "White", "es": "Blanco" },
+      "swatch": "#E8E8E8",
+      "materials": {
+        "shell": "#E8E8E8",
+        "small": "#E8E8E8",
+        "paddle": "#DCDCDE",
+        "mark_small": "#8C8D92"
+      },
+      "light": 1.1
+    }
+  ]
+}
