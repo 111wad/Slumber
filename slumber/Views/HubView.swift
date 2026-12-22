@@ -901,14 +901,10 @@ struct HubView: View {
 
         return HStack(spacing: 12) {
             HStack(spacing: 10) {
-                Image("SlumberLogo")
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFill()
-                    .frame(width: 34, height: 34)
-                    .clipShape(RoundedRectangle(cornerRadius: 9.5, style: .continuous))
+                SlumberLogoImage(size: 40)
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 9.5, style: .continuous)
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
                             .strokeBorder(Color.white.opacity(theme.isLight ? 0.55 : 0.20), lineWidth: 0.9)
                     )
 

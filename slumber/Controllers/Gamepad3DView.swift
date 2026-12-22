@@ -618,7 +618,7 @@ final class Gamepad3DCoordinator {
         appliedPalette = theme.palette
 
         switch theme.palette {
-        case .carbonSalvia, .carbonTartan, .carbonPatchwork:
+        case .carbonSalvia, .carbonPatchwork:
             shellMaterial.diffuse.contents = NSColor(srgbRed: 0.18, green: 0.24, blue: 0.28, alpha: 1)
             backShellMaterial.diffuse.contents = NSColor(srgbRed: 0.11, green: 0.15, blue: 0.18, alpha: 1)
             accentTrimMaterial.diffuse.contents = NSColor(srgbRed: 0.62, green: 0.64, blue: 0.52, alpha: 1)

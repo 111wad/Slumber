@@ -1282,11 +1282,7 @@ final class ControllerProfileStore {
             decoder.dateDecodingStrategy = .iso8601
             let doc = try decoder.decode(SlumberCloudConfigDocument.self, from: data)
 
-            if doc.selectedPalette == "carbon_tweed" {
-                settings.selectedPalette = .carbonPatchwork
-            } else if doc.selectedPalette == "carbon_tartan" || doc.selectedPalette == "apple_tv_tweed" {
-                settings.selectedPalette = .carbonTartan
-            } else if let palette = SlumberPalette(rawValue: doc.selectedPalette) {
+            if let palette = SlumberPalette(savedID: doc.selectedPalette) {
                 settings.selectedPalette = palette
             }
             if let animated = doc.animatedBackdropsEnabled {

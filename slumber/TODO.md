@@ -8,6 +8,8 @@
 ## Immediate Priority — v1.0 Wrap-up & Validations
 - **Later idea (Spontrol + Slumber):** a shortcut compatible with **Steam Big Picture** (passthrough) to open the music widget mid-game without colliding with `Start`.
 - **Moonlight / RetroArch, if Home ever gets in the way:** it may also reach the streamed PC or RetroArch's menu; use a hold like *Home Button in Steam*. The Quick Menu is off in both on purpose (View is Select in games).
+- [ ] **Validate on Mac — reorganized code (2026-12-22):** nothing should look or behave differently. With the controller, go through every row of Settings (↑ ↓, and ← → on the ones with a value) and of Packages, then open and close the Quick Menu, App Options and the button map.
+- [ ] **Validate on Mac — closed apps, logo (2026-12-22):** open Infuse from the Hub and close it (L3, and Y in its options): the light goes off and Quit disappears from its options. The logo looks sharp in the Hub, the splash, the guide and app detection, on the MacBook and the TV.
 - [ ] **Validate on Mac — Remove from Hub (2026-12-22):** remove PCSX2 and YouTube from their options, then bring one back with Add a Mac App and the other from its row in Packages, with the controller.
 - [ ] **Validate on Mac — PCSX2 removal, credits (2026-12-22):** remove PCSX2 from Packages (it is on the Desktop, so macOS may ask for access to that folder), and move through Settings › Credits with the controller.
 - **Idea:** the DS covers for PS2 games too.
@@ -29,6 +31,10 @@
 
 ### Identity, Distribution & Internationalization
 - [ ] **v1.0 Release:** presentation `README.md` on GitHub, `DMG`/packaging, and sustained FPS verification with Instruments if more animated effects are added.
+
+### Interface & Themes
+- [ ] **Interface redesign:** the user wants to change Slumber's interface in the future. Direction still to be defined with them.
+- [ ] **More themes:** add new ones to `SlumberPalette` (Sage Tartan was removed on 2026-12-22).
 
 ### Plex HTPC & Infuse Visual Quality
 - **Crisp 4K Plex UI:** confirmed by the user. Top and bottom bars are caused by Plex HTPC's fixed 16:9 interface on the MacBook Air's 16:10 panel; there is no native setting to remove them without stretching or cropping the image.
@@ -80,7 +86,7 @@
 - [ ] Implement a dedicated mode while Infuse is in the foreground. Use `ScreenCaptureKit` to capture the active window and process it locally with Apple's `Vision` framework. With `VNDetectRectanglesRequest`, detect movie-cover rectangles in real time without loading large AI models or using significant resources. From the detected coordinates, when the user moves the controller's D-pad or stick, Slumber should find the center of the nearest cover in that direction and move the cursor there using `CGWarpMouseCursorPosition` (or mouse events through `CGEvent`). Keep a lightweight CoreML model (such as YOLO) as a future improvement only if small, non-rectangular UI buttons need to be detected.
 
 ### Modular First-Run Onboarding
-- [ ] **Validate the guide on Mac (see DONE.md §6):** first launch with a fresh `defaults` domain, controller/keyboard/mouse navigation, the Home rows reading the real macOS settings with a controller connected and opening the right System Settings screen, Accessibility status refreshing on return, and the detection modal after *Choose My Apps*.
+- [ ] **Validate the guide on Mac (see DONE.md §7):** first launch with a fresh `defaults` domain, controller/keyboard/mouse navigation, the Home rows reading the real macOS settings with a controller connected and opening the right System Settings screen, Accessibility status refreshing on return, and the detection modal after *Choose My Apps*.
 - [ ] **Next steps for the guide:** theme selection, pack import, optional menu bar resident mode (`MenuBarExtra`), and an optional "Steam Home behavior" step if users ask for it.
 
 ### Controller Type Detection (Xbox / PlayStation)

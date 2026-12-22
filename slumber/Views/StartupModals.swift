@@ -205,11 +205,7 @@ struct AppDetectionModalView: View {
                         .foregroundStyle(theme.activeBadgeForeground)
                 }
             } else {
-                Image("SlumberLogo")
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFill()
-                    .frame(width: 44, height: 44)
+                SlumberLogoImage(size: 44)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)

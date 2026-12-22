@@ -33,7 +33,7 @@
 - **Zero-interference Steam Passthrough:** Launches Steam Big Picture cleanly via Launch Services with a sanitized environment, fully pausing `GameController` callbacks, HID listeners, and battery polling until Steam exits—then automatically bringing Slumber back to fullscreen.
 
 ### Native 10-Foot UI & Themes
-- **7 Built-in Visual Themes** (dark & light modes), including a custom **Metal shader** (`Indigo & Lava`), tiled textile patterns, and independent dark/light custom cover art per app.
+- **6 Built-in Visual Themes** (dark & light modes), including a custom **Metal shader** (`Indigo & Lava`), a textile pattern, and independent dark/light custom cover art per app.
 - **Edge-to-Edge Fullscreen** with smart notch safe-area handling and automatic **MacBook / TV display detection**.
 - **Floating Quick Menu (`NSPanel`):** Non-activating overlay accessible above running apps with volume/brightness sliders, active audio output switcher (with AirPods & case battery), Spotify mini-player, and quick exit/reload controls.
 - **Smart Top Bar:** Live download progress (`%` and `MB/s`), connected gamepads, active personal audio output, event-driven MacBook battery status (including charge-limit detection), and live network speed indicator.

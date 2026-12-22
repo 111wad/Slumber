@@ -27,6 +27,29 @@ enum SettingsFocusItem: Equatable, Hashable, Sendable {
     static func paletteItem(for palette: SlumberPalette) -> SettingsFocusItem {
         .palette(palette)
     }
+
+    /// Rows below the theme grid, top to bottom. Up and down follow this order, so a new row only has to be added here.
+    static func rowsBelowThemes(hasCustomFolder: Bool, hasUpdate: Bool) -> [SettingsFocusItem] {
+        var rows: [SettingsFocusItem] = [
+            .toggleAnimatedBackdrops,
+            .cycleDisplayMode,
+            .cycleSlumberScreen,
+            .toggleScreenMirroring,
+            .toggleLaunchFullScreen,
+            .toggleFullScreenNow,
+            .requestAccessibility,
+            .openControllerSettings,
+            .cycleControllerLayout,
+            .restartControllerDetection,
+            .toggleNotifications,
+            .chooseInstallDirectory,
+        ]
+        if hasCustomFolder { rows.append(.resetInstallDirectory) }
+        rows += [.exportManualJSON, .importManualJSON, .cycleUpdateFrequency, .checkForUpdatesNow]
+        if hasUpdate { rows.append(.installUpdate) }
+        rows += CreditedProject.all.map { .credit($0.id) }
+        return rows
+    }
 }
 
 struct SettingsView: View {

@@ -33,11 +33,7 @@ struct SlumberSplashView: View {
 
             VStack(spacing: 18) {
                 ZStack {
-                    Image("SlumberLogo")
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFill()
-                        .frame(width: 124, height: 124)
+                    SlumberLogoImage(size: 124)
                         .clipShape(iconShape)
                         .overlay {
                             if !reduceMotion {

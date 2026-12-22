@@ -31,13 +31,20 @@ struct CardAccentStyle: Sendable {
 enum SlumberPalette: String, CaseIterable, Identifiable, Sendable {
     case macosGraphite = "macos_graphite"
     case carbonSalvia = "carbon_salvia"
-    case carbonTartan = "carbon_tartan"
     case carbonPatchwork = "carbon_patchwork"
     case indigoSol = "indigo_sol"
     case clusterLabs = "cluster_labs"
     case oceanicGlass = "oceanic_glass"
 
     var id: String { rawValue }
+
+    /// Reads a saved theme, also one that no longer exists: those open the closest theme instead.
+    init?(savedID: String) {
+        switch savedID {
+        case "carbon_tweed", "carbon_tartan", "apple_tv_tweed": self = .carbonPatchwork
+        default: self.init(rawValue: savedID)
+        }
+    }
 
     var isAnimated: Bool {
         switch self {
@@ -59,8 +66,6 @@ enum SlumberPalette: String, CaseIterable, Identifiable, Sendable {
         case .clusterLabs: tr("Light · Animated", "Claro · Animado")
         case .indigoSol: tr("Animated · Metal", "Animado · Metal")
         case .oceanicGlass: tr("Light · Animated", "Claro · Animado")
-        case .carbonTartan: tr("Green 1 · Static", "Verde 1 · Estático")
-        case .carbonPatchwork: tr("Green 2 · Static", "Verde 2 · Estático")
         case .macosGraphite: tr("Default", "Predeterminado")
         default: tr("Static", "Estático")
         }
@@ -70,8 +75,7 @@ enum SlumberPalette: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .macosGraphite: tr("macOS 27 Graphite", "macOS 27 Grafito")
         case .carbonSalvia: tr("Charcoal & Sage", "Carbón & Salvia")
-        case .carbonTartan: tr("Sage Tartan (Green 1)", "Tartán Salvia (Verde 1)")
-        case .carbonPatchwork: tr("Sage Patchwork (Green 2)", "Patchwork Salvia (Verde 2)")
+        case .carbonPatchwork: tr("Sage Patchwork", "Patchwork Salvia")
         case .indigoSol: tr("Indigo & Lava", "Índigo & Lava")
         case .clusterLabs: "Cluster Labs"
         case .oceanicGlass: tr("Oceanic Glass", "Oceanic Cristal")
@@ -90,15 +94,10 @@ enum SlumberPalette: String, CaseIterable, Identifiable, Sendable {
                 "Calm, matte, and organic · Glare-free living room cinema",
                 "Serena, mate y orgánica · Cine de salón sin deslumbramiento"
             )
-        case .carbonTartan:
-            tr(
-                "Dark Scottish plaid in charcoal, sage, and diagonally woven cream stripes (Green 1)",
-                "Cuadros escoceses oscuros en carbón, salvia y rayas crema tejidas en diagonal (Verde 1)"
-            )
         case .carbonPatchwork:
             tr(
-                "Irregular woven patchwork of houndstooth, herringbone, and sage-cream checks (Green 2)",
-                "Collage textil irregular de pata de gallo, espiga y cuadros salvia y crema (Verde 2)"
+                "Irregular woven patchwork of houndstooth, herringbone, and sage-cream checks",
+                "Collage textil irregular de pata de gallo, espiga y cuadros salvia y crema"
             )
         case .indigoSol:
             tr(
@@ -120,7 +119,7 @@ enum SlumberPalette: String, CaseIterable, Identifiable, Sendable {
 
     var swatches: [PaletteSwatch] {
         switch self {
-        case .carbonSalvia, .carbonTartan, .carbonPatchwork:
+        case .carbonSalvia, .carbonPatchwork:
             [
                 PaletteSwatch(id: "1A232B", name: "Carbón", hex: "#1A232B", value: 0x1A232B),
                 PaletteSwatch(id: "58645A", name: "Pizarra", hex: "#58645A", value: 0x58645A),
@@ -168,7 +167,7 @@ enum SlumberPalette: String, CaseIterable, Identifiable, Sendable {
 
     var theme: SlumberTheme {
         switch self {
-        case .carbonSalvia, .carbonTartan, .carbonPatchwork:
+        case .carbonSalvia, .carbonPatchwork:
             SlumberTheme(
                 palette: self,
                 isLight: false,
@@ -784,15 +783,7 @@ final class AppSettingsStore {
         self.appLanguage = LocalizationStore.shared.language
         self.controllerLayout = ControllerLayoutStore.shared.preference
         if let raw = UserDefaults.standard.string(forKey: Self.paletteKey) {
-            if raw == "carbon_tweed" {
-                self.selectedPalette = .carbonPatchwork
-            } else if raw == "carbon_tartan" || raw == "apple_tv_tweed" {
-                self.selectedPalette = .carbonTartan
-            } else if let saved = SlumberPalette(rawValue: raw) {
-                self.selectedPalette = saved
-            } else {
-                self.selectedPalette = .macosGraphite
-            }
+            self.selectedPalette = SlumberPalette(savedID: raw) ?? .macosGraphite
         } else {
             self.selectedPalette = .macosGraphite
         }

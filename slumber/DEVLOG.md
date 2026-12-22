@@ -2,11 +2,13 @@
 
 Project documentation is split into two compact files to keep context clear and lightweight:
 
-- **[DONE.md](./DONE.md)** — Everything implemented so far, exact palettes, per-file architecture, 8BitDo Ultimate 2 HID details, known limitations, and Git milestones.
+- **[DONE.md](./DONE.md)** — How everything works today, by area, with 8BitDo Ultimate 2 HID details and known limitations. The code map is in `CLAUDE.md`, at the root of the repository.
 - **[TODO.md](./TODO.md)** — Open tasks and pending validations, including physical controller testing of Steam Input with FF7 Remake.
 
 ## Log
 
+- **2026-12-22 — Closed apps, sharper logo, one theme less:** Infuse no longer stays as open after closing it, the logo is drawn from larger artwork at the exact size of the screen (and is a bit bigger in the Hub), and the Sage Tartan theme is gone; whoever used it gets Sage Patchwork. Pending validation on the Mac.
+- **2026-12-22 — Code reorganized, no visible changes:** `ContentView` is split by screen, the focus order of Settings and Packages is now a list of rows, `CLAUDE.md` maps the project, and `DONE.md` went from 54 to 13 KB. Old and new navigation gave the same result in 5,052 compared cases. Pending validation on the Mac with a controller.
 - **2026-12-22 — v1.3.0:** Remove from Hub, real icons in Packages, credits, full screen always on, and removal of apps kept in any folder.
 - **2026-12-22 — Real icons, credits, full screen always on:** Packages shows the project's own icon for apps that are not installed when its license allows it, Settings has a Credits section, apps always open in full screen (the switch is gone), and Packages can remove an app wherever it is kept, such as PCSX2 on the Desktop. Pending validation on the Mac.
 - **2026-12-22 — Remove from Hub:** every app tile can leave the Hub from its options without being uninstalled. It comes back from Packages, with Add a Mac App or its own row below it. Pending validation on the Mac with a controller.

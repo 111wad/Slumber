@@ -17,7 +17,6 @@ extension EnvironmentValues {
 
 /// Atmospheric, procedural Slumber background running at the display's native refresh rate (60 Hz / 120 Hz ProMotion).
 /// - Softened papercut shadows with a vector Gaussian gradient (no offscreen Gaussian blur passes per layer).
-/// - Textile patterns (Sage Patchwork and Apple TV Tweed) are rasterized once in memory and repeated with `.tiledImage`.
 /// - The timeline pauses when Slumber is in the background, in `isPreview` thumbnails, or when Reduce Motion is enabled.
 struct SlumberBackdrop: View {
     let theme: SlumberTheme
@@ -74,8 +73,6 @@ private struct SlumberBackdropSurface: View, Equatable {
             switch palette {
             case .carbonSalvia:
                 CarbonSalviaMinimalCanvas()
-            case .carbonTartan:
-                CachedTiledPatternView(isPreview: isPreview)
             case .carbonPatchwork:
                 PatchworkSalviaBackdropView(isPreview: isPreview)
             case .macosGraphite:
@@ -290,148 +287,7 @@ private struct OceanicGlassRibbonsCanvas: View {
     }
 }
 
-// MARK: - 4. Textile Patterns (procedural Sage Tartan & photographic Sage Patchwork)
-
-@MainActor
-private final class SlumberPatternCache {
-    static let shared = SlumberPatternCache()
-
-    private var tartanImage: CGImage?
-
-    private init() {}
-
-    func tartanTileImage() -> CGImage? {
-        if let existing = tartanImage { return existing }
-        let created = Self.renderTartanTile(size: 384)
-        tartanImage = created
-        return created
-    }
-
-    private static func makeBitmapImage(size: Int, draw: (CGContext, CGFloat) -> Void) -> CGImage? {
-        let s = CGFloat(size)
-        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(
-            data: nil,
-            width: size,
-            height: size,
-            bitsPerComponent: 8,
-            bytesPerRow: size * 4,
-            space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
-        ) else {
-            return nil
-        }
-        ctx.setShouldAntialias(true)
-        ctx.setAllowsAntialiasing(true)
-        draw(ctx, s)
-        return ctx.makeImage()
-    }
-
-    private nonisolated static func cgColor(_ hex: UInt32, alpha: CGFloat = 1.0) -> CGColor {
-        CGColor(
-            srgbRed: CGFloat((hex >> 16) & 0xFF) / 255.0,
-            green: CGFloat((hex >> 8) & 0xFF) / 255.0,
-            blue: CGFloat(hex & 0xFF) / 255.0,
-            alpha: alpha
-        )
-    }
-
-    /// Sage Tartan (Green 1, faithful to `image4.png`): deep blue-charcoal background, wide sage/olive bands,
-    /// and cream stripes woven in a true 45° diagonal twill (with checkerboard intersections).
-    private static func renderTartanTile(size: Int) -> CGImage? {
-        makeBitmapImage(size: size) { ctx, s in
-            let full = CGRect(x: 0, y: 0, width: s, height: s)
-            ctx.setFillColor(cgColor(0x0D151B))
-            ctx.fill(full)
-
-            func fillTwillRect(_ rect: CGRect, color: UInt32, alpha: CGFloat, vertical: Bool, pitch: CGFloat = 5.0) {
-                ctx.saveGState()
-                ctx.clip(to: rect)
-                ctx.setFillColor(cgColor(color, alpha: alpha * 0.42))
-                ctx.fill(rect)
-                ctx.setStrokeColor(cgColor(color, alpha: alpha))
-                ctx.setLineWidth(pitch * 0.48)
-                let span = rect.width + rect.height
-                var d: CGFloat = -span
-                while d < span {
-                    ctx.beginPath()
-                    if vertical {
-                        ctx.move(to: CGPoint(x: rect.minX + d, y: rect.minY))
-                        ctx.addLine(to: CGPoint(x: rect.minX + d + rect.height, y: rect.maxY))
-                    } else {
-                        ctx.move(to: CGPoint(x: rect.minX, y: rect.minY + d))
-                        ctx.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + d + rect.width))
-                    }
-                    ctx.strokePath()
-                    d += pitch
-                }
-                ctx.restoreGState()
-            }
-
-            // Wide translucent sage/olive bands (horizontal and vertical)
-            let wideSalvia: [(CGFloat, CGFloat, UInt32, CGFloat)] = [
-                (0.10, 0.18, 0x35443A, 0.68),
-                (0.35, 0.08, 0x455346, 0.52),
-                (0.58, 0.18, 0x35443A, 0.68),
-                (0.84, 0.08, 0x455346, 0.52),
-            ]
-            for (pos, w, hex, a) in wideSalvia {
-                fillTwillRect(CGRect(x: pos * s, y: 0, width: w * s, height: s), color: hex, alpha: a, vertical: true, pitch: 6.0)
-                fillTwillRect(CGRect(x: 0, y: pos * s, width: s, height: w * s), color: hex, alpha: a, vertical: false, pitch: 6.0)
-            }
-
-            // Thin dark lines framing the cream lanes
-            let darkThreads: [(CGFloat, CGFloat)] = [
-                (0.165, 0.008), (0.212, 0.008),
-                (0.645, 0.008), (0.692, 0.008),
-            ]
-            ctx.setFillColor(cgColor(0x070D12, alpha: 0.72))
-            for (pos, w) in darkThreads {
-                ctx.fill(CGRect(x: pos * s, y: 0, width: w * s, height: s))
-                ctx.fill(CGRect(x: 0, y: pos * s, width: s, height: w * s))
-            }
-
-            // Cream/sand stripes woven in diagonal twill (main + fine secondary stripes)
-            let creamStripes: [(CGFloat, CGFloat, UInt32, CGFloat)] = [
-                (0.175, 0.035, 0xCFC8AA, 0.86),
-                (0.655, 0.035, 0xCFC8AA, 0.86),
-                (0.020, 0.015, 0xA8A68B, 0.78),
-                (0.495, 0.015, 0xA8A68B, 0.78),
-            ]
-            for (pos, w, hex, a) in creamStripes {
-                fillTwillRect(CGRect(x: pos * s, y: 0, width: w * s, height: s), color: hex, alpha: a, vertical: true, pitch: 4.2)
-                fillTwillRect(CGRect(x: 0, y: pos * s, width: s, height: w * s), color: hex, alpha: a, vertical: false, pitch: 4.2)
-            }
-        }
-    }
-}
-
-private struct CachedTiledPatternView: View {
-    let isPreview: Bool
-
-    var body: some View {
-        let tile = SlumberPatternCache.shared.tartanTileImage()
-        let imageScale: CGFloat = isPreview ? 2.4 : 1.05
-        ZStack {
-            if let tile {
-                Image(decorative: tile, scale: imageScale, orientation: .up)
-                    .resizable(resizingMode: .tile)
-                    .interpolation(.medium)
-            } else {
-                Color(hex: 0x161E24)
-            }
-
-            if !isPreview {
-                RadialGradient(
-                    colors: [.clear, Color(hex: 0x0A0F14, opacity: 0.24)],
-                    center: .center,
-                    startRadius: 320,
-                    endRadius: 1120
-                )
-            }
-        }
-    }
-}
+// MARK: - 4. Sage Patchwork (photographic textile)
 
 private struct PatchworkSalviaBackdropView: View {
     let isPreview: Bool

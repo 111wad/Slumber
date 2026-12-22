@@ -421,11 +421,7 @@ struct OnboardingGuideView: View {
     private var header: some View {
         HStack(alignment: .top, spacing: 14) {
             if guide.step == .language {
-                Image("SlumberLogo")
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFill()
-                    .frame(width: 48, height: 48)
+                SlumberLogoImage(size: 48)
                     .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 13, style: .continuous)

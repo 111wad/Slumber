@@ -40,6 +40,30 @@ enum PackagesFocusItem: Equatable, Hashable, Sendable {
         case .checkUpdates, .scanSupportedApps, .youtubePackage, .addCustomApp, .hiddenHubApp: nil
         }
     }
+
+    /// Rows from top to bottom. Up and down follow this order, so a new row only has to be added here.
+    static func rows(hiddenHubIDs: [String]) -> [PackagesFocusItem] {
+        let fixed: [PackagesFocusItem] = [
+            .checkUpdates,
+            .scanSupportedApps,
+            .plexHTPCPackage,
+            .kodiPackage,
+            .vacuumTubePackage,
+            .youtubePackage,
+            .spontrolPackage,
+            .spotifastPackage,
+            .spotifyOfficialPackage,
+            .infusePackage,
+            .steamPackage,
+            .moonlightPackage,
+            .retroarchPackage,
+            .pcsx2Package,
+            .armsx2Package,
+            .melondsPackage,
+            .addCustomApp,
+        ]
+        return fixed + hiddenHubIDs.map { .hiddenHubApp($0) }
+    }
 }
 
 struct PackagesView: View {

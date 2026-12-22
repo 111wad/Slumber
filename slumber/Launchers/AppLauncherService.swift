@@ -191,6 +191,7 @@ final class AppLauncherService {
     @ObservationIgnored private var steamRecoveryTask: Task<Void, Never>?
 
     @ObservationIgnored private var workspaceObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private var runningAppsObservation: NSKeyValueObservation?
     @ObservationIgnored private var lastLaunchedExternalBundleID: String?
     @ObservationIgnored private var focusRestoreTask: Task<Void, Never>?
     @ObservationIgnored private var controllerHandoffResumeTask: Task<Void, Never>?
@@ -983,6 +984,13 @@ final class AppLauncherService {
         }
 
         workspaceObservers = [activateObserver, launchObserver, terminateObserver]
+
+        // macOS sometimes sends no termination notice for Infuse, but its list of open apps always changes.
+        runningAppsObservation = NSWorkspace.shared.observe(\.runningApplications) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                self?.refreshRunningApps()
+            }
+        }
     }
 
     /// `closedPID`: an app that just quit, which macOS can still list for a moment.

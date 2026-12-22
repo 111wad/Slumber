@@ -1,3 +1,5 @@
+import Accelerate
+import AppKit
 import SwiftUI
 
 private struct SlumberTopSafeInsetKey: EnvironmentKey {
@@ -380,5 +382,56 @@ struct PaletteDotsPreview: View {
                     )
             }
         }
+    }
+}
+
+/// Slumber's logo, reduced once to the exact pixels it covers on the current screen. Letting macOS shrink the large
+/// artwork while drawing leaves its thin rings jagged.
+struct SlumberLogoImage: View {
+    let size: CGFloat
+    @Environment(\.displayScale) private var displayScale
+
+    private static var cache: [Int: CGImage] = [:]
+
+    var body: some View {
+        if let image = Self.image(pixels: Int((size * displayScale).rounded())) {
+            Image(decorative: image, scale: displayScale)
+                .frame(width: size, height: size)
+        }
+    }
+
+    private static func image(pixels: Int) -> CGImage? {
+        if let cached = cache[pixels] { return cached }
+        guard pixels > 0,
+              let source = NSImage(named: "SlumberLogo")?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let context = bitmap(pixels) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(source, in: CGRect(x: 0, y: 0, width: pixels, height: pixels))
+        // Small sizes lose contrast between the rings, so they get a light sharpening.
+        let result = pixels <= 128 ? sharpened(context) : context.makeImage()
+        cache[pixels] = result
+        return result
+    }
+
+    private static func bitmap(_ pixels: Int) -> CGContext? {
+        CGContext(
+            data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        )
+    }
+
+    private static func sharpened(_ context: CGContext) -> CGImage? {
+        guard let output = bitmap(context.width), let from = context.data, let to = output.data else {
+            return context.makeImage()
+        }
+        let side = vImagePixelCount(context.width)
+        var source = vImage_Buffer(data: from, height: side, width: side, rowBytes: context.bytesPerRow)
+        var target = vImage_Buffer(data: to, height: side, width: side, rowBytes: output.bytesPerRow)
+        let kernel: [Int16] = [0, -1, 0, -1, 14, -1, 0, -1, 0]
+        let error = vImageConvolve_ARGB8888(
+            &source, &target, nil, 0, 0, kernel, 3, 3, 10, nil, vImage_Flags(kvImageEdgeExtend)
+        )
+        return error == kvImageNoError ? output.makeImage() : context.makeImage()
     }
 }
