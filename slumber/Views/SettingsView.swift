@@ -8,7 +8,6 @@ enum SettingsFocusItem: Equatable, Hashable, Sendable {
     case cycleSlumberScreen
     case toggleScreenMirroring
     case toggleLaunchFullScreen
-    case toggleForceExternalFullScreen
     case toggleFullScreenNow
     case requestAccessibility
     case openControllerSettings
@@ -22,6 +21,8 @@ enum SettingsFocusItem: Equatable, Hashable, Sendable {
     case cycleUpdateFrequency
     case checkForUpdatesNow
     case installUpdate
+    /// A project in Credits, by its ID.
+    case credit(String)
 
     static func paletteItem(for palette: SlumberPalette) -> SettingsFocusItem {
         .palette(palette)
@@ -74,6 +75,7 @@ struct SettingsView: View {
                             storageSection
                             backupSection
                             updatesSection
+                            creditsSection
                         }
                         .frame(maxWidth: 980, alignment: .leading)
                         .padding(.horizontal, 44)
@@ -455,26 +457,6 @@ struct SettingsView: View {
                     consoleTogglePill(isOn: settings.launchInFullScreen)
                 }
                 .id(SettingsFocusItem.toggleLaunchFullScreen)
-
-                SlumberHairlineDivider(theme: theme)
-
-                settingsRow(
-                    title: tr("Force Full Screen When Launching Apps", "Forzar pantalla completa al abrir apps"),
-                    subtitle: tr(
-                        "Automatically switches Infuse, Plex HTPC, and custom apps to full screen (also toggleable via \(buttonName(.r3)))",
-                        "Pasa automáticamente a pantalla completa Infuse, Plex HTPC y tus apps (también con \(buttonName(.r3)))"
-                    ),
-                    systemImage: "rectangle.inset.filled.and.person.filled",
-                    focusTarget: .toggleForceExternalFullScreen,
-                    action: {
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                            settings.forceExternalAppsFullScreen.toggle()
-                        }
-                    }
-                ) {
-                    consoleTogglePill(isOn: settings.forceExternalAppsFullScreen)
-                }
-                .id(SettingsFocusItem.toggleForceExternalFullScreen)
 
                 SlumberHairlineDivider(theme: theme)
 
@@ -952,6 +934,41 @@ struct SettingsView: View {
         }
     }
 
+    private var creditsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle(tr("Credits", "Créditos"), systemImage: "heart.fill")
+
+            VStack(spacing: 2) {
+                ForEach(CreditedProject.all) { project in
+                    let focusTarget = SettingsFocusItem.credit(project.id)
+                    settingsRow(
+                        title: project.name,
+                        subtitle: "\(project.author) · \(project.license)",
+                        systemImage: "shippingbox.fill",
+                        iconImage: project.packageID.bundledIcon,
+                        focusTarget: focusTarget,
+                        action: { NSWorkspace.shared.open(project.url) }
+                    ) {
+                        actionCapsule(title: "GitHub", isFocused: focusedItem == focusTarget)
+                    }
+                    .id(focusTarget)
+                }
+            }
+            .padding(6)
+            .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)
+
+            Text(
+                tr(
+                    "Thanks to everyone behind these projects. All names and logos belong to their owners, and are used only to identify each app. Slumber is not affiliated with any of them.",
+                    "Gracias a quienes hacen estos proyectos. Todos los nombres y logos son de sus dueños y solo se usan para identificar cada app. Slumber no está afiliado a ninguno."
+                )
+            )
+            .font(.system(size: 12.5, weight: .medium))
+            .foregroundStyle(theme.textSecondary)
+            .padding(.horizontal, 6)
+        }
+    }
+
     private var lastUpdateCheckText: String {
         guard let date = updateService.lastCheckedAt else { return tr("never", "nunca") }
         let formatter = RelativeDateTimeFormatter()
@@ -1015,6 +1032,7 @@ struct SettingsView: View {
         title: String,
         subtitle: String,
         systemImage: String,
+        iconImage: NSImage? = nil,
         focusTarget: SettingsFocusItem,
         action: @escaping () -> Void,
         @ViewBuilder trailing: () -> Trailing
@@ -1023,10 +1041,19 @@ struct SettingsView: View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
 
         return HStack(spacing: 16) {
-            Image(systemName: systemImage)
-                .font(.system(size: 16.5, weight: .semibold))
-                .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
-                .slumberMacOSIconBadge(theme: theme, size: 40, cornerRadius: 11, isFocused: isFocused)
+            if let iconImage {
+                Image(nsImage: iconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 40, height: 40)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            } else {
+                Image(systemName: systemImage)
+                    .font(.system(size: 16.5, weight: .semibold))
+                    .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+                    .slumberMacOSIconBadge(theme: theme, size: 40, cornerRadius: 11, isFocused: isFocused)
+            }
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)

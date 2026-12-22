@@ -111,6 +111,14 @@ struct HubAppItem: Identifiable, Sendable, Equatable {
         ),
     ]
 
+    /// Apps and players. Slumber's own sections always stay on the Hub.
+    var canLeaveHub: Bool {
+        switch action {
+        case .openPackages, .openRadar, .openSettings: false
+        default: true
+        }
+    }
+
     nonisolated static let kodiBundleID = "org.xbmc.kodi"
 
     /// `installedPackages`: apps such as Kodi or RetroArch found on this Mac. Their tiles only exist while installed.

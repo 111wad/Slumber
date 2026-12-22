@@ -76,7 +76,15 @@ struct ContentView: View {
     @FocusState private var isRootFocused: Bool
 
     private var hubItems: [HubAppItem] {
-        settings.orderedHubItems(from: HubAppItem.combinedItems(customApps: packageManager.customApps, installedPackages: packageManager.installedHubPackages))
+        settings.orderedHubItems(from: availableHubItems.filter { !settings.hiddenHubItemIDs.contains($0.id) })
+    }
+
+    private var availableHubItems: [HubAppItem] {
+        HubAppItem.combinedItems(customApps: packageManager.customApps, installedPackages: packageManager.installedHubPackages)
+    }
+
+    private var hiddenHubItems: [HubAppItem] {
+        availableHubItems.filter { settings.hiddenHubItemIDs.contains($0.id) }
     }
 
     private var activeDisplayMode: ActiveDisplayMode {
@@ -136,6 +144,7 @@ struct ContentView: View {
                             focusedIndex: $appOptionsFocusedIndex,
                             onOpenApp: { activateHubItem(optionsItem) },
                             onQuitApp: { quitHubApp(optionsItem) },
+                            onRemoveFromHub: { removeFromHub(optionsItem) },
                             onClose: closeAppOptions
                         )
                         .zIndex(25)
@@ -193,7 +202,9 @@ struct ContentView: View {
                     packageManager: packageManager,
                     launcher: launcher,
                     theme: settings.theme,
+                    hiddenHubItems: hiddenHubItems,
                     focusedItem: $packagesFocusedItem,
+                    onRestoreHubItem: restoreToHub,
                     onBack: returnToHub
                 )
                 .transition(.opacity.combined(with: .scale(scale: 1.015)))
@@ -641,7 +652,13 @@ struct ContentView: View {
                 settings.youtubeEnginePreference = nil
             }
         }
+        packageManager.onRestoreHubApp = { bundleID in
+            guard let item = hiddenHubItems.first(where: { $0.appBundleIDs.contains(bundleID) }) else { return nil }
+            settings.hiddenHubItemIDs.removeAll { $0 == item.id }
+            return item.title
+        }
         packageManager.onPackageInstalled = { packageID in
+            if packageID == .youtubeTV { settings.hiddenHubItemIDs.removeAll { $0 == "youtube" } }
             guard settings.youtubeEnginePreference == nil else { return }
             switch packageID {
             case .vacuumTube: settings.youtubeEnginePreference = .vacuumTube
@@ -825,6 +842,27 @@ struct ContentView: View {
         syncHubLongPressState()
     }
 
+    private func removeFromHub(_ item: HubAppItem) {
+        closeAppOptions()
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+            if let app = packageManager.customApps.first(where: { "custom-\($0.id)" == item.id }) {
+                packageManager.removeCustomApp(id: app.id)
+            } else {
+                settings.hiddenHubItemIDs.append(item.id)
+            }
+            hubFocusedIndex = max(0, min(hubFocusedIndex, hubItems.count - 1))
+        }
+        showToast(tr("\(item.title) removed from the Hub · Add it back from Packages", "\(item.title) quitada del Hub · Vuelve a añadirla desde Paquetes"))
+    }
+
+    private func restoreToHub(_ item: HubAppItem) {
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+            settings.hiddenHubItemIDs.removeAll { $0 == item.id }
+            packagesFocusedItem = hiddenHubItems.first.map { .hiddenHubApp($0.id) } ?? .addCustomApp
+        }
+        packageManager.statusBanner = tr("\(item.title) is back on the Hub.", "\(item.title) vuelve a estar en el Hub.")
+    }
+
     private func quitHubApp(_ item: HubAppItem) {
         closeAppOptions()
         showToast(tr("Closing \(item.title)…", "Cerrando \(item.title)…"))
@@ -939,7 +977,6 @@ struct ContentView: View {
         }
         let outcome = launcher.launchCustomApp(
             gamesApp,
-            forceFullScreen: settings.forceExternalAppsFullScreen,
             opening: game
         )
         // The pointer and the buttons both need the permission.
@@ -1028,7 +1065,6 @@ struct ContentView: View {
             Task { @MainActor in
                 accessibilityControl.refreshPermissionStatus()
                 let outcome = await launcher.launchVacuumTube(
-                    forceFullScreen: settings.forceExternalAppsFullScreen,
                     accessibilityGranted: accessibilityControl.isAccessibilityGranted
                 )
                 handleLaunchOutcome(outcome, needsAccessibilityHint: true)
@@ -1076,11 +1112,7 @@ struct ContentView: View {
                 openGames(for: customApp)
                 return
             }
-            let outcome = launcher.launchCustomApp(
-                customApp,
-                forceFullScreen: settings.forceExternalAppsFullScreen
-            )
-            handleLaunchOutcome(outcome, needsAccessibilityHint: settings.forceExternalAppsFullScreen)
+            handleLaunchOutcome(launcher.launchCustomApp(customApp), needsAccessibilityHint: true)
         case .launchExternal(let target):
             if target == .plex {
                 launcher.refreshInstalledApps()
@@ -1111,12 +1143,11 @@ struct ContentView: View {
             Task { @MainActor in
                 let outcome = await launcher.launch(
                     target,
-                    autoStartPlexServer: true,
-                    forceFullScreen: settings.forceExternalAppsFullScreen
+                    autoStartPlexServer: true
                 )
                 handleLaunchOutcome(
                     outcome,
-                    needsAccessibilityHint: (target == .infuse || settings.forceExternalAppsFullScreen) && target != .steamBigPicture
+                    needsAccessibilityHint: target != .steamBigPicture
                 )
             }
         }
@@ -1364,7 +1395,7 @@ struct ContentView: View {
     }
 
     private func baseAppOptionCount(for item: HubAppItem) -> Int {
-        nativeAppOptionCount(for: item)
+        nativeAppOptionCount(for: item) + (item.canLeaveHub ? 1 : 0)
     }
 
     /// Row of Spontrol's App Options that picks its Hub icon (same order as `AppOptionsView`).
@@ -1374,9 +1405,9 @@ struct ContentView: View {
         switch item.action {
         case .launchExternal(.plex): launcher.isPlexHTPCInstalled ? 5 : 4
         case .openSpotify: 2
-        case .openYouTubeTV, .launchExternal(.infuse): 4
+        case .openYouTubeTV: 4
+        case .launchExternal(.infuse): 3
         case .launchExternal(.steamBigPicture): 2
-        case .launchCustomApp(let app): HubPackageApp.all.contains { $0.id == app.id } ? 2 : 3
         default: 1
         }
     }
@@ -1401,6 +1432,10 @@ struct ContentView: View {
             }
             return
         }
+        if item.canLeaveHub && index == nativeAppOptionCount(for: item) {
+            removeFromHub(item)
+            return
+        }
         switch item.action {
         case .launchExternal(.plex):
             switch index {
@@ -1410,7 +1445,7 @@ struct ContentView: View {
             case 3: Task { await packageManager.preparePackage(.plexHTPC) }
             case 4:
                 closeAppOptions()
-                Task { _ = await launcher.launch(.plex, autoStartPlexServer: false, forceFullScreen: false) }
+                Task { _ = await launcher.launch(.plex, autoStartPlexServer: false) }
             default: break
             }
         case .openYouTubeTV:
@@ -1442,12 +1477,8 @@ struct ContentView: View {
         case .launchExternal(.infuse):
             switch index {
             case 0:
-                withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                    settings.forceExternalAppsFullScreen.toggle()
-                }
-            case 1:
                 accessibilityControl.requestAccessibilityPermission()
-            case 2:
+            case 1:
                 guard accessibilityControl.isAccessibilityGranted else {
                     accessibilityControl.requestAccessibilityPermission()
                     return
@@ -1455,7 +1486,7 @@ struct ContentView: View {
                 withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                     settings.infuseGyroMouseEnabled.toggle()
                 }
-            case 3:
+            case 2:
                 closeAppOptions()
                 activateHubItem(item)
             default: break
@@ -1469,20 +1500,6 @@ struct ContentView: View {
             case 1:
                 closeAppOptions()
                 activateHubItem(item)
-            default: break
-            }
-        case .launchCustomApp(let customApp):
-            switch index {
-            case 0:
-                closeAppOptions()
-                activateHubItem(item)
-            case 1:
-                withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                    settings.forceExternalAppsFullScreen.toggle()
-                }
-            case 2:
-                packageManager.removeCustomApp(id: customApp.id)
-                closeAppOptions()
             default: break
             }
         default:
@@ -2304,7 +2321,7 @@ struct ContentView: View {
         case .toggleLaunchFullScreen:
             switch direction {
             case .up: .toggleScreenMirroring
-            case .down: .toggleForceExternalFullScreen
+            case .down: .toggleFullScreenNow
             case .left, .right:
                 {
                     withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
@@ -2313,21 +2330,9 @@ struct ContentView: View {
                     return .toggleLaunchFullScreen
                 }()
             }
-        case .toggleForceExternalFullScreen:
-            switch direction {
-            case .up: .toggleLaunchFullScreen
-            case .down: .toggleFullScreenNow
-            case .left, .right:
-                {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                        settings.forceExternalAppsFullScreen.toggle()
-                    }
-                    return .toggleForceExternalFullScreen
-                }()
-            }
         case .toggleFullScreenNow:
             switch direction {
-            case .up: .toggleForceExternalFullScreen
+            case .up: .toggleLaunchFullScreen
             case .down: .requestAccessibility
             case .left, .right: .toggleFullScreenNow
             }
@@ -2412,14 +2417,27 @@ struct ContentView: View {
         case .checkForUpdatesNow:
             switch direction {
             case .up: .cycleUpdateFrequency
-            case .down: updateService.availableRelease != nil ? .installUpdate : .checkForUpdatesNow
+            case .down: updateService.availableRelease != nil ? .installUpdate : .credit(CreditedProject.all[0].id)
             case .left, .right: .checkForUpdatesNow
             }
         case .installUpdate:
             switch direction {
             case .up: .checkForUpdatesNow
-            case .down, .left, .right: updateService.availableRelease != nil ? .installUpdate : .checkForUpdatesNow
+            case .down: .credit(CreditedProject.all[0].id)
+            case .left, .right: updateService.availableRelease != nil ? .installUpdate : .checkForUpdatesNow
             }
+        case .credit(let id):
+            {
+                let ids = CreditedProject.all.map(\.id)
+                let index = ids.firstIndex(of: id) ?? 0
+                switch direction {
+                case .up:
+                    if index > 0 { return .credit(ids[index - 1]) }
+                    return updateService.availableRelease != nil ? .installUpdate : .checkForUpdatesNow
+                case .down: return .credit(ids[min(index + 1, ids.count - 1)])
+                case .left, .right: return .credit(id)
+                }
+            }()
         }
 
         if next != settingsFocusedItem {
@@ -2457,10 +2475,6 @@ struct ContentView: View {
         case .toggleLaunchFullScreen:
             withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                 settings.launchInFullScreen.toggle()
-            }
-        case .toggleForceExternalFullScreen:
-            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                settings.forceExternalAppsFullScreen.toggle()
             }
         case .toggleFullScreenNow:
             windowController.toggleFullScreen()
@@ -2522,6 +2536,8 @@ struct ContentView: View {
             } else {
                 settingsFocusedItem = .checkForUpdatesNow
             }
+        case .credit(let id):
+            if let project = CreditedProject.all.first(where: { $0.id == id }) { NSWorkspace.shared.open(project.url) }
         }
     }
 
@@ -2840,7 +2856,13 @@ struct ContentView: View {
             case .left, .right: .melondsPackage
             }
         case .addCustomApp:
-            direction == .up ? .melondsPackage : .addCustomApp
+            switch direction {
+            case .up: .melondsPackage
+            case .down: hiddenHubItems.first.map { .hiddenHubApp($0.id) } ?? .addCustomApp
+            case .left, .right: .addCustomApp
+            }
+        case .hiddenHubApp(let id):
+            hiddenAppNeighbor(of: id, direction: direction)
         }
 
         if next != packagesFocusedItem {
@@ -2855,6 +2877,16 @@ struct ContentView: View {
         guard let confirmation = packageManager.pendingConfirmation, case .uninstall = confirmation.installKind,
               !deletingData || !PackageDataLocations.existing(for: confirmation.packageID).isEmpty else { return }
         packageManager.removalDeletesData = deletingData
+    }
+
+    private func hiddenAppNeighbor(of id: String, direction: GamepadDirection) -> PackagesFocusItem {
+        let ids = hiddenHubItems.map(\.id)
+        guard let index = ids.firstIndex(of: id) else { return .addCustomApp }
+        return switch direction {
+        case .up: index > 0 ? .hiddenHubApp(ids[index - 1]) : .addCustomApp
+        case .down: .hiddenHubApp(ids[min(index + 1, ids.count - 1)])
+        case .left, .right: .hiddenHubApp(id)
+        }
     }
 
     private func removeFocusedPackage() {
@@ -2904,6 +2936,8 @@ struct ContentView: View {
             Task { await packageManager.preparePackage(.melonds) }
         case .addCustomApp:
             packageManager.addCustomAppWithPanel()
+        case .hiddenHubApp(let id):
+            if let item = hiddenHubItems.first(where: { $0.id == id }) { restoreToHub(item) }
         }
     }
 }

@@ -293,7 +293,7 @@ final class AppLauncherService {
         return icon
     }
 
-    func icon(forBundleIDs bundleIDs: [String], appBundleName: String) -> NSImage? {
+    func icon(forBundleIDs bundleIDs: [String], appBundleName: String? = nil) -> NSImage? {
         guard let url = Self.resolvedAppURL(
             bundleIDs: bundleIDs,
             appBundleName: appBundleName,

@@ -570,6 +570,7 @@ final class AppSettingsStore {
     private static let animatedBackdropsKey = "slumber.animatedBackdropsEnabled"
     private static let hubItemOrderKey = "slumber.hubItemOrder"
     private static let pinnedHubItemIDsKey = "slumber.pinnedHubItemIDs"
+    private static let hiddenHubItemIDsKey = "slumber.hiddenHubItemIDs"
     private static let launchFullScreenKey = "slumber.launchInFullScreen"
     private static let captureHomeButtonKey = "slumber.captureHomeButton"
     private static let notificationsEnabledKey = "slumber.notificationsEnabled"
@@ -582,7 +583,6 @@ final class AppSettingsStore {
     private static let updateCheckFrequencyKey = "slumber.updateCheckFrequency"
     private static let packageInstallDirectoryKey = "slumber.packageInstallDirectoryPath"
     private static let displayModeKey = "slumber.displayModePreference"
-    private static let forceExternalFullScreenKey = "slumber.forceExternalAppsFullScreen"
     private static let infuseGyroMouseKey = "slumber.infuseGyroMouseEnabled"
 
     var appLanguage: AppLanguage {
@@ -626,6 +626,13 @@ final class AppSettingsStore {
         }
     }
 
+    /// Apps taken off the Hub by the user. They stay installed.
+    var hiddenHubItemIDs: [String] {
+        didSet {
+            UserDefaults.standard.set(hiddenHubItemIDs, forKey: Self.hiddenHubItemIDsKey)
+        }
+    }
+
     var launchInFullScreen: Bool {
         didSet {
             UserDefaults.standard.set(launchInFullScreen, forKey: Self.launchFullScreenKey)
@@ -657,13 +664,6 @@ final class AppSettingsStore {
     func setPreferredScreen(_ option: SlumberScreenOption?) {
         preferredScreenName = option?.name
         preferredScreenID = option?.id
-    }
-
-    /// Forces native full screen in external apps when opening them (Infuse, Plex HTPC, custom apps).
-    var forceExternalAppsFullScreen: Bool {
-        didSet {
-            UserDefaults.standard.set(forceExternalAppsFullScreen, forKey: Self.forceExternalFullScreenKey)
-        }
     }
 
     /// Moves Infuse's rescue pointer with the gyro in a compatible 8BitDo controller.
@@ -805,6 +805,7 @@ final class AppSettingsStore {
 
         self.hubItemOrder = UserDefaults.standard.stringArray(forKey: Self.hubItemOrderKey) ?? []
         self.pinnedHubItemIDs = UserDefaults.standard.stringArray(forKey: Self.pinnedHubItemIDsKey) ?? []
+        self.hiddenHubItemIDs = UserDefaults.standard.stringArray(forKey: Self.hiddenHubItemIDsKey) ?? []
 
         if UserDefaults.standard.object(forKey: Self.launchFullScreenKey) != nil {
             self.launchInFullScreen = UserDefaults.standard.bool(forKey: Self.launchFullScreenKey)
@@ -821,12 +822,6 @@ final class AppSettingsStore {
 
         self.preferredScreenID = UserDefaults.standard.string(forKey: SlumberScreens.preferredScreenIDKey)
         self.preferredScreenName = UserDefaults.standard.string(forKey: SlumberScreens.preferredScreenNameKey)
-
-        if UserDefaults.standard.object(forKey: Self.forceExternalFullScreenKey) != nil {
-            self.forceExternalAppsFullScreen = UserDefaults.standard.bool(forKey: Self.forceExternalFullScreenKey)
-        } else {
-            self.forceExternalAppsFullScreen = true
-        }
 
         self.infuseGyroMouseEnabled = UserDefaults.standard.bool(forKey: Self.infuseGyroMouseKey)
 

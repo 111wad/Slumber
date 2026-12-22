@@ -21,6 +21,7 @@ struct AppOptionsView: View {
     @Binding var focusedIndex: Int
     let onOpenApp: () -> Void
     let onQuitApp: () -> Void
+    let onRemoveFromHub: () -> Void
     let onClose: () -> Void
 
     @State private var cachedPlexResolution: String?
@@ -158,7 +159,7 @@ struct AppOptionsView: View {
                         trailingLabel: resolutionLabel,
                         perform: {
                             onClose()
-                            Task { _ = await launcher.launch(.plex, autoStartPlexServer: false, forceFullScreen: false) }
+                            Task { _ = await launcher.launch(.plex, autoStartPlexServer: false) }
                         }
                     )
                 )
@@ -282,21 +283,6 @@ struct AppOptionsView: View {
             result = [
                 AppOptionActionItem(
                     id: 0,
-                    title: tr("Force Full Screen on Launch", "Forzar pantalla completa al abrir"),
-                    subtitle: tr(
-                        "Automatically switches Infuse to full screen when launched",
-                        "Pasa Infuse a pantalla completa nativa automáticamente al abrirlo"
-                    ),
-                    systemImage: "arrow.up.left.and.arrow.down.right",
-                    trailingLabel: settings.forceExternalAppsFullScreen ? tr("On", "Activado") : tr("Off", "Desactivado"),
-                    perform: {
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                            settings.forceExternalAppsFullScreen.toggle()
-                        }
-                    }
-                ),
-                AppOptionActionItem(
-                    id: 1,
                     title: tr("macOS Accessibility Permission", "Permiso de Accesibilidad de macOS"),
                     subtitle: accessibilityControl.isAccessibilityGranted
                         ? tr(
@@ -312,7 +298,7 @@ struct AppOptionsView: View {
                     perform: { accessibilityControl.requestAccessibilityPermission() }
                 ),
                 AppOptionActionItem(
-                    id: 2,
+                    id: 1,
                     title: tr("Gyroscope Mouse for Infuse", "Ratón con giroscopio para Infuse"),
                     subtitle: !accessibilityControl.isAccessibilityGranted
                         ? tr(
@@ -341,7 +327,7 @@ struct AppOptionsView: View {
                     }
                 ),
                 AppOptionActionItem(
-                    id: 3,
+                    id: 2,
                     title: tr("Open Infuse", "Abrir Infuse"),
                     subtitle: tr(
                         "D-pad = arrows · A = Enter · Right stick = pointer · Infuse profile in Settings > Controllers to remap actions.",
@@ -399,42 +385,7 @@ struct AppOptionsView: View {
                         onOpenApp()
                     }
                 ),
-                AppOptionActionItem(
-                    id: 1,
-                    title: tr("Force Full Screen on Launch", "Forzar pantalla completa al abrir"),
-                    subtitle: tr(
-                        "Applies automatic full screen via Accessibility",
-                        "Aplica pantalla completa automática mediante Accesibilidad"
-                    ),
-                    systemImage: "arrow.up.left.and.arrow.down.right",
-                    trailingLabel: settings.forceExternalAppsFullScreen ? tr("On", "Activado") : tr("Off", "Desactivado"),
-                    perform: {
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                            settings.forceExternalAppsFullScreen.toggle()
-                        }
-                    }
-                ),
             ]
-            // The tiles of Kodi, Moonlight and the emulators follow the installed app: they are removed from Packages.
-            if !HubPackageApp.all.contains(where: { $0.id == customApp.id }) {
-                result.append(
-                    AppOptionActionItem(
-                        id: 2,
-                        title: tr("Remove from Hub", "Quitar del Hub"),
-                        subtitle: tr(
-                            "Removes this shortcut from the main grid (does not uninstall the app from your Mac)",
-                            "Elimina este acceso directo del menú principal (no desinstala la app del Mac)"
-                        ),
-                        systemImage: "trash",
-                        trailingLabel: tr("Remove", "Quitar"),
-                        perform: {
-                            packageManager.removeCustomApp(id: customApp.id)
-                            onClose()
-                        }
-                    )
-                )
-            }
-
         default:
             result = [
                 AppOptionActionItem(
@@ -449,6 +400,22 @@ struct AppOptionsView: View {
                     }
                 ),
             ]
+        }
+
+        if item.canLeaveHub {
+            result.append(
+                AppOptionActionItem(
+                    id: result.count,
+                    title: tr("Remove from Hub", "Quitar del Hub"),
+                    subtitle: tr(
+                        "Stays installed on your Mac · Add it back from Packages",
+                        "Sigue instalada en tu Mac · Vuelve a añadirla desde Paquetes"
+                    ),
+                    systemImage: "minus.circle",
+                    trailingLabel: tr("Remove", "Quitar"),
+                    perform: onRemoveFromHub
+                )
+            )
         }
 
         let activeThemeAppearance: HubCoverAppearance = theme.usesLightCovers ? .light : .dark

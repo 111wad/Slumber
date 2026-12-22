@@ -19,6 +19,8 @@ enum PackagesFocusItem: Equatable, Hashable, Sendable {
     case armsx2Package
     case melondsPackage
     case addCustomApp
+    /// An app the user took off the Hub, by its Hub ID.
+    case hiddenHubApp(String)
 
     var packageID: ManagedPackageID? {
         switch self {
@@ -35,7 +37,7 @@ enum PackagesFocusItem: Equatable, Hashable, Sendable {
         case .pcsx2Package: .pcsx2
         case .armsx2Package: .armsx2
         case .melondsPackage: .melonds
-        case .checkUpdates, .scanSupportedApps, .youtubePackage, .addCustomApp: nil
+        case .checkUpdates, .scanSupportedApps, .youtubePackage, .addCustomApp, .hiddenHubApp: nil
         }
     }
 }
@@ -44,7 +46,10 @@ struct PackagesView: View {
     let packageManager: PackageManagerService
     let launcher: AppLauncherService
     let theme: SlumberTheme
+    /// Apps still installed that the user took off the Hub.
+    let hiddenHubItems: [HubAppItem]
     @Binding var focusedItem: PackagesFocusItem
+    let onRestoreHubItem: (HubAppItem) -> Void
     let onBack: () -> Void
     @Environment(\.slumberTopSafeInset) private var topSafeInset
 
@@ -363,10 +368,7 @@ struct PackagesView: View {
             packageRow(
                 title: tr("Kodi (Media Center)", "Kodi (Centro multimedia)"),
                 subtitle: packageManager.installedHubPackages[.kodi] != nil
-                    ? tr(
-                        "Detected on your Mac · It has its own tile on the Hub",
-                        "Detectado en tu Mac · Tiene su propio mosaico en el Hub"
-                    )
+                    ? installedSubtitle(hubItemID: "kodi")
                     : tr(
                         "Not preinstalled · Open-source media center with gamepad support, from kodi.tv",
                         "No viene preinstalado · Centro multimedia libre con soporte de mando, de kodi.tv"
@@ -591,6 +593,12 @@ struct PackagesView: View {
         }
     }
 
+    private func installedSubtitle(hubItemID: String) -> String {
+        hiddenHubItems.contains { $0.id == hubItemID }
+            ? tr("Detected on your Mac · Removed from the Hub, add it back below", "Detectado en tu Mac · Quitado del Hub, vuelve a añadirlo abajo")
+            : tr("Detected on your Mac · It has its own tile on the Hub", "Detectado en tu Mac · Tiene su propio mosaico en el Hub")
+    }
+
     /// Row for a `HubPackageApp`. Its Hub tile appears once the app is installed.
     @ViewBuilder
     private func hubPackageRow(
@@ -605,10 +613,7 @@ struct PackagesView: View {
             packageRow(
                 title: title,
                 subtitle: installed != nil
-                    ? tr(
-                        "Detected on your Mac · It has its own tile on the Hub",
-                        "Detectado en tu Mac · Tiene su propio mosaico en el Hub"
-                    )
+                    ? installedSubtitle(hubItemID: app.id)
                     : missingSubtitle,
                 systemImage: app.systemImage,
                 iconImage: launcher.icon(forBundleIDs: app.bundleIDs, appBundleName: app.appBundleName),
@@ -642,6 +647,20 @@ struct PackagesView: View {
                 packageManager.addCustomAppWithPanel()
             }
             .id(PackagesFocusItem.addCustomApp)
+
+            ForEach(hiddenHubItems) { item in
+                packageRow(
+                    title: item.title,
+                    subtitle: tr("Removed from the Hub · Your settings are kept", "Quitada del Hub · Se conservan sus ajustes"),
+                    systemImage: item.systemImage,
+                    iconImage: launcher.icon(forBundleIDs: item.appBundleIDs),
+                    badge: tr("+ Add to Hub", "+ Añadir al Hub"),
+                    focusTarget: .hiddenHubApp(item.id)
+                ) {
+                    onRestoreHubItem(item)
+                }
+                .id(PackagesFocusItem.hiddenHubApp(item.id))
+            }
 
             if !packageManager.customApps.isEmpty {
                 ForEach(packageManager.customApps) { customApp in
@@ -709,7 +728,7 @@ struct PackagesView: View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
 
         return HStack(spacing: 16) {
-            if let iconImage {
+            if let iconImage = iconImage ?? focusTarget.packageID?.bundledIcon {
                 Image(nsImage: iconImage)
                     .resizable()
                     .interpolation(.high)

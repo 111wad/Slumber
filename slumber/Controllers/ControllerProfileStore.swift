@@ -961,9 +961,9 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
     var animatedBackdropsEnabled: Bool? = nil
     var hubItemOrder: [String]? = nil
     var pinnedHubItemIDs: [String]? = nil
+    var hiddenHubItemIDs: [String]? = nil
     var launchInFullScreen: Bool
     var displayModePreference: String
-    var forceExternalAppsFullScreen: Bool
     var captureHomeButton: Bool
     var steamHomeButtonBehavior: String? = nil
     var notificationsEnabled: Bool? = nil
@@ -988,9 +988,9 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         animatedBackdropsEnabled: Bool? = nil,
         hubItemOrder: [String]? = nil,
         pinnedHubItemIDs: [String]? = nil,
+        hiddenHubItemIDs: [String]? = nil,
         launchInFullScreen: Bool,
         displayModePreference: String,
-        forceExternalAppsFullScreen: Bool,
         captureHomeButton: Bool,
         steamHomeButtonBehavior: String? = nil,
         notificationsEnabled: Bool? = nil,
@@ -1014,9 +1014,9 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.animatedBackdropsEnabled = animatedBackdropsEnabled
         self.hubItemOrder = hubItemOrder
         self.pinnedHubItemIDs = pinnedHubItemIDs
+        self.hiddenHubItemIDs = hiddenHubItemIDs
         self.launchInFullScreen = launchInFullScreen
         self.displayModePreference = displayModePreference
-        self.forceExternalAppsFullScreen = forceExternalAppsFullScreen
         self.captureHomeButton = captureHomeButton
         self.steamHomeButtonBehavior = steamHomeButtonBehavior
         self.notificationsEnabled = notificationsEnabled
@@ -1043,9 +1043,9 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.animatedBackdropsEnabled = try c.decodeIfPresent(Bool.self, forKey: .animatedBackdropsEnabled)
         self.hubItemOrder = try c.decodeIfPresent([String].self, forKey: .hubItemOrder)
         self.pinnedHubItemIDs = try c.decodeIfPresent([String].self, forKey: .pinnedHubItemIDs)
+        self.hiddenHubItemIDs = try c.decodeIfPresent([String].self, forKey: .hiddenHubItemIDs)
         self.launchInFullScreen = try c.decodeIfPresent(Bool.self, forKey: .launchInFullScreen) ?? true
         self.displayModePreference = try c.decodeIfPresent(String.self, forKey: .displayModePreference) ?? DisplayModePreference.automatic.rawValue
-        self.forceExternalAppsFullScreen = try c.decodeIfPresent(Bool.self, forKey: .forceExternalAppsFullScreen) ?? true
         self.captureHomeButton = try c.decodeIfPresent(Bool.self, forKey: .captureHomeButton) ?? true
         self.steamHomeButtonBehavior = try c.decodeIfPresent(String.self, forKey: .steamHomeButtonBehavior)
         self.notificationsEnabled = try c.decodeIfPresent(Bool.self, forKey: .notificationsEnabled)
@@ -1246,9 +1246,9 @@ final class ControllerProfileStore {
             animatedBackdropsEnabled: settings.animatedBackdropsEnabled,
             hubItemOrder: settings.hubItemOrder.isEmpty ? nil : settings.hubItemOrder,
             pinnedHubItemIDs: settings.pinnedHubItemIDs.isEmpty ? nil : settings.pinnedHubItemIDs,
+            hiddenHubItemIDs: settings.hiddenHubItemIDs,
             launchInFullScreen: settings.launchInFullScreen,
             displayModePreference: settings.displayModePreference.rawValue,
-            forceExternalAppsFullScreen: settings.forceExternalAppsFullScreen,
             captureHomeButton: settings.captureHomeButton,
             steamHomeButtonBehavior: settings.steamHomeButtonBehavior.rawValue,
             notificationsEnabled: settings.notificationsEnabled,
@@ -1298,11 +1298,13 @@ final class ControllerProfileStore {
             if let pinned = doc.pinnedHubItemIDs {
                 settings.pinnedHubItemIDs = pinned
             }
+            if let hidden = doc.hiddenHubItemIDs {
+                settings.hiddenHubItemIDs = hidden
+            }
             settings.launchInFullScreen = doc.launchInFullScreen
             if let mode = DisplayModePreference(rawValue: doc.displayModePreference) {
                 settings.displayModePreference = mode
             }
-            settings.forceExternalAppsFullScreen = doc.forceExternalAppsFullScreen
             settings.captureHomeButton = doc.captureHomeButton
             if let raw = doc.steamHomeButtonBehavior, let behavior = SteamHomeButtonBehavior(rawValue: raw) {
                 settings.steamHomeButtonBehavior = behavior

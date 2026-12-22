@@ -7,6 +7,9 @@ Project documentation is split into two compact files to keep context clear and 
 
 ## Log
 
+- **2026-12-22 — v1.3.0:** Remove from Hub, real icons in Packages, credits, full screen always on, and removal of apps kept in any folder.
+- **2026-12-22 — Real icons, credits, full screen always on:** Packages shows the project's own icon for apps that are not installed when its license allows it, Settings has a Credits section, apps always open in full screen (the switch is gone), and Packages can remove an app wherever it is kept, such as PCSX2 on the Desktop. Pending validation on the Mac.
+- **2026-12-22 — Remove from Hub:** every app tile can leave the Hub from its options without being uninstalled. It comes back from Packages, with Add a Mac App or its own row below it. Pending validation on the Mac with a controller.
 - **2026-12-22 — v1.2.0:** Moonlight, RetroArch, PCSX2, ARMSX2 and melonDS, DS covers, Quick Menu in Kodi, notifications, Quit with Y, and space and removal options in Packages. The removal window is now red.
 - **2026-12-22 — DS covers and space in Packages:** the DS games look like the Hub, with the last played first. Packages shows how much each app uses, and removing one can keep or delete its settings. Approved by the user.
 - **2026-12-22 — DS game list, Quit with Y and clean ARMSX2 quit:** melonDS opens from a list in Slumber and works with the controller without setup. Quit moved to a red Y button in App Options. ARMSX2 closed cleanly with SIGTERM in 3 of 3 runs outside Slumber. Pending validation on the Mac with a controller.

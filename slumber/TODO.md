@@ -8,6 +8,8 @@
 ## Immediate Priority — v1.0 Wrap-up & Validations
 - **Later idea (Spontrol + Slumber):** a shortcut compatible with **Steam Big Picture** (passthrough) to open the music widget mid-game without colliding with `Start`.
 - **Moonlight / RetroArch, if Home ever gets in the way:** it may also reach the streamed PC or RetroArch's menu; use a hold like *Home Button in Steam*. The Quick Menu is off in both on purpose (View is Select in games).
+- [ ] **Validate on Mac — Remove from Hub (2026-12-22):** remove PCSX2 and YouTube from their options, then bring one back with Add a Mac App and the other from its row in Packages, with the controller.
+- [ ] **Validate on Mac — PCSX2 removal, credits (2026-12-22):** remove PCSX2 from Packages (it is on the Desktop, so macOS may ask for access to that folder), and move through Settings › Credits with the controller.
 - **Idea:** the DS covers for PS2 games too.
 - [ ] **Validate on Mac — Quick Menu in Kodi and notifications (2026-12-22):**
   - **Kodi:** close Kodi, open it from the Hub (it reads the new keymap on start), press View in its menus and during a video: the Quick Menu opens, Kodi does not move underneath, and closing it with B does not stop the video.

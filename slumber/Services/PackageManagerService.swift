@@ -195,6 +195,8 @@ final class PackageManagerService {
     @ObservationIgnored var onAppsChanged: (() -> Void)?
     @ObservationIgnored var onIntegratedYouTubeChanged: ((Bool) -> Void)?
     @ObservationIgnored var onPackageInstalled: ((ManagedPackageID) -> Void)?
+    /// Puts an app the user had taken off the Hub back on it. `nil` when it was not one of those; otherwise its name.
+    @ObservationIgnored var onRestoreHubApp: ((_ bundleID: String) -> String?)?
 
     init() {
         lastSeenAppVersion = UserDefaults.standard.string(forKey: Self.lastSeenAppVersionKey)
@@ -810,6 +812,7 @@ final class PackageManagerService {
         case .directArchiveInstall(let targetAppName, let quitBundleID):
             guard let downloadURL = confirmation.downloadURL else { return }
             let previousBuild = installedBuild(of: confirmation.packageID)
+            let wasInstalled = installedAppURL(for: confirmation.packageID) != nil
             await downloadAndInstall(
                 url: downloadURL,
                 packageID: confirmation.packageID,
@@ -834,6 +837,11 @@ final class PackageManagerService {
             }
             refreshDiskUsage()
             if succeeded {
+                // Installing it again is asking for it; an update is not.
+                if !wasInstalled, let url = installedAppURL(for: confirmation.packageID),
+                   let bundleID = Bundle(url: url)?.bundleIdentifier {
+                    _ = onRestoreHubApp?(bundleID)
+                }
                 onPackageInstalled?(confirmation.packageID)
             }
         }
@@ -841,12 +849,9 @@ final class PackageManagerService {
 
     // MARK: - Uninstall
 
-    /// The app bundle that "Remove" would move to the Trash, or `nil` when the package is not installed as an app
-    /// in a folder Slumber manages (`/Applications`, `~/Applications`, or the custom install folder).
+    /// The app bundle that "Remove" would move to the Trash, wherever the user keeps it, or `nil` when it is not installed.
     func removableAppURL(for packageID: ManagedPackageID) -> URL? {
-        guard let url = installedAppURL(for: packageID) else { return nil }
-        let folders = ["/Applications", NSHomeDirectory() + "/Applications", customInstallDirectoryPath].compactMap { $0 }
-        return folders.contains { url.path.hasPrefix($0 + "/") } ? url : nil
+        installedAppURL(for: packageID).flatMap { $0.path.hasPrefix("/System/") ? nil : $0 }
     }
 
     private func installedAppURL(for packageID: ManagedPackageID) -> URL? {
@@ -1195,6 +1200,11 @@ final class PackageManagerService {
 
         if Self.isPlexMediaServerApp(bundleID: bundleID, path: selectedURL.path) {
             statusBanner = tr("Plex Media Server is not added to the Hub: start and stop it from Plex HTPC Options (View -).", "Plex Media Server no se añade al Hub: inícialo y apágalo desde Opciones (View -) de Plex HTPC.")
+            return
+        }
+
+        if let bundleID, let name = onRestoreHubApp?(bundleID) {
+            statusBanner = tr("\(name) is back on the Hub.", "\(name) vuelve a estar en el Hub.")
             return
         }
 
