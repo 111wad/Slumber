@@ -49,8 +49,8 @@ final class ControllerModelStore {
         downloadedIDs = Set(catalog.filter(models.isDownloaded).map(\.id))
     }
 
-    func manifest(for controller: String) -> ControllerModelManifest? {
-        catalog.first { $0.stands(for: controller) }
+    func manifest(for controller: String, with buttons: Set<String>) -> ControllerModelManifest? {
+        ControllerModelManifest.best(of: catalog, for: controller, with: buttons)
     }
 
     func isDownloaded(_ manifest: ControllerModelManifest) -> Bool { downloadedIDs.contains(manifest.id) }

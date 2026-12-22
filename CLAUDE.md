@@ -31,7 +31,7 @@ Swift 5 mode with `MainActor` by default, SwiftUI + AppKit, macOS 27, not sandbo
   `ControllerCopy` and `ControllerCopyView` (copy settings from one to another, and its warning),
   `Gamepad3DView` (SceneKit viewer, and the controller drawn in code), `Gamepad3DModelRig` (presses, lights up and frames the buttons
   of a 3D model), `GamepadRadarView` (full-screen 3D viewer), `ControllerModelStore` and `ControllerModelsView` (downloads, colors and
-  deletion of 3D models), `ControllerLayout` (Xbox/PlayStation names).
+  deletion of 3D models), `ControllerModelSuggestion` (offers the model of a new controller), `ControllerLayout` (Xbox/PlayStation names).
 - `ControllerModels/`: the manifests of the 3D models of controllers and the module that reads the models. It uses nothing from the rest. The
   GLBs are in `controller-models/`, at the root of the repository: the app does not include them, the user downloads them.
 - `Launchers/`: opening apps. `AppLauncherService` (also which app is in front), Steam, Kodi keymap, melonDS settings.

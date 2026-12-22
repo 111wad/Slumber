@@ -10,6 +10,7 @@
   "size": 2197064,
   "sha256": "8e5b1fed7b8b5c4dbdf9db384f3bc9b5e67da40fda161065dded81a31aecd0bd",
   "controllers": ["DualShock 4"],
+  "similar": ["DualShock"],
   "buttons": {
     "a": "button_cross",
     "b": "button_circle",

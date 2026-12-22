@@ -40,7 +40,7 @@ struct Gamepad3DSubject: Equatable {
 
     private init(name: String, extraButtons: Set<String>) {
         let store = ControllerModelStore.shared
-        let manifest = store.manifest(for: name)
+        let manifest = store.manifest(for: name, with: extraButtons)
         self.name = name
         self.extraButtons = extraButtons
         isDownloaded = manifest.map(store.isDownloaded) ?? false
@@ -278,9 +278,17 @@ final class Gamepad3DModelRig {
 
     /// Where the camera goes to see a button up close, and how the controller turns to show it. `nil`: this model does not have it.
     func closeUp(of key: Gamepad3DPart) -> (camera: SCNVector3, angles: SCNVector3)? {
-        guard let part = parts[key] else { return nil }
-        // The whole D-pad at once: going from one direction to the next does not move the camera.
-        let group = Gamepad3DPart.directions.contains(key) ? Gamepad3DPart.directions.compactMap { parts[$0] } : [part]
+        let group: [Part]
+        if Gamepad3DPart.directions.contains(key) {
+            // The whole D-pad at once: going from one direction to the next does not move the camera.
+            group = Gamepad3DPart.directions.compactMap { parts[$0] }
+        } else if key == .square, parts[key] == nil {
+            // The Share button of an Xbox Series shown with the model of an Xbox One, which has none: the place where it would be.
+            group = [parts[.view], parts[.menu]].compactMap { $0 }
+        } else {
+            group = [parts[key]].compactMap { $0 }
+        }
+        guard !group.isEmpty else { return nil }
         let low = group.dropFirst().reduce(group[0].low) { simd_min($0, $1.low) }
         let high = group.dropFirst().reduce(group[0].high) { simd_max($0, $1.high) }
         let center = (low + high) / 2

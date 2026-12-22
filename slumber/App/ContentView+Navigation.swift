@@ -8,6 +8,7 @@ extension ContentView {
         controllerDetails.close()
         controllerCopy.close()
         controllerModels.close()
+        modelSuggestion.close()
         settingsFocusedItem = SettingsFocusItem.paletteItem(for: settings.selectedPalette)
         withAnimation(.easeInOut(duration: 0.24)) {
             route = .settings
@@ -25,6 +26,7 @@ extension ContentView {
         }
         withAnimation(.easeInOut(duration: 0.24)) {
             route = .controllerSettings(returnToSettings: returnToSettings)
+            modelSuggestion.suggest(for: gamepadManager.activeController)
         }
     }
 
@@ -55,6 +57,7 @@ extension ContentView {
         controllerDetails.close()
         controllerCopy.close()
         controllerModels.close()
+        modelSuggestion.close()
         mapperPickerButton = nil
         isMapperCapturingButton = false
         packageManager.cancelPendingInstall()
@@ -69,6 +72,7 @@ extension ContentView {
         controllerDetails.close()
         controllerCopy.close()
         controllerModels.close()
+        modelSuggestion.close()
         quitConfirmSelectedQuit = false
         withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
             isShowingQuitConfirmation = true

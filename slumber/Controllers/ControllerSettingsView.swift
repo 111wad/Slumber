@@ -33,6 +33,7 @@ struct ControllerSettingsView: View {
     let profileStore: ControllerProfileStore
     let details: ControllerDetailsController
     let copy: ControllerCopyController
+    let modelSuggestion: ControllerModelSuggestionController
     let customApps: [CustomHubApp]
     let toastMessage: String?
 
@@ -115,6 +116,11 @@ struct ControllerSettingsView: View {
 
             if copy.isPresented {
                 ControllerCopyView(copy: copy, theme: theme)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+
+            if modelSuggestion.isPresented {
+                ControllerModelSuggestionView(suggestion: modelSuggestion, theme: theme)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
 

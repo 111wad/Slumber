@@ -69,7 +69,7 @@ nonisolated struct ControllerModelLibrary: Sendable {
 
     let sources: [any ControllerModelSource]
 
-    /// The model of a controller, with a mesh for each of `buttons`. `nil` when there is none, or it is not downloaded. It throws
+    /// The model of a controller, or a similar one, with a mesh for each of `buttons`. `nil` when there is none, or it is not downloaded. It throws
     /// when there is one but it cannot be used: its file is damaged, or it lacks something from its manifest. A source that fails does not
     /// stop the next ones. `color`: the ID of one of its colors, or the first one.
     @concurrent
@@ -77,7 +77,7 @@ nonisolated struct ControllerModelLibrary: Sendable {
         var failure: (any Error)?
         for source in sources {
             do {
-                let manifest = try await source.manifests().first { $0.stands(for: controller) && buttons.isSubset(of: $0.buttons.keys) }
+                let manifest = ControllerModelManifest.best(of: try await source.manifests(), for: controller, with: buttons)
                 if let manifest, let file = try await source.file(of: manifest) { return try Self.read(manifest, from: file, color: color) }
             } catch {
                 failure = failure ?? error

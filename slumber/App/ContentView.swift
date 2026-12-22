@@ -60,6 +60,7 @@ struct ContentView: View {
     @State var controllerDetails = ControllerDetailsController()
     @State var controllerCopy = ControllerCopyController()
     @State var controllerModels = ControllerModelsController()
+    @State var modelSuggestion = ControllerModelSuggestionController()
     @State var mapperFocusedArea: ControllerSettingsArea = .buttons
     @State var mapperScopeKey: String = ControllerBindingScope.globalKey
     @State var mapperFocusedButton: MappableControllerButton = .l3
@@ -185,6 +186,7 @@ struct ContentView: View {
                     profileStore: profileStore,
                     details: controllerDetails,
                     copy: controllerCopy,
+                    modelSuggestion: modelSuggestion,
                     customApps: packageManager.customApps,
                     toastMessage: toastMessage,
                     focusedArea: $mapperFocusedArea,
@@ -423,6 +425,9 @@ struct ContentView: View {
             }
             syncHubLongPressState()
         }
+        .onChange(of: controllerModels.isPresented) { _, isPresented in
+            gamepadManager.isShowingControllerModels = isPresented
+        }
         .onChange(of: isGamesAppRunning) { _, isRunning in
             if !isRunning { openGameID = nil }
         }
@@ -510,7 +515,7 @@ struct ContentView: View {
                     quickSwitchPalette()
                     return .handled
                 }
-                if case .controllerSettings = route, !controllerDetails.isPresented, mapperPickerButton == nil {
+                if case .controllerSettings = route, !controllerDetails.isPresented, !modelSuggestion.isPresented, mapperPickerButton == nil {
                     openControllerCopy()
                     return .handled
                 }

@@ -10,6 +10,7 @@
   "size": 2209420,
   "sha256": "f77dd3c48c87581b7b1e53eb1df90c10445ae5b1100b25ef12a5cf3ab0ac0bde",
   "controllers": ["Xbox One"],
+  "similar": ["Xbox Series", "Xbox Elite", "Xbox 360", "Xbox Wireless"],
   "buttons": {
     "a": "button_a",
     "b": "button_b",

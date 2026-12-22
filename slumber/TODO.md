@@ -13,17 +13,16 @@
   - **Two identical ones:** turned on one after the other, and both already on when Slumber opens (**?** in the row).
   - **One without an ID:** change USB ports and check that it keeps its settings.
   - **DualSense or DualShock 4:** the same MAC by cable and by Bluetooth.
-- [ ] **Validate on Mac — optional 3D models (2026-12-22):** first push `controller-models/` to `main`, or every download gives a 404. Then, in **Settings → 3D Controller Models**, with the controller and with the keyboard:
-  - Mark two, download them, and cancel halfway once. Without internet, the row says why it failed.
-  - Change colors with ← →: the preview, the button map and the 3D viewer show them, also after opening Slumber again.
-  - Delete one (X or ⌫): the controller drawn in code comes back.
+- [ ] **Generic 3D controller:** the user is making one and will send it. It replaces the controller drawn in code for everyone without a model, so it has to come inside the app and needs L4, R4, PL and PR too (8BitDo).
+- [ ] **Validate on Mac — X deletes in the 3D models panel (2026-12-22):** with the controller, X asks to delete and does not change the theme; outside the panel it changes the theme as always.
+- [ ] **Validate on Mac — suggested 3D model (2026-12-22):** delete the Xbox One model and, with **Button Layout** on Automatic, open the controllers from the Hub with the Xbox: it offers the Xbox One once. Share zooms in between View and Menu. Try *Download*, and *Use the generic one* with another controller. To be asked again: `defaults delete com.alvarowadpersonalteam.slumber slumber.controllerModelSuggestions`, with Slumber closed.
 - [ ] **Validate on Mac — 3D model of the DualSense (2026-12-22):** download it first.
   - **Without a DualSense:** set **Settings → Button Layout** to PlayStation, with the Xbox or with nothing connected. In the button map and in the 3D viewer, each button gets closer and lights up, in dark and light themes. The 8BitDo keeps the controller drawn in code, because a DualSense has no L4, R4, PL or PR.
   - **With a DualSense:** it shows up without changing any setting, and pressing the touchpad also gets closer and lights up. The mute button does not: macOS does not report it.
 - [ ] **Validate on Mac — 3D models of the DualShock 4 and the Xbox One (2026-12-22):** download them first.
   - **With one of them:** it shows up by itself in the button map and in the 3D viewer. Each button gets closer and lights up, in dark and light themes; on the DualShock 4, also the touchpad; on the Xbox One, the D-pad tilts.
-  - **Without them:** with an Xbox Series X|S and **Button Layout** on Automatic, write `"controllers": ["Xbox One", "Xbox Series"]` in `ControllerModels/xbox-one.controller.json` (or `["DualShock 4", "Xbox Series"]` in the other one), run the app, and undo it afterwards.
-  - The Xbox Series X|S and the 8BitDo keep the controller drawn in code, with the same zoom as always.
+  - **Without them:** an Xbox Series X|S uses the model of the Xbox One, with **Button Layout** on Automatic.
+  - The 8BitDo keeps the controller drawn in code, with the same zoom as always.
 - [ ] **Validate on Mac — reorganized code (2026-12-22):** nothing should look or behave differently. With the controller, go through every row of Settings (↑ ↓, and ← → on the ones with a value) and of Packages, then open and close the Quick Menu, App Options and the button map.
 - [ ] **Validate on Mac — closed apps, logo (2026-12-22):** open Infuse from the Hub and close it (L3, and Y in its options): the light goes off and Quit disappears from its options. The logo looks sharp in the Hub, the splash, the guide and app detection, on the MacBook and the TV.
 - [ ] **Validate on Mac — Remove from Hub (2026-12-22):** remove PCSX2 and YouTube from their options, then bring one back with Add a Mac App and the other from its row in Packages, with the controller.

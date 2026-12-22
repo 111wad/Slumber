@@ -20,6 +20,8 @@ nonisolated struct ControllerModelManifest: Codable, Equatable, Identifiable, Se
     let sha256: String
     /// Controllers it stands for. Any controller with one of these in its name gets this model.
     let controllers: [String]
+    /// Similar controllers of the same brand, for as long as they have no model of their own.
+    let similar: [String]?
     /// Mesh of each button, by button. It can also be a node with several meshes, such as a cap and its symbol.
     ///
     /// Buttons: `a b x y`, `lb rb lt rt l4 r4`, `l3 r3` (the sticks), `pl pr`, `view menu home square profile touchpad`, and
@@ -62,5 +64,12 @@ nonisolated struct ControllerModelManifest: Codable, Equatable, Identifiable, Se
 
     func stands(for controller: String) -> Bool {
         controllers.contains { controller.localizedCaseInsensitiveContains($0) }
+    }
+
+    /// The model of a controller, or a similar one if it has none. It must have a mesh for each of `buttons`.
+    static func best(of manifests: [Self], for controller: String, with buttons: Set<String>) -> Self? {
+        let able = manifests.filter { buttons.isSubset(of: $0.buttons.keys) }
+        return able.first { $0.stands(for: controller) }
+            ?? able.first { ($0.similar ?? []).contains { controller.localizedCaseInsensitiveContains($0) } }
     }
 }

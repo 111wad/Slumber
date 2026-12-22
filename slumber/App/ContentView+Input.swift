@@ -30,6 +30,11 @@ extension ContentView {
             return
         }
 
+        if modelSuggestion.isPresented {
+            modelSuggestion.handle(action)
+            return
+        }
+
         // Action dropdown inside the Yuzu-style editor
         if let pickerBtn = mapperPickerButton, case .controllerSettings = route {
             handleMapperPickerAction(action, for: pickerBtn)
@@ -199,6 +204,11 @@ extension ContentView {
             return
         }
 
+        if modelSuggestion.isPresented {
+            modelSuggestion.handle(direction.action)
+            return
+        }
+
         if isShowingQuitConfirmation {
             if direction == .left { quitConfirmSelectedQuit = false }
             if direction == .right { quitConfirmSelectedQuit = true }
@@ -265,6 +275,11 @@ extension ContentView {
 
         if controllerModels.isPresented {
             controllerModels.handle(.confirm)
+            return
+        }
+
+        if modelSuggestion.isPresented {
+            modelSuggestion.handle(.confirm)
             return
         }
 
@@ -348,6 +363,11 @@ extension ContentView {
 
         if controllerModels.isPresented {
             controllerModels.handle(.back)
+            return
+        }
+
+        if modelSuggestion.isPresented {
+            modelSuggestion.handle(.back)
             return
         }
 

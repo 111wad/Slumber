@@ -204,6 +204,8 @@ final class GamepadManager {
     @ObservationIgnored var isHubReordering = false
     /// Y quits the app in its Options, instead of running its shortcut.
     @ObservationIgnored var isShowingAppOptions = false
+    /// In the 3D models panel, X deletes instead of doing what it has assigned.
+    @ObservationIgnored var isShowingControllerModels = false
 
     /// Callback when holding `A` in the Hub to enter organization mode (as on mobile devices/Apple TV).
     @ObservationIgnored var onConfirmLongPress: (() -> Void)?
@@ -1406,6 +1408,7 @@ final class GamepadManager {
             }
 
             if (isHubReordering || isShowingAppOptions) && button == .y && NSApplication.shared.isActive { continue }
+            if isShowingControllerModels && button == .x && inSlumberMenus { continue }
 
             let wasPressed = isPhysicalButtonPressed(button, in: previous)
             let isPressed = isPhysicalButtonPressed(button, in: current)
