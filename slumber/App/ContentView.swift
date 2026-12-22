@@ -102,8 +102,7 @@ struct ContentView: View {
                             if let newIndex = settings.moveHubItemToIndex(
                                 itemID,
                                 to: targetIndex,
-                                orderedItems: hubItems,
-                                dockCount: activeDisplayMode.hubColumnCount
+                                orderedItems: hubItems
                             ) {
                                 hubFocusedIndex = newIndex
                             }
@@ -127,13 +126,6 @@ struct ContentView: View {
                             orderedHubItems: hubItems,
                             focusedIndex: $appOptionsFocusedIndex,
                             onOpenApp: { activateHubItem(optionsItem) },
-                            onHubItemsReordered: { newIndex, message in
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                                    hubFocusedIndex = newIndex
-                                }
-                                showToast(message)
-                            },
-                            onStartReordering: beginHubReorder,
                             onClose: closeAppOptions
                         )
                         .zIndex(25)
@@ -470,6 +462,10 @@ struct ContentView: View {
                 }
                 return .ignored
             case "y", "s":
+                if route == .hub && reorderingItemID != nil {
+                    togglePinOfReorderingItem()
+                    return .handled
+                }
                 if route == .hub && appOptionsItem == nil {
                     openSettings()
                     return .handled
@@ -695,6 +691,7 @@ struct ContentView: View {
     // MARK: - Routing
 
     private func syncHubLongPressState() {
+        gamepadManager.isHubReordering = route == .hub && reorderingItemID != nil
         gamepadManager.isHubConfirmLongPressEnabled = (
             route == .hub
                 && !isShowingSplash
@@ -732,19 +729,27 @@ struct ContentView: View {
         syncHubLongPressState()
     }
 
+    /// Y while moving an app: pins it to its current slot, or releases it. The app stays grabbed.
+    private func togglePinOfReorderingItem() {
+        guard let itemID = reorderingItemID else { return }
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+            settings.toggleHubPin(itemID, orderedItems: hubItems)
+        }
+    }
+
     private func commitHubReorder() {
         guard let itemID = reorderingItemID else { return }
         let currentItems = hubItems
         let title = currentItems.first(where: { $0.id == itemID })?.title ?? "App"
         let idx = currentItems.firstIndex(where: { $0.id == itemID }) ?? hubFocusedIndex
-        let isPinned = idx < activeDisplayMode.hubColumnCount
+        let isPinned = settings.isHubItemPinned(itemID)
         withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
             reorderingItemID = nil
         }
         syncHubLongPressState()
         showToast(
             isPinned
-                ? tr("\(title) pinned to Dock (#\(idx + 1))", "\(title) fijada en el Dock (#\(idx + 1))")
+                ? tr("\(title) pinned at position #\(idx + 1)", "\(title) fijada en la posición #\(idx + 1)")
                 : tr("\(title) moved to position #\(idx + 1)", "\(title) movida a la posición #\(idx + 1)")
         )
     }
@@ -1151,6 +1156,9 @@ struct ContentView: View {
         // Managed exclusively through editable assignments in the controller profile (no double triggering).
             break
         case .tertiary:
+            if route == .hub && reorderingItemID != nil {
+                togglePinOfReorderingItem()
+            }
             // In the Yuzu-style editor (where assignments are paused), Y activates "Detect Button."
             if case .controllerSettings = route {
                 isMapperCapturingButton.toggle()
@@ -1220,7 +1228,7 @@ struct ContentView: View {
     }
 
     private func baseAppOptionCount(for item: HubAppItem) -> Int {
-        nativeAppOptionCount(for: item) + 2
+        nativeAppOptionCount(for: item)
     }
 
     /// Row of Spontrol's App Options that picks its Hub icon (same order as `AppOptionsView`).
@@ -1229,7 +1237,7 @@ struct ContentView: View {
     private func nativeAppOptionCount(for item: HubAppItem) -> Int {
         switch item.action {
         case .launchExternal(.plex): launcher.isPlexHTPCInstalled ? 5 : 4
-        case .openSpotify: 3
+        case .openSpotify: 2
         case .openYouTubeTV, .launchExternal(.infuse): 4
         case .launchExternal(.steamBigPicture): 2
         case .launchCustomApp: 3
@@ -1244,46 +1252,6 @@ struct ContentView: View {
     private func performAppOption(for item: HubAppItem, index: Int) {
         let baseCount = baseAppOptionCount(for: item)
         let nativeCount = nativeAppOptionCount(for: item)
-        let organizationIndex = index - nativeCount
-        let dockCount = activeDisplayMode.hubColumnCount
-
-        if organizationIndex == 0 {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                if let outcome = settings.togglePinInDock(
-                    item.id,
-                    orderedItems: hubItems,
-                    dockCount: dockCount
-                ) {
-                    hubFocusedIndex = outcome.newIndex
-                    if outcome.isPinned {
-                        if let displaced = outcome.displacedTitle {
-                            showToast(
-                                tr(
-                                    "\(item.title) pinned to Dock (#\(outcome.newIndex + 1)) · \(displaced) moved below",
-                                    "\(item.title) fijada en el Dock (#\(outcome.newIndex + 1)) · \(displaced) pasó abajo"
-                                )
-                            )
-                        } else {
-                            showToast(
-                                tr(
-                                    "\(item.title) pinned to Dock (#\(outcome.newIndex + 1))",
-                                    "\(item.title) fijada en el Dock (#\(outcome.newIndex + 1))"
-                                )
-                            )
-                        }
-                    } else {
-                        showToast(tr("\(item.title) unpinned from Dock", "\(item.title) quitada del Dock"))
-                    }
-                }
-            }
-            return
-        }
-        if organizationIndex == 1 {
-            closeAppOptions()
-            beginHubReorder(for: item)
-            return
-        }
-
         let coverIdx = index - baseCount
         let coverRows = HubCoverStore.shared.optionRows(for: item.id)
         if coverRows.indices.contains(coverIdx) {
@@ -1330,16 +1298,10 @@ struct ContentView: View {
         case .openSpotify:
             switch index {
             case 0:
-                if packageManager.installedSpontrolVersion == nil {
-                    Task { await packageManager.preparePackage(.spontrol) }
-                } else {
-                    packageManager.prepareRemoval(.spontrol)
-                }
-            case Self.spontrolHubIconOptionIndex:
-                settings.cycleSpontrolHubIcon(step: 1, available: launcher.availableSpontrolHubIcons)
-            case 2:
                 closeAppOptions()
                 openSpotify()
+            case Self.spontrolHubIconOptionIndex:
+                settings.cycleSpontrolHubIcon(step: 1, available: launcher.availableSpontrolHubIcons)
             default: break
             }
         case .launchExternal(.infuse):
@@ -1953,31 +1915,29 @@ struct ContentView: View {
         if let grabbedID = reorderingItemID,
            let currentIdx = hubItems.firstIndex(where: { $0.id == grabbedID }) {
             let columns = activeDisplayMode.hubColumnCount
-            let row = currentIdx / columns
-            let col = currentIdx % columns
-            var targetIdx = currentIdx
-            switch direction {
-            case .left:
-                if col > 0 { targetIdx = currentIdx - 1 }
-            case .right:
-                if col < columns - 1 && currentIdx + 1 < count { targetIdx = currentIdx + 1 }
-            case .up:
-                if row > 0 { targetIdx = currentIdx - columns }
-            case .down:
-                if currentIdx + columns < count {
-                    targetIdx = currentIdx + columns
-                } else if (row + 1) * columns < count {
-                    targetIdx = count - 1
+            if settings.isHubItemPinned(grabbedID) {
+                showToast(tr("Pinned: press \(buttonName(.y)) to move it", "Fijada: pulsa \(buttonName(.y)) para moverla"))
+                return
+            }
+            // The next slot in that direction, jumping over pinned apps.
+            func neighbor(of index: Int) -> Int? {
+                switch direction {
+                case .left: index % columns > 0 ? index - 1 : nil
+                case .right: index % columns < columns - 1 && index + 1 < count ? index + 1 : nil
+                case .up: index >= columns ? index - columns : nil
+                case .down:
+                    if index + columns < count { index + columns }
+                    else if (index / columns + 1) * columns < count { count - 1 }
+                    else { nil }
                 }
             }
-            if targetIdx != currentIdx {
+            var target = neighbor(of: currentIdx)
+            while let index = target, settings.isHubItemPinned(hubItems[index].id) {
+                target = neighbor(of: index)
+            }
+            if let target {
                 withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
-                    if let moved = settings.moveHubItemToIndex(
-                        grabbedID,
-                        to: targetIdx,
-                        orderedItems: hubItems,
-                        dockCount: columns
-                    ) {
+                    if let moved = settings.moveHubItemToIndex(grabbedID, to: target, orderedItems: hubItems) {
                         hubFocusedIndex = moved
                     }
                 }

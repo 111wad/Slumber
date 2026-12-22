@@ -694,9 +694,9 @@ struct HubView: View {
                                     VStack(alignment: .leading, spacing: 10) {
                                         if isOrganizing {
                                             HStack(spacing: 6) {
-                                                Image(systemName: "pin.fill")
+                                                Image(systemName: "dock.rectangle")
                                                     .font(.system(size: 10, weight: .semibold))
-                                                Text(tr("DOCK · Move up or drag here to pin", "DOCK · Sube o arrastra aquí para fijar"))
+                                                Text("DOCK")
                                                     .font(.system(size: 10.5, weight: .medium, design: .default))
                                                     .tracking(0.6)
                                             }
@@ -1374,8 +1374,9 @@ struct HubView: View {
                 Text(tr("Organize Mode", "Modo organizar"))
                     .font(.system(size: 12.5, weight: .semibold, design: .default))
                     .foregroundStyle(theme.textPrimary)
-                ConsoleKeycapHint(key: "↑↓←→", label: tr("Move (top = Dock)", "Mover (arriba = Dock)"), theme: theme)
+                ConsoleKeycapHint(key: "↑↓←→", label: tr("Move", "Mover"), theme: theme)
                 ConsoleKeycapHint(button: .a, label: tr("Drop", "Soltar"), theme: theme, emphasized: true)
+                ConsoleKeycapHint(button: .y, label: tr("Pin / Unpin", "Fijar / Quitar"), theme: theme)
                 ConsoleKeycapHint(button: .b, label: tr("Cancel", "Cancelar"), theme: theme)
 
                 Spacer()
@@ -1517,7 +1518,7 @@ private struct AppleTVAppTile: View {
                         }
                     }
                     .overlay(alignment: .topTrailing) {
-                        if isPinned {
+                        if isPinned && isOrganizing {
                             Image(systemName: "pin.fill")
                                 .font(.system(size: isTVMode ? 10.5 : 9, weight: .semibold))
                                 .foregroundStyle(theme.isLight ? theme.textPrimary : Color.white.opacity(0.90))

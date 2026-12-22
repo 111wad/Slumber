@@ -16,6 +16,9 @@
 - **Controller:** while Spontrol is frontmost, `GamepadManager` only handles Home.
 - **Package removal:** Packages moves installed apps to the Trash after confirmation (Menu button, Delete key or trash button), only from `/Applications`, `~/Applications` or the custom install folder; data and settings are kept.
 
+## Hub organizing and pins (2026-12-22)
+- Hold A on a tile to move it; **Y** pins it to its current slot or releases it. Pinned apps never move and others flow around them (`UI/Theme.swift`: `orderedHubItems`, `toggleHubPin`, `moveHubItemToIndex`). The badge shows only while organizing. This replaces the earlier "pinned to the top Dock" behavior described below.
+
 ## Modular Architecture
 - `App/`: entry point, main window, and SwiftUI coordinator.
 - `Controllers/`: GameController/HID input, profiles, settings, and 3D/radar views.

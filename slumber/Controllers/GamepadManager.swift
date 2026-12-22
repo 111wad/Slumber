@@ -190,6 +190,9 @@ final class GamepadManager {
         }
     }
 
+    /// While an app is being moved on the Hub, `Y` pins it instead of running its assigned shortcut.
+    @ObservationIgnored var isHubReordering = false
+
     /// Callback when holding `A` in the Hub to enter organization mode (as on mobile devices/Apple TV).
     @ObservationIgnored var onConfirmLongPress: (() -> Void)?
 
@@ -1379,6 +1382,8 @@ final class GamepadManager {
             if action.isSlumberMenuOnly && !inSlumberMenus {
                 continue
             }
+
+            if isHubReordering && button == .y && NSApplication.shared.isActive { continue }
 
             let wasPressed = isPhysicalButtonPressed(button, in: previous)
             let isPressed = isPhysicalButtonPressed(button, in: current)

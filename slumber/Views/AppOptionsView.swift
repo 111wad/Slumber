@@ -20,8 +20,6 @@ struct AppOptionsView: View {
     let orderedHubItems: [HubAppItem]
     @Binding var focusedIndex: Int
     let onOpenApp: () -> Void
-    let onHubItemsReordered: (Int, String) -> Void
-    let onStartReordering: (HubAppItem) -> Void
     let onClose: () -> Void
 
     @State private var cachedPlexResolution: String?
@@ -245,23 +243,16 @@ struct AppOptionsView: View {
         case .openSpotify:
             let hubIconChoices = launcher.availableSpontrolHubIcons
             let hubIcon = hubIconChoices.contains(settings.spontrolHubIcon) ? settings.spontrolHubIcon : .spontrol
-            let version = packageManager.installedSpontrolVersion
             result = [
                 AppOptionActionItem(
                     id: 0,
-                    title: version == nil ? tr("Install Spontrol", "Instalar Spontrol") : tr("Remove Spontrol", "Borrar Spontrol"),
-                    subtitle: tr(
-                        "Controller-first Spotify app (its settings live inside Spontrol)",
-                        "App de Spotify pensada para mando (sus ajustes están dentro de Spontrol)"
-                    ),
-                    systemImage: version == nil ? "arrow.down.app.fill" : "trash.fill",
-                    trailingLabel: version.map { "v\($0)" } ?? tr("Install", "Instalar"),
+                    title: tr("Open Spontrol", "Abrir Spontrol"),
+                    subtitle: tr("Opens the app · Home returns to Slumber", "Abre la app · Home vuelve a Slumber"),
+                    systemImage: "play.fill",
+                    trailingLabel: tr("Open", "Abrir"),
                     perform: {
-                        if version == nil {
-                            Task { await packageManager.preparePackage(.spontrol) }
-                        } else {
-                            packageManager.prepareRemoval(.spontrol)
-                        }
+                        onClose()
+                        onOpenApp()
                     }
                 ),
                 AppOptionActionItem(
@@ -282,17 +273,6 @@ struct AppOptionsView: View {
                         withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                             settings.cycleSpontrolHubIcon(step: 1, available: hubIconChoices)
                         }
-                    }
-                ),
-                AppOptionActionItem(
-                    id: 2,
-                    title: tr("Open Spontrol", "Abrir Spontrol"),
-                    subtitle: tr("Opens the app · Home returns to Slumber", "Abre la app · Home vuelve a Slumber"),
-                    systemImage: "play.fill",
-                    trailingLabel: tr("Open", "Abrir"),
-                    perform: {
-                        onClose()
-                        onOpenApp()
                     }
                 ),
             ]
@@ -464,68 +444,6 @@ struct AppOptionsView: View {
                 ),
             ]
         }
-
-        let dockCount = displayMode.hubColumnCount
-        let isPinned = settings.isPinnedInDock(item.id)
-        let currentIndex = orderedHubItems.firstIndex(where: { $0.id == item.id }) ?? 0
-        result.append(
-            AppOptionActionItem(
-                id: result.count,
-                title: isPinned
-                    ? tr("Unpin from Favorites Dock", "Quitar del Dock de favoritos")
-                    : tr("Pin to Main Dock", "Fijar en el Dock principal"),
-                subtitle: isPinned
-                    ? tr(
-                        "Pinned at Dock slot #\(currentIndex + 1) · Press to move below the Dock",
-                        "Fijada en la posición #\(currentIndex + 1) del Dock · Pulsa para bajarla debajo del Dock"
-                    )
-                    : tr(
-                        "Places it in the top Dock row with a pin badge (max \(dockCount))",
-                        "La coloca en las primeras plazas del Dock superior con icono de chincheta (máx. \(dockCount))"
-                    ),
-                systemImage: isPinned ? "pin.slash.fill" : "pin.fill",
-                trailingLabel: isPinned ? tr("Pinned · #\(currentIndex + 1)", "Fijada · #\(currentIndex + 1)") : tr("Pin", "Fijar"),
-                perform: {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                        if let outcome = settings.togglePinInDock(item.id, orderedItems: orderedHubItems, dockCount: dockCount) {
-                            let message: String
-                            if outcome.isPinned {
-                                if let displaced = outcome.displacedTitle {
-                                    message = tr(
-                                        "\(item.title) pinned to Dock (#\(outcome.newIndex + 1)) · \(displaced) moved below",
-                                        "\(item.title) fijada en el Dock (#\(outcome.newIndex + 1)) · \(displaced) pasó abajo"
-                                    )
-                                } else {
-                                    message = tr(
-                                        "\(item.title) pinned to Dock (#\(outcome.newIndex + 1))",
-                                        "\(item.title) fijada en el Dock (#\(outcome.newIndex + 1))"
-                                    )
-                                }
-                            } else {
-                                message = tr("\(item.title) unpinned from Dock", "\(item.title) quitada del Dock")
-                            }
-                            onHubItemsReordered(outcome.newIndex, message)
-                        }
-                    }
-                }
-            )
-        )
-        result.append(
-            AppOptionActionItem(
-                id: result.count,
-                title: tr("Organize & Move on Hub", "Organizar y mover en el Hub"),
-                subtitle: tr(
-                    "Enables jiggle mode: move freely with ↑↓←→ or drag with the mouse (moving into the top row pins it to the Dock). You can also hold A on the Hub.",
-                    "Activa el modo móvil: mueve libremente con ↑↓←→ o arrastra con el ratón (subir a la fila superior la fija en el Dock). También puedes mantener pulsado A en el Hub."
-                ),
-                systemImage: "arrow.up.and.down.and.arrow.left.and.right",
-                trailingLabel: tr("Organize", "Organizar"),
-                perform: {
-                    onClose()
-                    onStartReordering(item)
-                }
-            )
-        )
 
         let activeThemeAppearance: HubCoverAppearance = theme.usesLightCovers ? .light : .dark
         for row in coverStore.optionRows(for: item.id) {

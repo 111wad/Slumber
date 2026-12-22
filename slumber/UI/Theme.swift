@@ -877,125 +877,66 @@ final class AppSettingsStore {
         selectedPalette = all[(idx + 1) % all.count]
     }
 
-// MARK: - Hub Order and Pinned Favorites in the Dock
+// MARK: - Hub Order and Pinned Apps
 
-    nonisolated struct DockPinResult: Sendable {
-        let newIndex: Int
-        let isPinned: Bool
-        let displacedTitle: String?
-    }
-
+    /// `hubItemOrder` is the arrangement; a pinned app always keeps the position it has there.
     func orderedHubItems(from raw: [HubAppItem]) -> [HubAppItem] {
-        guard !pinnedHubItemIDs.isEmpty || !hubItemOrder.isEmpty else { return raw }
+        guard !hubItemOrder.isEmpty else { return raw }
         let byID = Dictionary(uniqueKeysWithValues: raw.map { ($0.id, $0) })
-        var result: [HubAppItem] = []
         var seen: Set<String> = []
-        if hubItemOrder.isEmpty {
-            for id in pinnedHubItemIDs {
-                if let item = byID[id], seen.insert(id).inserted {
-                    result.append(item)
-                }
+        var arranged = hubItemOrder.compactMap { id in seen.insert(id).inserted ? byID[id] : nil }
+        arranged += raw.filter { seen.insert($0.id).inserted }
+
+        // Pinned apps go back to their slot even when an app before them is gone.
+        let pinned = Set(pinnedHubItemIDs)
+        var result = arranged.filter { !pinned.contains($0.id) }
+        for (slot, id) in hubItemOrder.enumerated() where pinned.contains(id) {
+            if let item = byID[id] {
+                result.insert(item, at: min(slot, result.count))
             }
-        } else {
-            for id in hubItemOrder {
-                if let item = byID[id], seen.insert(id).inserted {
-                    result.append(item)
-                }
-            }
-        }
-        for item in raw where seen.insert(item.id).inserted {
-            result.append(item)
         }
         return result
     }
 
-    func isPinnedInDock(_ itemID: String) -> Bool {
+    func isHubItemPinned(_ itemID: String) -> Bool {
         pinnedHubItemIDs.contains(itemID)
     }
 
-    @discardableResult
-    func togglePinInDock(_ itemID: String, orderedItems: [HubAppItem], dockCount: Int) -> DockPinResult? {
-        let validIDs = Set(orderedItems.map(\.id))
-        guard validIDs.contains(itemID) else { return nil }
-        let titleByID = Dictionary(uniqueKeysWithValues: orderedItems.map { ($0.id, $0.title) })
-        let cap = min(max(1, dockCount), orderedItems.count)
-
-        var pinned = pinnedHubItemIDs.filter { validIDs.contains($0) }
-        if pinned.count > cap {
-            pinned = Array(pinned.prefix(cap))
-        }
-        var unpinned = orderedItems.map(\.id).filter { !pinned.contains($0) }
-        var displacedTitle: String?
-
-        let targetIdx: Int
-        let nowPinned: Bool
-
-        if let existingPinIdx = pinned.firstIndex(of: itemID) {
-            pinned.remove(at: existingPinIdx)
-        // When removing it from the Dock, place it just below the top row so the change is immediate and visible.
-            let insertAt = min(max(0, cap - pinned.count), unpinned.count)
-            unpinned.insert(itemID, at: insertAt)
-            targetIdx = pinned.count + insertAt
-            nowPinned = false
+    /// Pins the app to the slot it is in now, or releases it. Nothing moves.
+    func toggleHubPin(_ itemID: String, orderedItems: [HubAppItem]) {
+        hubItemOrder = orderedItems.map(\.id)
+        if isHubItemPinned(itemID) {
+            pinnedHubItemIDs.removeAll { $0 == itemID }
         } else {
-            unpinned.removeAll { $0 == itemID }
-            if pinned.count >= cap, let displaced = pinned.popLast() {
-                unpinned.insert(displaced, at: 0)
-                displacedTitle = titleByID[displaced]
-            }
-            pinned.append(itemID)
-            targetIdx = pinned.count - 1
-            nowPinned = true
+            pinnedHubItemIDs.append(itemID)
         }
-
-        pinnedHubItemIDs = pinned
-        hubItemOrder = pinned + unpinned
-        return DockPinResult(newIndex: targetIdx, isPinned: nowPinned, displacedTitle: displacedTitle)
     }
 
+    /// Moves an app to another slot. Pinned apps stay where they are: the rest flow around them.
+    /// Returns the app's new position, or `nil` if it cannot move there.
     @discardableResult
-    func moveHubItemToIndex(_ itemID: String, to requestedIndex: Int, orderedItems: [HubAppItem], dockCount: Int) -> Int? {
-        var ids = orderedItems.map(\.id)
-        guard let currentIdx = ids.firstIndex(of: itemID) else { return nil }
-        let targetIdx = max(0, min(ids.count - 1, requestedIndex))
-        guard targetIdx != currentIdx else { return currentIdx }
-        ids.remove(at: currentIdx)
-        ids.insert(itemID, at: targetIdx)
+    func moveHubItemToIndex(_ itemID: String, to targetIndex: Int, orderedItems: [HubAppItem]) -> Int? {
+        let ids = orderedItems.map(\.id)
+        let pinned = Set(pinnedHubItemIDs)
+        guard ids.contains(itemID), !pinned.contains(itemID),
+              ids.indices.contains(targetIndex), !pinned.contains(ids[targetIndex]) else { return nil }
 
-        let cap = min(max(1, dockCount), ids.count)
-        var pinnedSet = Set(pinnedHubItemIDs)
-        if targetIdx < cap {
-            pinnedSet.insert(itemID)
-        } else {
-            pinnedSet.remove(itemID)
+        let freeSlots = ids.indices.filter { !pinned.contains(ids[$0]) }
+        var movable = freeSlots.map { ids[$0] }
+        guard let position = freeSlots.firstIndex(of: targetIndex) else { return nil }
+        movable.removeAll { $0 == itemID }
+        movable.insert(itemID, at: position)
+
+        var arranged = ids
+        for (slot, id) in zip(freeSlots, movable) {
+            arranged[slot] = id
         }
-        pinnedHubItemIDs = Array(ids.prefix(cap).filter { pinnedSet.contains($0) })
-        hubItemOrder = ids
-        return targetIdx
+        hubItemOrder = arranged
+        return targetIndex
     }
 
     func restoreHubOrder(order: [String], pinned: [String]) {
         pinnedHubItemIDs = pinned
         hubItemOrder = order
-    }
-
-    @discardableResult
-    func moveHubItem(_ itemID: String, by delta: Int, orderedItems: [HubAppItem], dockCount: Int) -> Int? {
-        guard delta != 0 else { return nil }
-        var ids = orderedItems.map(\.id)
-        guard let currentIdx = ids.firstIndex(of: itemID) else { return nil }
-        let targetIdx = max(0, min(ids.count - 1, currentIdx + delta))
-        guard targetIdx != currentIdx else { return currentIdx }
-        ids.remove(at: currentIdx)
-        ids.insert(itemID, at: targetIdx)
-
-        let cap = min(max(1, dockCount), ids.count)
-        let currentPinnedSet = Set(pinnedHubItemIDs)
-        if !currentPinnedSet.isEmpty {
-            let reorderedPinned = ids.prefix(cap).filter { currentPinnedSet.contains($0) }
-            pinnedHubItemIDs = Array(reorderedPinned)
-        }
-        hubItemOrder = ids
-        return targetIdx
     }
 }
