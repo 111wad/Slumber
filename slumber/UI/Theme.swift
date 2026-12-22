@@ -572,6 +572,7 @@ final class AppSettingsStore {
     private static let pinnedHubItemIDsKey = "slumber.pinnedHubItemIDs"
     private static let launchFullScreenKey = "slumber.launchInFullScreen"
     private static let captureHomeButtonKey = "slumber.captureHomeButton"
+    private static let notificationsEnabledKey = "slumber.notificationsEnabled"
     private static let steamHomeButtonBehaviorKey = "slumber.steamHomeButtonBehavior"
     private static let hasCompletedOnboardingKey = "slumber.hasCompletedOnboarding"
     private static let youtubeAdBlockerKey = "slumber.youtubeAdBlockerEnabled"
@@ -684,6 +685,13 @@ final class AppSettingsStore {
     var steamHomeButtonBehavior: SteamHomeButtonBehavior {
         didSet {
             UserDefaults.standard.set(steamHomeButtonBehavior.rawValue, forKey: Self.steamHomeButtonBehaviorKey)
+        }
+    }
+
+    /// Off: the Quick Menu has no Notifications entry and Notification Center is not read.
+    var notificationsEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(notificationsEnabled, forKey: Self.notificationsEnabledKey)
         }
     }
 
@@ -830,6 +838,7 @@ final class AppSettingsStore {
 
         self.steamHomeButtonBehavior = UserDefaults.standard.string(forKey: Self.steamHomeButtonBehaviorKey)
             .flatMap(SteamHomeButtonBehavior.init(rawValue:)) ?? .returnToSlumber
+        self.notificationsEnabled = UserDefaults.standard.object(forKey: Self.notificationsEnabledKey) as? Bool ?? true
         self.hasCompletedOnboarding = UserDefaults.standard.bool(forKey: Self.hasCompletedOnboardingKey)
 
         if UserDefaults.standard.object(forKey: Self.youtubeAdBlockerKey) != nil {

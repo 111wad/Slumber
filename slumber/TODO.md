@@ -7,9 +7,10 @@
 
 ## Immediate Priority — v1.0 Wrap-up & Validations
 - **Later idea (Spontrol + Slumber):** a shortcut compatible with **Steam Big Picture** (passthrough) to open the music widget mid-game without colliding with `Start`.
+- **Moonlight / RetroArch, if Home ever gets in the way:** it may also reach the streamed PC or RetroArch's menu; use a hold like *Home Button in Steam*. The Quick Menu is off in both on purpose (View is Select in games).
 - [ ] **Validate on Mac — Quick Menu in Kodi and notifications (2026-12-22):**
   - **Kodi:** close Kodi, open it from the Hub (it reads the new keymap on start), press View in its menus and during a video: the Quick Menu opens, Kodi does not move underneath, and closing it with B does not stop the video.
-  - **Notifications:** Quick Menu → Notifications → A opens Full Disk Access; turn Slumber on, reopen it, and check WhatsApp, Messages and Discord show up, that the count updates with the menu open and that A opens the app. Reading works on macOS 27 (seen by the user on 2026-12-22). Only messaging and social apps show (`SocialApps`); check that an app turned off in System Settings → Notifications disappears.
+  - **Notifications:** validated by the user on 2026-12-22 ("they work well").
   - **Later:** reply, dismiss, a toast when one arrives, choosing which apps show.
 - [ ] **Validate on Mac — v1.1.0:** install Kodi and another package from Packages (parallel download, cancel with Menu, install over an existing copy and into a custom folder); the Kodi tile appears only when installed and, with Kodi in front, only Home acts in Slumber; full screen on launch behaves; YouTube offers VacuumTube and Integrated only. No catalog package is a `.pkg` yet.
 - [ ] **Updates — publish the first GitHub release and test the installer:** create a release tagged `vX.Y.Z` (higher than the installed version) with a `.zip` of `slumber.app` (Release build, e.g. `ditto -c -k --keepParent slumber.app Slumber-X.Y.Z.zip`). Then, from a copy in `/Applications` (Xcode builds only open the release page), check: automatic and manual checks, the toast, download progress, the swap + relaunch, and the "Slumber updated to …" toast. Watch for macOS *App Management* blocking the swap if the release is signed with a different identity than the installed copy.
@@ -34,8 +35,8 @@
 - **Updaters inside other apps:** Slumber never installs or upgrades anything on its own, but Brave, Spotify, Steam and Plex keep their own updaters. Turning those off would change each app's settings; only if the user asks.
 - [ ] **Homebrew-only setups:** command-line casks, and Brave profiles with preinstalled uBlock Origin.
 - [ ] **Google account sign-in and cloud sync:** today settings move between Macs only with the manual JSON export/import (`schema v4`). Add sign-in with a Google account and design multi-Mac sync on top of it. iCloud Drive backup was removed on 2026-12-21.
-- [ ] **Expand initial detection list:** currently covers Kodi, YouTube (VacuumTube, Built-in), Music (Spontrol, Spotifast, official Spotify), Infuse, Plex HTPC, and Steam; add more apps later.
-- [ ] Automatic update detection for more catalog apps without full-disk scanning, plus new living-room packages (Jellyfin Media Player, Moonlight, RetroArch / EmulationStation) with source and size preview.
+- [ ] **Expand initial detection list:** currently covers Kodi, Moonlight, RetroArch, YouTube (VacuumTube, Built-in), Music (Spontrol, Spotifast, official Spotify), Infuse, Plex HTPC, and Steam; add more apps later.
+- [ ] Automatic update detection for more catalog apps without full-disk scanning, plus new living-room packages (Jellyfin Media Player, EmulationStation) with source and size preview.
 
 ### Future Apps & Integrations (Low Priority · After Spotify)
 - [ ] **Infuse — playback speed shortcuts on Spanish ISO keyboard:** `⇧]`, `⇧[`, and `⇧⌘[` (speed +/−/1×) use ANSI keycodes (`[`/`]`) which send `^`/`*` on a Spanish layout; verify whether Infuse accepts them or adapt keycode resolution per layout (also customizable in Infuse > Settings > Shortcuts). *(Non-priority.)*

@@ -43,7 +43,7 @@
 - **YouTube TV:** Modular choice (nothing preinstalled by default) supporting **VacuumTube** (recommended, with automatic controller configuration) or the built-in WebKit YouTube TV (with AdBlock).
 - **Infuse & Plex HTPC:** Dedicated per-app controller profiles, automatic fullscreen enforcement, Plex Media Server controls, library refresh, and 4K UI resolution inspection.
 - **[Spontrol](https://github.com/111wad/Spontrol) (optional companion app):** controller-first Spotify app, opened from its own Hub tile.
-- **Kodi (optional):** install it from Packages and it gets its own Hub tile; Slumber stays out of the way while Kodi reads the controller.
+- **Kodi, Moonlight & RetroArch (optional):** install them from Packages and each gets its own Hub tile; Slumber stays out of the way while they read the controller.
 - **Package Manager:** Downloads in parallel with checksum verification, installs `.zip`, `.dmg` and signed `.pkg`, removes to the Trash, detects updates, and custom install directory support (including external APFS/HFS+ drives) for living-room apps.
 
 ### Portable Configuration

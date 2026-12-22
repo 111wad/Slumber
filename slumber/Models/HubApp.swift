@@ -41,6 +41,17 @@ struct HubAppItem: Identifiable, Sendable, Equatable {
         }
     }
 
+    /// Bundle IDs of the external app the tile opens. Empty for Slumber's own screens.
+    var appBundleIDs: [String] {
+        switch action {
+        case .launchExternal(let target): target.candidateBundleIdentifiers
+        case .launchCustomApp(let app): [app.bundleIdentifier].compactMap { $0 }.filter { $0 != Bundle.main.bundleIdentifier }
+        case .openYouTubeTV: [AppLauncherService.vacuumTubeBundleID]
+        case .openSpotify: [AppLauncherService.spontrolBundleID]
+        case .openPackages, .openRadar, .openSettings: []
+        }
+    }
+
     static let builtInItems: [HubAppItem] = [
         HubAppItem(
             id: "infuse",
@@ -100,11 +111,13 @@ struct HubAppItem: Identifiable, Sendable, Equatable {
         ),
     ]
 
-    static let kodiID = "kodi"
     nonisolated static let kodiBundleID = "org.xbmc.kodi"
 
-    /// `kodiPath`: where Kodi is installed, if it is. Its tile only exists then, since Slumber never installs it.
-    static func combinedItems(customApps: [CustomHubApp], kodiPath: String? = nil) -> [HubAppItem] {
+    /// `installedPackages`: apps such as Kodi or RetroArch found on this Mac. Their tiles only exist while installed.
+    static func combinedItems(
+        customApps: [CustomHubApp],
+        installedPackages: [ManagedPackageID: InstalledHubPackage] = [:]
+    ) -> [HubAppItem] {
         var result = builtInItems
 let insertIndex = 5 // Insert user apps immediately after the main apps
         let mappedCustom = customApps
@@ -123,14 +136,20 @@ let insertIndex = 5 // Insert user apps immediately after the main apps
             )
         }
         result.insert(contentsOf: mappedCustom, at: min(insertIndex, result.count))
-        // Skipped when the user already added Kodi to the Hub by hand.
-        if let kodiPath, !customApps.contains(where: { $0.bundleIdentifier == kodiBundleID }) {
-            let kodi = CustomHubApp(id: kodiID, name: "Kodi", bundleIdentifier: kodiBundleID, appPath: kodiPath)
-            result.insert(
-                HubAppItem(id: kodiID, title: "Kodi", systemImage: "play.tv", accentIndex: 1, action: .launchCustomApp(kodi)),
-                at: min(insertIndex, result.count)
+        let packageItems = HubPackageApp.all.compactMap { app -> HubAppItem? in
+            // Skipped when the user already added it to the Hub by hand.
+            guard let installed = installedPackages[app.packageID],
+                  !customApps.contains(where: { $0.bundleIdentifier == installed.bundleID }) else { return nil }
+            let target = CustomHubApp(id: app.id, name: app.name, bundleIdentifier: installed.bundleID, appPath: installed.path)
+            return HubAppItem(
+                id: app.id,
+                title: app.name,
+                systemImage: app.systemImage,
+                accentIndex: app.accentIndex,
+                action: .launchCustomApp(target)
             )
         }
+        result.insert(contentsOf: packageItems, at: min(insertIndex, result.count))
         return result
     }
 }

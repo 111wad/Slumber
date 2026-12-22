@@ -3,7 +3,7 @@ import Foundation
 import Observation
 import UniformTypeIdentifiers
 
-enum ManagedPackageID: String, CaseIterable, Identifiable, Sendable {
+nonisolated enum ManagedPackageID: String, CaseIterable, Identifiable, Sendable {
     case plexHTPC
     case plexMediaServer
     case youtubeTV
@@ -14,6 +14,8 @@ enum ManagedPackageID: String, CaseIterable, Identifiable, Sendable {
     case infuse
     case steam
     case kodi
+    case moonlight
+    case retroarch
 
     var id: String { rawValue }
 }
@@ -134,8 +136,8 @@ final class PackageManagerService {
     var installedInfuseVersion: String?
     var installedSteamVersion: String?
     var installedSpontrolVersion: String?
-    var installedKodiVersion: String?
-    var installedKodiPath: String?
+    /// Kodi, Moonlight and RetroArch, when installed (see `HubPackageApp`).
+    var installedHubPackages: [ManagedPackageID: InstalledHubPackage] = [:]
     var isIntegratedYouTubeInstalled: Bool = false
     var isPlexDesktopInstalled: Bool = false
     var isPlexServerRunning: Bool = false
@@ -206,8 +208,7 @@ final class PackageManagerService {
         let infuse: String?
         let steam: String?
         let spontrol: String?
-        let kodiPath: String?
-        let kodi: String?
+        let hubPackages: [ManagedPackageID: InstalledHubPackage]
         let isPlexServerRunning: Bool
     }
 
@@ -252,14 +253,20 @@ final class PackageManagerService {
             appBundleName: "Spontrol.app",
             customInstallDirectory: customDir
         ).flatMap { installedVersion(atAppPath: $0.path) }
-        let kodiURL = AppLauncherService.resolvedAppURL(
-            bundleIDs: [HubAppItem.kodiBundleID],
-            appBundleName: "Kodi.app",
-            customInstallDirectory: customDir
-        )
-        // Kodi writes its version as "21.3." in the bundle.
-        let kodi = kodiURL.flatMap { installedVersion(atAppPath: $0.path) }?
-            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        var hubPackages: [ManagedPackageID: InstalledHubPackage] = [:]
+        for app in HubPackageApp.all {
+            guard let url = AppLauncherService.resolvedAppURL(
+                bundleIDs: app.bundleIDs,
+                appBundleName: app.appBundleName,
+                customInstallDirectory: customDir
+            ), let version = installedVersion(atAppPath: url.path) else { continue }
+            hubPackages[app.packageID] = InstalledHubPackage(
+                path: url.path,
+                // Kodi writes its version as "21.3." in the bundle.
+                version: version.trimmingCharacters(in: CharacterSet(charactersIn: ".")),
+                bundleID: Bundle(path: url.path)?.bundleIdentifier ?? app.bundleIDs[0]
+            )
+        }
         let serverRunning = !NSRunningApplication.runningApplications(
             withBundleIdentifier: AppLauncherService.plexServerBundleID
         ).isEmpty
@@ -273,8 +280,7 @@ final class PackageManagerService {
             infuse: infuse,
             steam: steam,
             spontrol: spontrol,
-            kodiPath: kodiURL?.path,
-            kodi: kodi,
+            hubPackages: hubPackages,
             isPlexServerRunning: serverRunning
         )
     }
@@ -290,8 +296,7 @@ final class PackageManagerService {
         if installedInfuseVersion != snapshot.infuse { installedInfuseVersion = snapshot.infuse; changed = true }
         if installedSteamVersion != snapshot.steam { installedSteamVersion = snapshot.steam; changed = true }
         if installedSpontrolVersion != snapshot.spontrol { installedSpontrolVersion = snapshot.spontrol; changed = true }
-        if installedKodiVersion != snapshot.kodi { installedKodiVersion = snapshot.kodi; changed = true }
-        if installedKodiPath != snapshot.kodiPath { installedKodiPath = snapshot.kodiPath; changed = true }
+        if installedHubPackages != snapshot.hubPackages { installedHubPackages = snapshot.hubPackages; changed = true }
         if isPlexServerRunning != snapshot.isPlexServerRunning { isPlexServerRunning = snapshot.isPlexServerRunning; changed = true }
         if changed && (!initialScanEntries.isEmpty || isShowingDetectionModal) {
             rebuildSupportedAppsScanEntries()
@@ -466,17 +471,7 @@ final class PackageManagerService {
                 isExternalStore: false,
                 version: nil
             ),
-            SupportedAppScanEntry(
-                id: ManagedPackageID.kodi.rawValue,
-                packageID: .kodi,
-                group: .apps,
-                name: "Kodi",
-                detail: tr("Open-source media center with gamepad support", "Centro multimedia libre con soporte de mando"),
-                isInstalled: installedKodiVersion != nil,
-                isRecommended: false,
-                isExternalStore: false,
-                version: installedKodiVersion
-            ),
+            hubPackageScanEntry(.kodi),
             SupportedAppScanEntry(
                 id: ManagedPackageID.spontrol.rawValue,
                 packageID: .spontrol,
@@ -543,7 +538,25 @@ final class PackageManagerService {
                 isExternalStore: false,
                 version: installedSteamVersion
             ),
-        ]
+            hubPackageScanEntry(.moonlight),
+            hubPackageScanEntry(.retroarch),
+        ].compactMap { $0 }
+    }
+
+    private func hubPackageScanEntry(_ packageID: ManagedPackageID) -> SupportedAppScanEntry? {
+        guard let app = HubPackageApp.app(for: packageID) else { return nil }
+        let installed = installedHubPackages[packageID]
+        return SupportedAppScanEntry(
+            id: packageID.rawValue,
+            packageID: packageID,
+            group: .apps,
+            name: app.name,
+            detail: app.detail,
+            isInstalled: installed != nil,
+            isRecommended: false,
+            isExternalStore: false,
+            version: installed?.version
+        )
     }
 
     // MARK: - Check for Updates
@@ -600,10 +613,13 @@ final class PackageManagerService {
             foundUpdates[.spontrol] = release.version
         }
 
-        if let localKodi = installedKodiVersion,
-           let cask = await HomebrewCask.fetch("kodi"),
-           Self.isRemoteVersionNewer(remote: Self.kodiVersion(cask), local: localKodi) {
-            foundUpdates[.kodi] = Self.kodiVersion(cask)
+        for app in HubPackageApp.all {
+            guard let installed = installedHubPackages[app.packageID],
+                  let cask = await HomebrewCask.fetch(app.cask) else { continue }
+            let latest = Self.hubPackageVersion(cask)
+            if Self.isRemoteVersionNewer(remote: latest, local: installed.version) {
+                foundUpdates[app.packageID] = latest
+            }
         }
 
         availableUpdates = foundUpdates
@@ -622,7 +638,7 @@ final class PackageManagerService {
                 case .infuse: "Infuse"
                 case .steam: "Steam"
                 case .youtubeTV: "YouTube TV"
-                case .kodi: "Kodi"
+                case .kodi, .moonlight, .retroarch: HubPackageApp.app(for: id)?.name ?? id.rawValue
                 }
             }.sorted()
             statusBanner = tr("Updates available: \(names.joined(separator: ", ")).", "Actualizaciones disponibles: \(names.joined(separator: ", ")).")
@@ -663,9 +679,10 @@ final class PackageManagerService {
             busyStatusText = tr("Checking latest ARM64 VacuumTube release on GitHub…", "Consultando última versión ARM64 de VacuumTube en GitHub…")
             await prepareVacuumTubeRelease()
 
-        case .kodi:
-            busyStatusText = tr("Checking latest official Kodi release…", "Consultando última versión oficial de Kodi…")
-            await prepareKodiRelease()
+        case .kodi, .moonlight, .retroarch:
+            guard let app = HubPackageApp.app(for: packageID) else { return }
+            busyStatusText = tr("Checking latest official \(app.name) release…", "Consultando última versión oficial de \(app.name)…")
+            await prepareHubPackageRelease(app)
 
         case .spontrol:
             busyStatusText = tr("Checking latest Spontrol release on GitHub…", "Consultando última versión de Spontrol en GitHub…")
@@ -798,7 +815,7 @@ final class PackageManagerService {
             case .infuse: installedInfuseVersion != nil
             case .plexMediaServer: installedPlexServerVersion != nil
             case .youtubeTV: isIntegratedYouTubeInstalled
-            case .kodi: installedKodiVersion != nil
+            case .kodi, .moonlight, .retroarch: installedHubPackages[confirmation.packageID] != nil
             }
             if succeeded {
                 onPackageInstalled?(confirmation.packageID)
@@ -825,7 +842,8 @@ final class PackageManagerService {
         case .infuse: app("com.firecore.infuse", "Infuse.app")
         case .steam: app("com.valvesoftware.steam", "Steam.app")
         case .youtubeTV: nil
-        case .kodi: app(HubAppItem.kodiBundleID, "Kodi.app")
+        case .kodi, .moonlight, .retroarch:
+            installedHubPackages[packageID].map { URL(fileURLWithPath: $0.path) }
         }
         guard let url else { return nil }
         let folders = ["/Applications", NSHomeDirectory() + "/Applications", customDir].compactMap { $0 }
@@ -1268,29 +1286,30 @@ final class PackageManagerService {
         )
     }
 
-    /// The cask calls it "21.3-Omega"; the app itself only says 21.3.
-    private static func kodiVersion(_ cask: HomebrewCask) -> String {
+    /// Kodi's cask calls it "21.3-Omega"; the app itself only says 21.3.
+    private static func hubPackageVersion(_ cask: HomebrewCask) -> String {
         cask.version.split(separator: "-").first.map(String.init) ?? cask.version
     }
 
-    private func prepareKodiRelease() async {
-        guard let cask = await HomebrewCask.fetch("kodi") else {
-            statusBanner = tr("Could not fetch the official Kodi download.", "No se pudo consultar la descarga oficial de Kodi.")
+    private func prepareHubPackageRelease(_ app: HubPackageApp) async {
+        guard let cask = await HomebrewCask.fetch(app.cask) else {
+            statusBanner = tr("Could not fetch the official \(app.name) download.", "No se pudo consultar la descarga oficial de \(app.name).")
             return
         }
-        let version = Self.kodiVersion(cask)
+        let installed = installedHubPackages[app.packageID]
+        let version = Self.hubPackageVersion(cask)
         let sizeText = await fetchRemoteSizeString(for: cask.url) ?? tr("Unknown size", "Tamaño desconocido")
         pendingConfirmation = PendingPackageConfirmation(
-            id: "kodi-\(version)",
-            packageID: .kodi,
-            title: "Kodi",
-            version: installedKodiVersion.map { tr("v\(version) (installed: v\($0))", "v\(version) (instalada: v\($0))") } ?? "v\(version)",
-            summary: tr("Open-source media center for your own films, series and music. It reads the controller itself.", "Centro multimedia libre para tus películas, series y música. Maneja el mando él mismo."),
-            sourceName: "kodi.tv",
+            id: "\(app.id)-\(version)",
+            packageID: app.packageID,
+            title: app.name,
+            version: installed.map { tr("v\(version) (installed: v\($0.version))", "v\(version) (instalada: v\($0.version))") } ?? "v\(version)",
+            summary: app.summary,
+            sourceName: app.sourceName,
             sizeText: sizeText,
-            destinationNote: destinationPath(forAppName: "Kodi.app"),
+            destinationNote: destinationPath(forAppName: app.appBundleName),
             downloadURL: cask.url,
-            installKind: .directArchiveInstall(targetAppName: "Kodi.app", quitBundleIDFirst: HubAppItem.kodiBundleID),
+            installKind: .directArchiveInstall(targetAppName: app.appBundleName, quitBundleIDFirst: installed?.bundleID ?? app.bundleIDs[0]),
             sha256: cask.sha256
         )
     }

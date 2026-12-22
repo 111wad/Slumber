@@ -14,6 +14,7 @@ enum SettingsFocusItem: Equatable, Hashable, Sendable {
     case openControllerSettings
     case cycleControllerLayout
     case restartControllerDetection
+    case toggleNotifications
     case chooseInstallDirectory
     case resetInstallDirectory
     case exportManualJSON
@@ -685,6 +686,25 @@ struct SettingsView: View {
                     )
                 }
                 .id(SettingsFocusItem.restartControllerDetection)
+
+                SlumberHairlineDivider(theme: theme)
+
+                settingsRow(
+                    title: tr("Notifications in the Quick Menu", "Notificaciones en el Menú rápido"),
+                    subtitle: settings.notificationsEnabled
+                        ? tr("Shows notifications from your messaging and social apps", "Muestra las notificaciones de tus apps de mensajes y redes sociales")
+                        : tr("Hidden from the Quick Menu, and Slumber does not read them", "Ocultas en el Menú rápido, y Slumber no las lee"),
+                    systemImage: settings.notificationsEnabled ? "bell.fill" : "bell.slash.fill",
+                    focusTarget: .toggleNotifications,
+                    action: {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                            settings.notificationsEnabled.toggle()
+                        }
+                    }
+                ) {
+                    consoleTogglePill(isOn: settings.notificationsEnabled)
+                }
+                .id(SettingsFocusItem.toggleNotifications)
             }
             .padding(6)
             .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)

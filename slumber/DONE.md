@@ -34,6 +34,18 @@
 - **Kodi:** `Launchers/KodiKeymap.swift` frees the View button; `GamepadManager` lets only Home and the Quick Menu button through; `QuickMenuPanelController.hide()` delays giving the focus back.
 - **Notifications:** `Services/NotificationInboxService.swift` reads Notification Center read-only, up to 50 from the `SocialApps` list and not blocked in System Settings, once the user has opened the list. The main menu shows only counts per app, never message text.
 
+## Moonlight and RetroArch (2026-12-22)
+- `Models/HubPackageApp.swift` is the catalog of apps that read the controller themselves (Kodi, Moonlight, RetroArch): bundle IDs, Homebrew cask, icon and texts. Detection, version, updates, install, removal, Hub tile and `ownControllerBundleIDs` all read from it. A new app also needs its `ManagedPackageID` case and its row and focus in Packages.
+- `HubAppItem.combinedItems(customApps:installedPackages:)` replaces the `kodiPath:` version.
+- RetroArch uses the `retroarch-metal` cask (universal; `retroarch` is Intel only). Its bundle ID is `com.libretro.dist.RetroArch`, and its cask publishes no checksum, so only the size is verified.
+
+## Open apps in the Hub and notifications switch (2026-12-22)
+- `AppLauncherService.runningBundleIDs` follows macOS launch, quit and activation notices (no polling). `HubAppItem.appBundleIDs` links a tile to its app; YouTube counts VacuumTube only.
+- **Light:** `AppleTVAppTile.isRunning` draws a gradient outline and glow in the app's color, strongest at the bottom.
+- **Quit:** last option before the covers, only while the app is open. It is a normal quit (like ⌘Q), never forced; Plex HTPC's does not stop Plex Media Server.
+- **Notifications switch:** `AppSettingsStore.notificationsEnabled` (on by default, in the JSON backup). Off hides the Quick Menu entry and stops reading Notification Center.
+- The user gave this and the Moonlight/RetroArch work their overall OK on 2026-12-22.
+
 ## Modular Architecture
 - `App/`: entry point, main window, and SwiftUI coordinator.
 - `Controllers/`: GameController/HID input, profiles, settings, and 3D/radar views.

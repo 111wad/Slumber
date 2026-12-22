@@ -778,6 +778,7 @@ struct HubView: View {
             item: item,
             appIcon: resolvedAppIcon(for: item),
             customCover: coverStore.image(for: item.id, isLightTheme: theme.usesLightCovers),
+            isRunning: launcher.isRunning(item),
             isPinned: pinnedItemIDs.contains(item.id),
             isOrganizing: isOrganizing,
             isGrabbed: isGrabbed,
@@ -1468,6 +1469,8 @@ private struct AppleTVAppTile: View {
     let item: HubAppItem
     let appIcon: NSImage?
     let customCover: NSImage?
+    /// The app is open: a light in its color along the lower edge.
+    let isRunning: Bool
     let isPinned: Bool
     let isOrganizing: Bool
     let isGrabbed: Bool
@@ -1545,6 +1548,25 @@ private struct AppleTVAppTile: View {
                                 ),
                                 lineWidth: isGrabbed ? 1.8 : (isFocused ? 1.25 : 1)
                             )
+                    )
+                    .overlay {
+                        // Strongest at the bottom and gone at the top, where the focus rim is brightest.
+                        shape
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [tileGlowColor.opacity(0.10), tileGlowColor.opacity(0.55), tileGlowColor],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                ),
+                                lineWidth: isTVMode ? 3 : 2.25
+                            )
+                            .opacity(isRunning ? 1 : 0)
+                            .animation(.easeOut(duration: 0.35), value: isRunning)
+                    }
+                    .shadow(
+                        color: tileGlowColor.opacity(isRunning ? (theme.isLight ? 0.50 : 0.60) : 0),
+                        radius: isRunning ? (isTVMode ? 12 : 9) : 0,
+                        y: isRunning ? 3 : 0
                     )
                     .shadow(
                         color: highlighted ? Color.black.opacity(theme.isLight ? 0.16 : 0.42) : .clear,

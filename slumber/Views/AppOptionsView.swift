@@ -20,6 +20,7 @@ struct AppOptionsView: View {
     let orderedHubItems: [HubAppItem]
     @Binding var focusedIndex: Int
     let onOpenApp: () -> Void
+    let onQuitApp: () -> Void
     let onClose: () -> Void
 
     @State private var cachedPlexResolution: String?
@@ -414,8 +415,8 @@ struct AppOptionsView: View {
                     }
                 ),
             ]
-            // Kodi's tile follows the installed app: it is removed from Packages.
-            if customApp.id != HubAppItem.kodiID {
+            // The tiles of Kodi, Moonlight and RetroArch follow the installed app: they are removed from Packages.
+            if !HubPackageApp.all.contains(where: { $0.id == customApp.id }) {
                 result.append(
                     AppOptionActionItem(
                         id: 2,
@@ -448,6 +449,20 @@ struct AppOptionsView: View {
                     }
                 ),
             ]
+        }
+
+        // Always the last row before the covers (same order as `ContentView.performAppOption`).
+        if launcher.isRunning(item) {
+            result.append(
+                AppOptionActionItem(
+                    id: result.count,
+                    title: tr("Quit \(item.title)", "Cerrar \(item.title)"),
+                    subtitle: tr("It is open right now", "Está abierta ahora mismo"),
+                    systemImage: "power",
+                    trailingLabel: tr("Quit", "Cerrar"),
+                    perform: onQuitApp
+                )
+            )
         }
 
         let activeThemeAppearance: HubCoverAppearance = theme.usesLightCovers ? .light : .dark
@@ -649,6 +664,15 @@ struct AppOptionsView: View {
                     onCancel: { packageManager.cancelPendingInstall() },
                     onConfirm: { Task { await packageManager.confirmPendingInstall() } }
                 )
+            }
+        }
+        .onChange(of: launcher.isRunning(item)) { _, isRunning in
+            // The Quit row came or went by itself: keep the focus on the same option.
+            let quitIndex = actions.count - coverStore.optionRows(for: item.id).count - (isRunning ? 1 : 0)
+            if isRunning, focusedIndex >= quitIndex {
+                focusedIndex += 1
+            } else if !isRunning, focusedIndex >= quitIndex {
+                focusedIndex = max(0, focusedIndex - 1)
             }
         }
         .task(id: item.id) {

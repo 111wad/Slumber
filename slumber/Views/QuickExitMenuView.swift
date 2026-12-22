@@ -16,6 +16,7 @@ enum QuickMenuOption: Equatable, Hashable, Sendable {
 
     static func visibleOptions(
         showSpotifyWidget: Bool = false,
+        showNotifications: Bool,
         showReload: Bool,
         showQuitApp: Bool,
         showReturnToHub: Bool,
@@ -23,7 +24,8 @@ enum QuickMenuOption: Equatable, Hashable, Sendable {
     ) -> [QuickMenuOption] {
         var list: [QuickMenuOption] = [.resume]
         if showSpotifyWidget { list.append(.spotifyWidget) }
-        list.append(contentsOf: [.volume, .brightness, .audioOutput, .notifications])
+        list.append(contentsOf: [.volume, .brightness, .audioOutput])
+        if showNotifications { list.append(.notifications) }
         if showReload { list.append(.reload) }
         if showReturnToHub { list.append(.returnToHub) }
         if showQuitApp { list.append(.quitApp) }

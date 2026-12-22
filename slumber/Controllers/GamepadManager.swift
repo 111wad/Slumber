@@ -1095,8 +1095,8 @@ final class GamepadManager {
             onRequestAutoActivateSlumber?()
         }
 
-        // Spontrol and Kodi read the controller themselves. While one is in front, Slumber only listens to Home (and
-        // to the Quick Menu button in Kodi, see `KodiKeymap`), so nothing else fires on top of their own controls.
+        // Spontrol, Kodi, Moonlight and RetroArch read the controller themselves. While one is in front, Slumber only
+        // listens to Home (and to the Quick Menu button in Kodi, see `KodiKeymap`), so nothing else fires on top of their own controls.
         if !isSlumberActive && isOwnControllerAppFrontmost {
             cancelBindingRepeat()
             cancelDirectionRepeat()

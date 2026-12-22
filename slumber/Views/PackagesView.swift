@@ -13,6 +13,8 @@ enum PackagesFocusItem: Equatable, Hashable, Sendable {
     case spotifyOfficialPackage
     case infusePackage
     case steamPackage
+    case moonlightPackage
+    case retroarchPackage
     case addCustomApp
 
     var packageID: ManagedPackageID? {
@@ -25,6 +27,8 @@ enum PackagesFocusItem: Equatable, Hashable, Sendable {
         case .spotifyOfficialPackage: .spotifyOfficial
         case .infusePackage: .infuse
         case .steamPackage: .steam
+        case .moonlightPackage: .moonlight
+        case .retroarchPackage: .retroarch
         case .checkUpdates, .scanSupportedApps, .youtubePackage, .addCustomApp: nil
         }
     }
@@ -320,7 +324,7 @@ struct PackagesView: View {
 
             packageRow(
                 title: tr("Kodi (Media Center)", "Kodi (Centro multimedia)"),
-                subtitle: packageManager.installedKodiVersion != nil
+                subtitle: packageManager.installedHubPackages[.kodi] != nil
                     ? tr(
                         "Detected on your Mac · It has its own tile on the Hub",
                         "Detectado en tu Mac · Tiene su propio mosaico en el Hub"
@@ -333,7 +337,7 @@ struct PackagesView: View {
                 iconImage: launcher.icon(forBundleIDs: [HubAppItem.kodiBundleID], appBundleName: "Kodi.app"),
                 brandColor: Color(hex: 0x17B2E7),
                 badge: packageManager.availableUpdates[.kodi].map { tr("Update v\($0)", "Actualizar v\($0)") }
-                    ?? packageManager.installedKodiVersion.map { tr("Installed · v\($0)", "Instalado · v\($0)") }
+                    ?? packageManager.installedHubPackages[.kodi].map { tr("Installed · v\($0.version)", "Instalado · v\($0.version)") }
                     ?? tr("Download", "Descargar"),
                 focusTarget: .kodiPackage
             ) {
@@ -488,9 +492,64 @@ struct PackagesView: View {
                 Task { await packageManager.preparePackage(.steam) }
             }
             .id(PackagesFocusItem.steamPackage)
+
+            hubPackageRow(
+                .moonlight,
+                title: tr("Moonlight (Game Streaming)", "Moonlight (Juegos en streaming)"),
+                missingSubtitle: tr(
+                    "Not preinstalled · Play your PC games on this Mac; the PC needs Sunshine",
+                    "No viene preinstalado · Juega en este Mac a los juegos de tu PC; el PC necesita Sunshine"
+                ),
+                brandColor: Color(hex: 0x5C6BC0),
+                focusTarget: .moonlightPackage
+            )
+
+            hubPackageRow(
+                .retroarch,
+                title: tr("RetroArch (Emulators)", "RetroArch (Emuladores)"),
+                missingSubtitle: tr(
+                    "Not preinstalled · Emulators in one app; cores are downloaded inside and you add your games",
+                    "No viene preinstalado · Emuladores en una sola app; los cores se descargan dentro y los juegos los pones tú"
+                ),
+                brandColor: Color(hex: 0x7A7F87),
+                focusTarget: .retroarchPackage
+            )
             }
             .padding(6)
             .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)
+        }
+    }
+
+    /// Row for a `HubPackageApp`. Its Hub tile appears once the app is installed.
+    @ViewBuilder
+    private func hubPackageRow(
+        _ packageID: ManagedPackageID,
+        title: String,
+        missingSubtitle: String,
+        brandColor: Color,
+        focusTarget: PackagesFocusItem
+    ) -> some View {
+        if let app = HubPackageApp.app(for: packageID) {
+            let installed = packageManager.installedHubPackages[packageID]
+            packageRow(
+                title: title,
+                subtitle: installed != nil
+                    ? tr(
+                        "Detected on your Mac · It has its own tile on the Hub",
+                        "Detectado en tu Mac · Tiene su propio mosaico en el Hub"
+                    )
+                    : missingSubtitle,
+                systemImage: app.systemImage,
+                iconImage: launcher.icon(forBundleIDs: app.bundleIDs, appBundleName: app.appBundleName),
+                brandColor: brandColor,
+                badge: packageManager.availableUpdates[packageID].map { tr("Update v\($0)", "Actualizar v\($0)") }
+                    ?? installed.map { tr("Installed · v\($0.version)", "Instalado · v\($0.version)") }
+                    ?? tr("Download", "Descargar"),
+                focusTarget: focusTarget
+            ) {
+                Task { await packageManager.preparePackage(packageID) }
+            }
+            .id(focusTarget)
         }
     }
 

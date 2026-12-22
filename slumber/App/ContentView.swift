@@ -68,7 +68,7 @@ struct ContentView: View {
     @FocusState private var isRootFocused: Bool
 
     private var hubItems: [HubAppItem] {
-        settings.orderedHubItems(from: HubAppItem.combinedItems(customApps: packageManager.customApps, kodiPath: packageManager.installedKodiPath))
+        settings.orderedHubItems(from: HubAppItem.combinedItems(customApps: packageManager.customApps, installedPackages: packageManager.installedHubPackages))
     }
 
     private var activeDisplayMode: ActiveDisplayMode {
@@ -127,6 +127,7 @@ struct ContentView: View {
                             orderedHubItems: hubItems,
                             focusedIndex: $appOptionsFocusedIndex,
                             onOpenApp: { activateHubItem(optionsItem) },
+                            onQuitApp: { quitHubApp(optionsItem) },
                             onClose: closeAppOptions
                         )
                         .zIndex(25)
@@ -319,6 +320,9 @@ struct ContentView: View {
         }
         .onChange(of: settings.steamHomeButtonBehavior) { _, newValue in
             gamepadManager.steamHomeButtonBehavior = newValue
+        }
+        .onChange(of: settings.notificationsEnabled) { _, newValue in
+            notificationInbox.isAllowed = newValue
         }
         .onChange(of: settings.updateCheckFrequency) { _, frequency in
             updateService.startAutomaticChecks(frequency: frequency)
@@ -526,6 +530,7 @@ struct ContentView: View {
             accessibilityControl.updateInfuseGyroMouse(from: sample)
         }
         gamepadManager.steamHomeButtonBehavior = settings.steamHomeButtonBehavior
+        notificationInbox.isAllowed = settings.notificationsEnabled
         gamepadManager.isSteamVisibleInFront = {
             launcher.isSteamSessionVisibleInFront()
         }
@@ -781,6 +786,19 @@ struct ContentView: View {
             appOptionsItem = nil
         }
         syncHubLongPressState()
+    }
+
+    private func quitHubApp(_ item: HubAppItem) {
+        closeAppOptions()
+        showToast(tr("Closing \(item.title)…", "Cerrando \(item.title)…"))
+        Task {
+            let closed = await launcher.quitApp(of: item)
+            showToast(
+                closed
+                    ? tr("Closed: \(item.title)", "Cerrado: \(item.title)")
+                    : tr("\(item.title) is still open. It may be waiting for an answer.", "\(item.title) sigue abierta. Puede que esté esperando una respuesta.")
+            )
+        }
     }
 
     private func openSettings() {
@@ -1216,7 +1234,7 @@ struct ContentView: View {
     }
 
     private func baseAppOptionCount(for item: HubAppItem) -> Int {
-        nativeAppOptionCount(for: item)
+        nativeAppOptionCount(for: item) + (launcher.isRunning(item) ? 1 : 0)
     }
 
     /// Row of Spontrol's App Options that picks its Hub icon (same order as `AppOptionsView`).
@@ -1228,7 +1246,7 @@ struct ContentView: View {
         case .openSpotify: 2
         case .openYouTubeTV, .launchExternal(.infuse): 4
         case .launchExternal(.steamBigPicture): 2
-        case .launchCustomApp(let app): app.id == HubAppItem.kodiID ? 2 : 3
+        case .launchCustomApp(let app): HubPackageApp.all.contains { $0.id == app.id } ? 2 : 3
         default: 1
         }
     }
@@ -1251,6 +1269,11 @@ struct ContentView: View {
                 HubCoverStore.shared.deleteActiveCover(for: item.id, appearance: appearance)
                 appOptionsFocusedIndex = max(0, min(appOptionsFocusedIndex - 1, appOptionCount(for: item) - 1))
             }
+            return
+        }
+        // The Quit row only exists while the app is open.
+        if index == nativeAppOptionCount(for: item) {
+            quitHubApp(item)
             return
         }
         switch item.action {
@@ -1399,6 +1422,7 @@ struct ContentView: View {
             ?? tr("Close YouTube TV", "Cerrar YouTube TV")
         quickMenuState.options = QuickMenuOption.visibleOptions(
             showSpotifyWidget: showSpotifyWidget,
+            showNotifications: settings.notificationsEnabled,
             showReload: showReload,
             showQuitApp: showQuit,
             showReturnToHub: showReturnToHub,
@@ -1479,6 +1503,7 @@ struct ContentView: View {
                 let hasTrack = nowPlaying.snapshot != nil
                 let updated = QuickMenuOption.visibleOptions(
                     showSpotifyWidget: hasTrack,
+                    showNotifications: settings.notificationsEnabled,
                     showReload: showReload,
                     showQuitApp: showQuit,
                     showReturnToHub: showReturnToHub,
@@ -2191,12 +2216,24 @@ struct ContentView: View {
         case .restartControllerDetection:
             switch direction {
             case .up: .cycleControllerLayout
-            case .down: .chooseInstallDirectory
+            case .down: .toggleNotifications
             case .left, .right: .restartControllerDetection
+            }
+        case .toggleNotifications:
+            switch direction {
+            case .up: .restartControllerDetection
+            case .down: .chooseInstallDirectory
+            case .left, .right:
+                {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                        settings.notificationsEnabled.toggle()
+                    }
+                    return .toggleNotifications
+                }()
             }
         case .chooseInstallDirectory:
             switch direction {
-            case .up: .restartControllerDetection
+            case .up: .toggleNotifications
             case .down: settings.customPackageInstallDirectoryPath != nil ? .resetInstallDirectory : .exportManualJSON
             case .left, .right: .chooseInstallDirectory
             }
@@ -2301,6 +2338,10 @@ struct ContentView: View {
                         ? tr("Controller detection restarted.", "Detección del mando reiniciada.")
                         : tr("Controller input is currently paused.", "La escucha del mando está pausada ahora mismo.")
                 )
+            }
+        case .toggleNotifications:
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                settings.notificationsEnabled.toggle()
             }
         case .chooseInstallDirectory:
             if let result = packageManager.chooseInstallDirectoryWithPanel() {
@@ -2623,11 +2664,23 @@ struct ContentView: View {
         case .steamPackage:
             switch direction {
             case .up: .infusePackage
-            case .down: .addCustomApp
+            case .down: .moonlightPackage
             case .left, .right: .steamPackage
             }
+        case .moonlightPackage:
+            switch direction {
+            case .up: .steamPackage
+            case .down: .retroarchPackage
+            case .left, .right: .moonlightPackage
+            }
+        case .retroarchPackage:
+            switch direction {
+            case .up: .moonlightPackage
+            case .down: .addCustomApp
+            case .left, .right: .retroarchPackage
+            }
         case .addCustomApp:
-            direction == .up ? .steamPackage : .addCustomApp
+            direction == .up ? .retroarchPackage : .addCustomApp
         }
 
         if next != packagesFocusedItem {
@@ -2672,6 +2725,10 @@ struct ContentView: View {
             Task { await packageManager.preparePackage(.infuse) }
         case .steamPackage:
             Task { await packageManager.preparePackage(.steam) }
+        case .moonlightPackage:
+            Task { await packageManager.preparePackage(.moonlight) }
+        case .retroarchPackage:
+            Task { await packageManager.preparePackage(.retroarch) }
         case .addCustomApp:
             packageManager.addCustomAppWithPanel()
         }

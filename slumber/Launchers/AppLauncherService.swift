@@ -62,7 +62,9 @@ final class AppLauncherService {
     nonisolated static let spotifyBundleID = "com.spotify.client"
     nonisolated static let spontrolBundleID = "com.alvarowadpersonalteam.spontrol"
     /// Apps that read the controller themselves: while one is in front, Slumber only listens to Home.
-    nonisolated static let ownControllerBundleIDs: Set<String> = [spontrolBundleID, HubAppItem.kodiBundleID]
+    nonisolated static let ownControllerBundleIDs: Set<String> = Set(
+        [spontrolBundleID] + HubPackageApp.all.flatMap(\.bundleIDs)
+    )
 /// Qt overrides that can alter the DPI received by Plex HTPC.
 /// When opening Plex, let Qt/macOS use the display's native scaling.
     private static let qtDisplayScalingEnvironmentVariables: Set<String> = [
@@ -153,6 +155,8 @@ final class AppLauncherService {
     var isSpotifyOfficialInstalled: Bool = false
     var resolvedPlexDisplayName: String = "Plex HTPC"
     var customInstallDirectoryPath: String?
+    /// Every app open on this Mac, for the Hub's "open" light.
+    private(set) var runningBundleIDs: Set<String> = []
 
     /// Cache of real icons (.icns) extracted from /Applications for Hub cards.
     var appIcons: [ExternalAppTarget: NSImage] = [:]
@@ -195,6 +199,7 @@ final class AppLauncherService {
     init() {
         refreshInstalledApps()
         setupWorkspaceObservers()
+        refreshRunningApps()
         if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.valvesoftware.steam" {
             isSteamSessionActive = true
             updateActiveSession(.steamBigPicture)
@@ -940,7 +945,9 @@ final class AppLauncherService {
             let bundleID = (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?
                 .bundleIdentifier
             Task { @MainActor [weak self] in
-                guard let self, bundleID == Self.vacuumTubeBundleID else { return }
+                guard let self else { return }
+                self.refreshRunningApps()
+                guard bundleID == Self.vacuumTubeBundleID else { return }
                 self.refreshVacuumTubeStatus(accessibilityGranted: self.isAccessibilityGrantedForVT)
             }
         }
@@ -950,9 +957,11 @@ final class AppLauncherService {
             object: nil,
             queue: .main
         ) { [weak self] notification in
-            let bundleID = (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?
-                .bundleIdentifier
+            let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let bundleID = app?.bundleIdentifier
+            let closedPID = app?.processIdentifier
             Task { @MainActor [weak self] in
+                self?.refreshRunningApps(excluding: closedPID)
                 self?.handleApplicationTerminated(bundleID: bundleID)
             }
         }
@@ -960,7 +969,33 @@ final class AppLauncherService {
         workspaceObservers = [activateObserver, launchObserver, terminateObserver]
     }
 
+    /// `closedPID`: an app that just quit, which macOS can still list for a moment.
+    private func refreshRunningApps(excluding closedPID: pid_t? = nil) {
+        let current = Set(NSWorkspace.shared.runningApplications.compactMap { app in
+            app.isTerminated || app.processIdentifier == closedPID ? nil : app.bundleIdentifier
+        })
+        if runningBundleIDs != current { runningBundleIDs = current }
+    }
+
+    /// Whether the app behind a Hub tile is open.
+    func isRunning(_ item: HubAppItem) -> Bool {
+        !runningBundleIDs.isDisjoint(with: item.appBundleIDs)
+    }
+
+    /// Asks the app behind a Hub tile to quit, like ⌘Q, so it can still save or ask something first.
+    /// `false` when it is still open after a few seconds.
+    func quitApp(of item: HubAppItem) async -> Bool {
+        let apps = item.appBundleIDs.flatMap(NSRunningApplication.runningApplications(withBundleIdentifier:))
+        apps.forEach { $0.terminate() }
+        for _ in 0..<32 {
+            if apps.allSatisfy(\.isTerminated) { return true }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        return apps.allSatisfy(\.isTerminated)
+    }
+
     private func handleFrontmostApplicationChange(bundleID: String?) {
+        refreshRunningApps()
         guard let bundleID else { return }
         activeExternalBundleID = bundleID
         if bundleID == Self.vacuumTubeBundleID {

@@ -36,6 +36,15 @@ final class NotificationInboxService {
     /// `true` once the user has opened the list, which is what allows the menu to show the count.
     private(set) var isEnabled = UserDefaults.standard.bool(forKey: enabledKey)
 
+    /// The switch in Settings. Turning it off also forgets what was read.
+    @ObservationIgnored var isAllowed = true {
+        didSet {
+            guard !isAllowed else { return }
+            items = []
+            access = .unknown
+        }
+    }
+
     @ObservationIgnored private var apps: [String: (name: String, icon: NSImage?)] = [:]
     @ObservationIgnored private var isRefreshing = false
 
@@ -58,7 +67,7 @@ final class NotificationInboxService {
     }
 
     func refresh() async {
-        guard isEnabled, !isRefreshing else { return }
+        guard isAllowed, isEnabled, !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
 
@@ -68,6 +77,8 @@ final class NotificationInboxService {
                 blocked: NotificationDatabase.blockedApps(in: NotificationDatabase.settingsURL)
             )
         }.value
+        // Turned off while reading.
+        guard isAllowed else { return }
         switch result {
         case .notifications(let records):
             access = .granted
