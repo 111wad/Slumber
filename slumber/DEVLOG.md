@@ -7,6 +7,7 @@ Project documentation is split into two compact files to keep context clear and 
 
 ## Log
 
+- **2026-12-22 — v1.4.0:** settings for each controller, copying them between controllers, and optional 3D models of controllers. Published on GitHub and in the Homebrew tap.
 - **2026-12-22 — 3D model of the 8BitDo Ultimate 2:** adapted from the Ultimate 2C by Isshan (CC BY 4.0), 1.9 MB, in purple, black and white. The back paddles of any model now move less when pressed, or they would sink into the shell. Checked with pictures of the model drawn with the real reader and rig; pending validation on the Mac.
 - **2026-12-22 — Similar 3D models, and X in their panel:** an Xbox without a model of its own uses the one of the Xbox One. Fixed: in the 3D models panel, X on the controller changed the theme (its assignment in the Hub) instead of deleting. Checked through the real input code with simulated presses.
 - **2026-12-22 — Suggested 3D model:** the first time the controller settings are opened with a controller that has a 3D model, Slumber offers to download it. Checked with simulated controllers and a local server. The optional downloads were validated by the user.
