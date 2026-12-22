@@ -7,6 +7,7 @@ Project documentation is split into two compact files to keep context clear and 
 
 ## Log
 
+- **2026-12-22 — Pictures in the README:** the Hub, the Quick Menu, the button map, Packages and the six themes, in `docs/`. No changes to the app.
 - **2026-12-22 — Closed apps, sharper logo, one theme less:** Infuse no longer stays as open after closing it, the logo is drawn from larger artwork at the exact size of the screen (and is a bit bigger in the Hub), and the Sage Tartan theme is gone; whoever used it gets Sage Patchwork. Pending validation on the Mac.
 - **2026-12-22 — Code reorganized, no visible changes:** `ContentView` is split by screen, the focus order of Settings and Packages is now a list of rows, `CLAUDE.md` maps the project, and `DONE.md` went from 54 to 13 KB. Old and new navigation gave the same result in 5,052 compared cases. Pending validation on the Mac with a controller.
 - **2026-12-22 — v1.3.0:** Remove from Hub, real icons in Packages, credits, full screen always on, and removal of apps kept in any folder.

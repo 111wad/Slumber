@@ -9,6 +9,7 @@
 - **Version** (`App/AppVersion.swift`, `.githooks/pre-commit`): shown at the top right of Settings. The hook raises patch and build on every commit, keeps a version edited by hand, and does not bump twice on `--amend`. Skip once with `SLUMBER_SKIP_VERSION_BUMP=1`.
 - **Icon and logo:** `AppIcon` follows Apple's macOS grid (1024 canvas, 824 squircle, transparent outside). `SlumberLogo` (1024) is the same artwork full-bleed, because each view clips it. Always draw it with `SlumberLogoImage(size:)`: it reduces the artwork to the exact pixels of the screen, otherwise its thin rings look jagged.
 - **Distribution:** GitHub release plus `brew install --cask 111wad/tap/slumber` (`auto_updates true`). Not signed with a Developer ID or notarized.
+- **README pictures** (`docs/`): the real screens at 1440×900 points, in English, with the apps installed on the test Mac. They were taken from a temporary copy of the project that opens each screen and captures its own window, so no Screen Recording permission is needed and the app itself has no code for it.
 
 ## 1. Controllers
 Files: `Controllers/`, `Services/SystemMediaControlService.swift`.

@@ -30,7 +30,7 @@
 ## Upcoming Features & User Ideas
 
 ### Identity, Distribution & Internationalization
-- [ ] **v1.0 Release:** presentation `README.md` on GitHub, `DMG`/packaging, and sustained FPS verification with Instruments if more animated effects are added.
+- [ ] **v1.0 Release:** `DMG`/packaging (the README has its pictures since 2026-12-22), and sustained FPS verification with Instruments if more animated effects are added.
 
 ### Interface & Themes
 - [ ] **Interface redesign:** the user wants to change Slumber's interface in the future. Direction still to be defined with them.

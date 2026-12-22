@@ -14,10 +14,12 @@
 
 </div>
 
----
+<p align="center">
+  <img src="docs/quick-menu.png" width="250" alt="The Quick Menu: volume, brightness, audio output and quitting Slumber">
+  <img src="docs/hub.png" width="560" alt="The Hub with Infuse, YouTube, Spontrol, Plex HTPC, Steam, PCSX2 and melonDS, in the Indigo &amp; Lava theme">
+</p>
 
-<!-- Tip: Drag & drop a 10-second MP4/GIF or a hero screenshot of the Hub here -->
-<!-- ![Slumber Hub Preview](docs/media/hub-preview.png) -->
+---
 
 ## Overview
 
@@ -33,11 +35,23 @@
 - **Visual Yuzu-style Remapper & Macros:** Global and per-app button profiles, 2–3 button custom combos (tap or 0.5s hold), and direct macOS actions (volume, mute, audio output switching, brightness, sleep, fullscreen toggle, hide cursor, quick app close).
 - **Zero-interference Steam Passthrough:** Launches Steam Big Picture cleanly via Launch Services with a sanitized environment, fully pausing `GameController` callbacks, HID listeners, and battery polling until Steam exits—then automatically bringing Slumber back to fullscreen.
 
+<p align="center"><img src="docs/controllers.png" width="720" alt="The button map: a 3D controller with the action of every button around it, and profiles for each app"></p>
+
 ### Native 10-Foot UI & Themes
 - **6 Built-in Visual Themes** (dark & light modes), including a custom **Metal shader** (`Indigo & Lava`), a textile pattern, and independent dark/light custom cover art per app.
 - **Edge-to-Edge Fullscreen** with smart notch safe-area handling and automatic **MacBook / TV display detection**.
 - **Floating Quick Menu (`NSPanel`):** Non-activating overlay accessible above running apps with volume/brightness sliders, active audio output switcher (with AirPods & case battery), mini-player for the official Spotify app, and quick exit/reload controls.
 - **Smart Top Bar:** Live download progress (`%` and `MB/s`), connected gamepads, active personal audio output, event-driven MacBook battery status (including charge-limit detection), and live network speed indicator.
+
+<p align="center">
+  <img src="docs/theme-graphite.png" width="270" alt="The Hub in the macOS 27 Graphite theme">
+  <img src="docs/theme-charcoal-sage.png" width="270" alt="The Hub in the Charcoal &amp; Sage theme">
+  <img src="docs/theme-sage-patchwork.png" width="270" alt="The Hub in the Sage Patchwork theme">
+  <br>
+  <img src="docs/theme-indigo-lava.png" width="270" alt="The Hub in the Indigo &amp; Lava theme">
+  <img src="docs/theme-cluster-labs.png" width="270" alt="The Hub in the Cluster Labs theme">
+  <img src="docs/theme-oceanic-glass.png" width="270" alt="The Hub in the Oceanic Glass theme">
+</p>
 
 ### Deep App Integrations & Built-in Package Manager
 - **YouTube TV:** Modular choice (nothing preinstalled by default) supporting **VacuumTube** (recommended, with automatic controller configuration) or the built-in WebKit YouTube TV (with AdBlock).
@@ -45,6 +59,8 @@
 - **[Spontrol](https://github.com/111wad/Spontrol) (optional companion app):** controller-first Spotify app, opened from its own Hub tile.
 - **Kodi, Moonlight, RetroArch, PCSX2, ARMSX2 & melonDS (optional):** install them from Packages and each gets its own Hub tile. Slumber stays out of the way while they read the controller, opens the PS2 emulators in Big Picture, and shows your Nintendo DS games as Hub covers to open them straight in melonDS. Packages shows the space each app uses and lets you remove it with or without its settings.
 - **Package Manager:** Downloads in parallel with checksum verification, installs `.zip`, `.dmg` and signed `.pkg`, removes to the Trash, detects updates, and custom install directory support (including external APFS/HFS+ drives) for living-room apps.
+
+<p align="center"><img src="docs/packages.png" width="640" alt="The Package Manager, with the size and version of each app and a button to remove it"></p>
 
 ### Portable Configuration
 - **Full JSON Backup & Restore:** Export and import all themes, dock layout, custom apps, controller profiles/macros, and dark/light custom cover art (OAuth credentials are never exported and stay in macOS Keychain).
