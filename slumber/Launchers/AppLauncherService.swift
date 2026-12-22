@@ -56,12 +56,13 @@ final class AppLauncherService {
     nonisolated static let plexHTPCBundleID = "tv.plex.htpc"
     nonisolated static let plexDesktopBundleID = "tv.plex.desktop"
     nonisolated static let plexServerBundleID = "com.plexapp.plexmediaserver"
-    nonisolated static let braveBundleID = "com.brave.Browser"
     nonisolated static let vacuumTubeBundleID = "rocks.shy.VacuumTube"
     nonisolated static let vacuumTubeAppPath = "/Applications/VacuumTube.app"
     nonisolated static let spotifastBundleID = "rocks.spotifast.Spotifast"
     nonisolated static let spotifyBundleID = "com.spotify.client"
     nonisolated static let spontrolBundleID = "com.alvarowadpersonalteam.spontrol"
+    /// Apps that read the controller themselves: while one is in front, Slumber only listens to Home.
+    nonisolated static let ownControllerBundleIDs: Set<String> = [spontrolBundleID, HubAppItem.kodiBundleID]
 /// Qt overrides that can alter the DPI received by Plex HTPC.
 /// When opening Plex, let Qt/macOS use the display's native scaling.
     private static let qtDisplayScalingEnvironmentVariables: Set<String> = [
@@ -147,7 +148,6 @@ final class AppLauncherService {
     var installedTargets: Set<ExternalAppTarget> = []
     var isPlexHTPCInstalled: Bool = false
     var isPlexServerInstalled: Bool = false
-    var isBraveInstalled: Bool = false
     var isVacuumTubeInstalled: Bool = false
     var isSpotifastInstalled: Bool = false
     var isSpotifyOfficialInstalled: Bool = false
@@ -225,11 +225,6 @@ final class AppLauncherService {
         isPlexServerInstalled = Self.resolvedAppURL(
             bundleIDs: [Self.plexServerBundleID],
             appBundleName: "Plex Media Server.app",
-            customInstallDirectory: customInstallDirectoryPath
-        ) != nil
-        isBraveInstalled = Self.resolvedAppURL(
-            bundleIDs: [Self.braveBundleID],
-            appBundleName: "Brave Browser.app",
             customInstallDirectory: customInstallDirectoryPath
         ) != nil
         isVacuumTubeInstalled = Self.resolvedVacuumTubeAppURL(customInstallDirectory: customInstallDirectoryPath) != nil
@@ -345,57 +340,6 @@ final class AppLauncherService {
         }
         let app = CustomHubApp(id: "spontrol", name: "Spontrol", bundleIdentifier: Self.spontrolBundleID, appPath: url.path)
         return launchCustomApp(app, forceFullScreen: false)
-    }
-
-    /// YouTube engine 2: Brave in borderless app mode + Brave Shields AdBlock + an isolated Slumber profile.
-    func launchBraveYouTubeTV(forceFullScreen: Bool = true) -> LaunchOutcome {
-        guard let braveURL = Self.resolvedAppURL(
-            bundleIDs: [Self.braveBundleID],
-            appBundleName: "Brave Browser.app",
-            customInstallDirectory: customInstallDirectoryPath
-        ) else {
-            return .notInstalled(message: tr("Brave Browser is not installed.", "Brave Browser no está instalado."))
-        }
-
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        let profileDir = appSupport.appendingPathComponent("Slumber/BraveYouTubeTV", isDirectory: true)
-        try? FileManager.default.createDirectory(at: profileDir, withIntermediateDirectories: true)
-
-        // Chromium places the window (and its full screen) on the screen holding `--window-position`,
-        // given in global top-left coordinates.
-        let screenArea = SlumberScreens.toGlobalTopLeft(SlumberScreens.hubScreen().visibleFrame)
-        let windowSize = CGSize(width: min(1280, screenArea.width), height: min(720, screenArea.height))
-        let windowOrigin = CGPoint(
-            x: screenArea.midX - windowSize.width / 2,
-            y: screenArea.midY - windowSize.height / 2
-        )
-
-        let args = [
-            "-na", braveURL.path,
-            "--args",
-            "--user-data-dir=\(profileDir.path)",
-            "--user-agent=Mozilla/5.0 (PS4; Leanback Shell) Cobalt/26.lts.0-qa; compatible;",
-            "--app=https://www.youtube.com/tv",
-            "--window-position=\(Int(windowOrigin.x)),\(Int(windowOrigin.y))",
-            "--window-size=\(Int(windowSize.width)),\(Int(windowSize.height))",
-            "--start-fullscreen",
-            "--no-first-run",
-        ]
-
-        guard runCleanOpen(arguments: args) else {
-            return .failed(message: tr("Could not open Brave in YouTube TV mode.", "No se pudo abrir Brave en modo YouTube TV."))
-        }
-
-        focusRestoreTask?.cancel()
-        lastLaunchedExternalBundleID = Self.braveBundleID
-        onPrepareExternalWindow?(Self.braveBundleID, forceFullScreen)
-        return .launched(
-            message: tr(
-                "Opening YouTube TV in Brave (AdBlock Shields) · \(buttonName(.home)) to return",
-                "Abriendo YouTube TV en Brave (AdBlock Shields) · \(buttonName(.home)) para volver"
-            )
-        )
     }
 
     /// YouTube engine 3: VacuumTube (Electron + AdBlock + SponsorBlock + DeArrow).

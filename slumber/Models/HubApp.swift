@@ -100,7 +100,11 @@ struct HubAppItem: Identifiable, Sendable, Equatable {
         ),
     ]
 
-    static func combinedItems(customApps: [CustomHubApp]) -> [HubAppItem] {
+    static let kodiID = "kodi"
+    nonisolated static let kodiBundleID = "org.xbmc.kodi"
+
+    /// `kodiPath`: where Kodi is installed, if it is. Its tile only exists then, since Slumber never installs it.
+    static func combinedItems(customApps: [CustomHubApp], kodiPath: String? = nil) -> [HubAppItem] {
         var result = builtInItems
 let insertIndex = 5 // Insert user apps immediately after the main apps
         let mappedCustom = customApps
@@ -119,6 +123,14 @@ let insertIndex = 5 // Insert user apps immediately after the main apps
             )
         }
         result.insert(contentsOf: mappedCustom, at: min(insertIndex, result.count))
+        // Skipped when the user already added Kodi to the Hub by hand.
+        if let kodiPath, !customApps.contains(where: { $0.bundleIdentifier == kodiBundleID }) {
+            let kodi = CustomHubApp(id: kodiID, name: "Kodi", bundleIdentifier: kodiBundleID, appPath: kodiPath)
+            result.insert(
+                HubAppItem(id: kodiID, title: "Kodi", systemImage: "play.tv", accentIndex: 1, action: .launchCustomApp(kodi)),
+                at: min(insertIndex, result.count)
+            )
+        }
         return result
     }
 }

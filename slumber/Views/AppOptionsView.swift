@@ -175,8 +175,8 @@ struct AppOptionsView: View {
                     id: 0,
                     title: tr("YouTube Engine", "Motor de YouTube"),
                     subtitle: tr(
-                        "None come preinstalled · VacuumTube recommended; you can also install Integrated YouTube (0 MB) or Brave TV",
-                        "Ninguno viene instalado de fábrica · Recomendamos VacuumTube; también puedes instalar YouTube Integrado (0 MB) o Brave TV"
+                        "None come preinstalled · VacuumTube recommended; you can also install Integrated YouTube (0 MB)",
+                        "Ninguno viene instalado de fábrica · Recomendamos VacuumTube; también puedes instalar YouTube Integrado (0 MB)"
                     ),
                     systemImage: "cpu.fill",
                     trailingLabel: selectedEngineLabel,
@@ -413,21 +413,26 @@ struct AppOptionsView: View {
                         }
                     }
                 ),
-                AppOptionActionItem(
-                    id: 2,
-                    title: tr("Remove from Hub", "Quitar del Hub"),
-                    subtitle: tr(
-                        "Removes this shortcut from the main grid (does not uninstall the app from your Mac)",
-                        "Elimina este acceso directo del menú principal (no desinstala la app del Mac)"
-                    ),
-                    systemImage: "trash",
-                    trailingLabel: tr("Remove", "Quitar"),
-                    perform: {
-                        packageManager.removeCustomApp(id: customApp.id)
-                        onClose()
-                    }
-                ),
             ]
+            // Kodi's tile follows the installed app: it is removed from Packages.
+            if customApp.id != HubAppItem.kodiID {
+                result.append(
+                    AppOptionActionItem(
+                        id: 2,
+                        title: tr("Remove from Hub", "Quitar del Hub"),
+                        subtitle: tr(
+                            "Removes this shortcut from the main grid (does not uninstall the app from your Mac)",
+                            "Elimina este acceso directo del menú principal (no desinstala la app del Mac)"
+                        ),
+                        systemImage: "trash",
+                        trailingLabel: tr("Remove", "Quitar"),
+                        perform: {
+                            packageManager.removeCustomApp(id: customApp.id)
+                            onClose()
+                        }
+                    )
+                )
+            }
 
         default:
             result = [

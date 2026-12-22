@@ -470,7 +470,6 @@ struct SlumberTheme: Sendable {
 enum YouTubeEnginePreference: String, CaseIterable, Identifiable, Sendable {
     case vacuumTube = "vacuum_tube"
     case integrated = "integrated"
-    case braveTV = "brave_tv"
 
     var id: String { rawValue }
 
@@ -478,7 +477,6 @@ enum YouTubeEnginePreference: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .vacuumTube: tr("VacuumTube (Recommended · AdBlock + SponsorBlock)", "VacuumTube (Recomendado · AdBlock + SponsorBlock)")
         case .integrated: tr("Integrated YouTube (WKWebView Module · 0 MB)", "YouTube Integrado (Módulo WKWebView · 0 MB)")
-        case .braveTV: tr("Brave TV (Chromium + Shields)", "Brave TV (Chromium + Shields)")
         }
     }
 
@@ -486,15 +484,13 @@ enum YouTubeEnginePreference: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .vacuumTube: "VacuumTube"
         case .integrated: tr("Integrated", "Integrado")
-        case .braveTV: "Brave TV"
         }
     }
 
     var next: YouTubeEnginePreference {
         switch self {
         case .vacuumTube: .integrated
-        case .integrated: .braveTV
-        case .braveTV: .vacuumTube
+        case .integrated: .vacuumTube
         }
     }
 }

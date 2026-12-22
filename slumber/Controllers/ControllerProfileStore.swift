@@ -715,7 +715,7 @@ struct ControllerBindingScope: Identifiable, Equatable, Hashable, Sendable {
               bundleID != Bundle.main.bundleIdentifier else {
             return globalKey
         }
-        if bundleID == "com.brave.Browser" || bundleID.lowercased().contains("vacuumtube") {
+        if bundleID.lowercased().contains("vacuumtube") {
             return youtubeKey
         }
         if bundleID == infuseKey {

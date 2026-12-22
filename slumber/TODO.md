@@ -6,21 +6,14 @@
 > The two key apps that must work **10/10** are **YouTube** (with controller support and no ads) and **Infuse** (Plex playback at maximum 4K/HDR quality through Infuse).
 
 ## Immediate Priority — v1.0 Wrap-up & Validations
-- [ ] **Validate on Mac — Spontrol as a separate app and package removal (step 2, 2026-12-22):**
-  - **Open:** the Spontrol Hub tile opens `Spontrol.app`; without it, Slumber goes to Packages with the Spontrol row focused. B in Spontrol returns to the Slumber Hub.
-  - **Controller while Spontrol is in front:** View/Menu, R3 and per-app bindings do nothing in Slumber; Home returns to Slumber.
-  - **Quick Menu music widget:** shows the official Spotify app's song (first time macOS asks for Automation permission); previous, play/pause, next and ±10 s work.
-  - **Remove packages:** Packages → focused installed app → Menu button (or Delete key, or the trash button) → confirm → the app is in the Trash and the list and Hub update. Try VacuumTube, a running app, an app in a custom install folder and an App Store app (Infuse: should show it in Finder).
-- [ ] **Validate on Mac — Hub organizing (2026-12-22):** App Options no longer has Pin, Organize or Install/Remove Spontrol. While moving an app (hold A), Y pins it to its current slot or releases it: a pinned app does not move (arrows and mouse drag), other apps jump over it, and the pin badge only shows while organizing. A keeps the changes, B restores the previous order and pins. Apps that were pinned automatically by moving them to the top row are now locked: release them with Y.
-- [ ] **Publish the first Spontrol release** (`.zip` or `.dmg` of `Spontrol.app` on `github.com/111wad/Spontrol`): until then Packages cannot download it.
-  - **Later idea (Slumber side):** a shortcut compatible with **Steam Big Picture** (passthrough) to open the music widget mid-game without colliding with `Start`.
+- **Later idea (Spontrol + Slumber):** a shortcut compatible with **Steam Big Picture** (passthrough) to open the music widget mid-game without colliding with `Start`.
+- [ ] **Validate on Mac — v1.1.0:** install Kodi and another package from Packages (parallel download, cancel with Menu, install over an existing copy and into a custom folder); the Kodi tile appears only when installed and, with Kodi in front, only Home acts in Slumber; full screen on launch behaves; YouTube offers VacuumTube and Integrated only. No catalog package is a `.pkg` yet.
 - [ ] **Updates — publish the first GitHub release and test the installer:** create a release tagged `vX.Y.Z` (higher than the installed version) with a `.zip` of `slumber.app` (Release build, e.g. `ditto -c -k --keepParent slumber.app Slumber-X.Y.Z.zip`). Then, from a copy in `/Applications` (Xcode builds only open the release page), check: automatic and manual checks, the toast, download progress, the swap + relaunch, and the "Slumber updated to …" toast. Watch for macOS *App Management* blocking the swap if the release is signed with a different identity than the installed copy.
-- [ ] **Validate Slumber Screen on Mac (TV in *Extend* mode, MacBook kept as main display):** Slumber opens on the TV in *Automatic*; plugging/unplugging the TV moves the Hub; **Settings → Display & Scaling → Slumber Screen** cycles with A and ←→ and moves the Hub at once; the Quick Menu shows on the TV; YouTube (VacuumTube and Brave), Infuse, Plex HTPC, Spotify/Spotifast, custom apps and Steam Big Picture open on the TV, also when they were last left full screen on the MacBook, and with *Force Full Screen* off. Validated by the user on 2026-12-21 except Steam and a slow Plex. **Validated by the user on 2026-12-21:** Plex HTPC opens on the TV with a working controller (Control-latch fix) and Steam Big Picture opens on the TV (fast watcher). **Still to check:** Infuse/YouTube shortcuts after the key-posting change, and Steam with it already running (if it fails, read `~/Library/Logs/Slumber/slumber.log`, `[Steam]` lines); **Screens: Extend or Mirror** in both directions, and that Slumber stays usable after each switch.
 - [ ] **Validate on Mac — Slumber parts of the last Spontrol releases** (the Spotify parts moved to Spontrol's `TODO.md`):
   - **Pending validations on Mac (Spontrol v1.7.0 — new name + Hub icon):** the name *Spontrol* everywhere (Hub tile, App Options, Packages, detection modal); **Hub → Spontrol → Options → Hub Icon** cycles with A and ←→ only among Spontrol and the apps installed on the Mac (Spotify, Spotifast), the tile shows the real icon at once, the choice survives a relaunch and a JSON export/import, and after uninstalling the chosen app the tile goes back to Spontrol's own mark.
   - **Pending validations on Mac (button layout):** with a **DualSense / DualShock 4**, Automatic switches every hint to ✕ ○ □ △, L1/R1, L2/R2, Create (Share on DS4) / Options and back to Xbox when an Xbox or 8BitDo controller takes over (press any button on it); forcing Xbox / PlayStation in **Settings → System & Controllers → Button Layout** works and survives a relaunch and a JSON export/import; check the bottom bars of the Hub, Settings, Packages, Quick Menu, startup modals and controller settings, plus toasts like "Hold Create + Options to return".
   - **Pending validations on Mac (app icon):** the new icon in the Dock/Finder/Launchpad (macOS 27 may still frame legacy icons — if it does, build an Icon Composer `.icon`), and the new logo in the splash, Hub top bar and startup modal.
-- [ ] **YouTube (polish & testing):** none of the 3 options come preinstalled (VacuumTube recommended). Confirm whether a gray screen still appears on VacuumTube's first launch after a clean install, and test **Brave TV** later.
+- [ ] **YouTube (polish & testing):** none of the 3 options come preinstalled (VacuumTube recommended). Confirm whether a gray screen still appears on VacuumTube's first launch after a clean install.
 - **Infuse `R2 + ↓`:** left unassigned; can be configured in the Audio section of the Infuse profile (Infuse only has an official shortcut to cycle forward through audio tracks, not backward).
 - *(Upstream note for VacuumTube 2.1.1: its internal `Ctrl+O` menu in `settings/input.js` reads gamepad input even when `controller_support` is `false`; use mouse/keyboard inside it if double inputs occur.)*
 
@@ -34,11 +27,10 @@
 - **Future improvement — Infuse gyro mouse:** user tested the gyroscope and reported low control/precision. Revisit motion filtering, sensitivity, and deadzone before offering it again as a usable option; currently disabled by default.
 
 ### Advanced Package Manager (Speed, Formats & QoL)
-- [ ] **Prevent apps/packages from auto-updating because of Slumber:** make sure Slumber never triggers or allows automatic updates of installed apps/packages (disable built-in updaters when possible, pin installed versions, and only update when the user explicitly requests it), so that modified or patched installations are not overwritten behind the user's back.
-- [ ] **Improve download speed** in the future (multi-part/parallel downloads or faster mirrors).
-- [ ] **Support for command-based packages / non-ZIP installers** (e.g., `.pkg`, Homebrew casks, Chromium/Brave profiles with preinstalled uBlock Origin) alongside `.zip`/`.dmg`, while keeping automatic temp file cleanup bypassing Trash.
+- **Updaters inside other apps:** Slumber never installs or upgrades anything on its own, but Brave, Spotify, Steam and Plex keep their own updaters. Turning those off would change each app's settings; only if the user asks.
+- [ ] **Homebrew-only setups:** command-line casks, and Brave profiles with preinstalled uBlock Origin.
 - [ ] **Google account sign-in and cloud sync:** today settings move between Macs only with the manual JSON export/import (`schema v4`). Add sign-in with a Google account and design multi-Mac sync on top of it. iCloud Drive backup was removed on 2026-12-21.
-- [ ] **Expand initial detection list and test Brave:** currently covers YouTube (VacuumTube, Built-in, Brave TV), Music (Spontrol, Spotifast, official Spotify), Infuse, Plex HTPC, and Steam; add more apps later.
+- [ ] **Expand initial detection list:** currently covers Kodi, YouTube (VacuumTube, Built-in), Music (Spontrol, Spotifast, official Spotify), Infuse, Plex HTPC, and Steam; add more apps later.
 - [ ] Automatic update detection for more catalog apps without full-disk scanning, plus new living-room packages (Jellyfin Media Player, Moonlight, RetroArch / EmulationStation) with source and size preview.
 
 ### Future Apps & Integrations (Low Priority · After Spotify)
@@ -63,8 +55,11 @@
 - [ ] **Voice Gemini and ChatGPT** (voice assistant directly inside Slumber).
 - [ ] **8BitDo Software** (support/access to 8BitDo Ultimate Software).
 
+### Brave TV (removed in v1.1.0)
+- The user found it a poor alternative; it may come back. The code is in git history up to commit `5ec61c2`.
+
 ### Kodi Support
-- [ ] Add Kodi detection to the app scanner by checking its **Bundle Identifier** or `/Applications/Kodi.app`, then show it in the launcher as a media center. The key integration is a **passthrough mode** that monitors the foreground app through `NSWorkspace.shared.frontmostApplication`: while Kodi is active, Slumber should automatically pause its mouse and keyboard emulation so it does not interfere with Kodi's native controller support, matching the behavior used with Steam Big Picture.
+- **In Packages since v1.1.0** (official app from the `kodi` Homebrew cask). Validated by the user on 2026-12-22: controller and app work well.
 - **Future improvement:** evaluate connecting to Kodi's local JSON-RPC API to show recently watched movies or TV shows directly in Slumber.
 
 ### Cover Art Pack System

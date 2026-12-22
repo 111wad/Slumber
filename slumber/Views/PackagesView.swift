@@ -5,9 +5,9 @@ enum PackagesFocusItem: Equatable, Hashable, Sendable {
     case checkUpdates
     case scanSupportedApps
     case plexHTPCPackage
+    case kodiPackage
     case vacuumTubePackage
     case youtubePackage
-    case braveTVPackage
     case spontrolPackage
     case spotifastPackage
     case spotifyOfficialPackage
@@ -18,8 +18,8 @@ enum PackagesFocusItem: Equatable, Hashable, Sendable {
     var packageID: ManagedPackageID? {
         switch self {
         case .plexHTPCPackage: .plexHTPC
+        case .kodiPackage: .kodi
         case .vacuumTubePackage: .vacuumTube
-        case .braveTVPackage: .braveTV
         case .spontrolPackage: .spontrol
         case .spotifastPackage: .spotifast
         case .spotifyOfficialPackage: .spotifyOfficial
@@ -160,6 +160,11 @@ struct PackagesView: View {
                         .font(.system(size: 12.5, weight: .bold, design: .monospaced))
                         .foregroundStyle(theme.accentPrimary)
                 }
+
+                if packageManager.canCancelDownload {
+                    ConsoleKeycapHint(button: .menu, label: tr("Cancel", "Cancelar"), theme: theme)
+                        .onTapGesture { packageManager.cancelDownload() }
+                }
             }
 
             if let progress = packageManager.downloadProgress {
@@ -264,12 +269,6 @@ struct PackagesView: View {
             tr("Download", "Descargar")
         }
 
-        let braveBadge: String = if let version = packageManager.installedBraveVersion {
-            tr("Detected · v\(version)", "Detectado · v\(version)")
-        } else {
-            tr("Download", "Descargar")
-        }
-
         let spotifastBadge: String = if let update = packageManager.availableUpdates[.spotifast] {
             tr("Update v\(update)", "Actualizar v\(update)")
         } else if let version = packageManager.installedSpotifastVersion {
@@ -320,6 +319,29 @@ struct PackagesView: View {
             .id(PackagesFocusItem.plexHTPCPackage)
 
             packageRow(
+                title: tr("Kodi (Media Center)", "Kodi (Centro multimedia)"),
+                subtitle: packageManager.installedKodiVersion != nil
+                    ? tr(
+                        "Detected on your Mac · It has its own tile on the Hub",
+                        "Detectado en tu Mac · Tiene su propio mosaico en el Hub"
+                    )
+                    : tr(
+                        "Not preinstalled · Open-source media center with gamepad support, from kodi.tv",
+                        "No viene preinstalado · Centro multimedia libre con soporte de mando, de kodi.tv"
+                    ),
+                systemImage: "play.tv",
+                iconImage: launcher.icon(forBundleIDs: [HubAppItem.kodiBundleID], appBundleName: "Kodi.app"),
+                brandColor: Color(hex: 0x17B2E7),
+                badge: packageManager.availableUpdates[.kodi].map { tr("Update v\($0)", "Actualizar v\($0)") }
+                    ?? packageManager.installedKodiVersion.map { tr("Installed · v\($0)", "Instalado · v\($0)") }
+                    ?? tr("Download", "Descargar"),
+                focusTarget: .kodiPackage
+            ) {
+                Task { await packageManager.preparePackage(.kodi) }
+            }
+            .id(PackagesFocusItem.kodiPackage)
+
+            packageRow(
                 title: tr("VacuumTube (Recommended · YouTube + AdBlock)", "VacuumTube (Recomendado · YouTube + AdBlock)"),
                 subtitle: packageManager.installedVacuumTubeVersion != nil
                     ? tr(
@@ -359,27 +381,6 @@ struct PackagesView: View {
                 Task { await packageManager.preparePackage(.youtubeTV) }
             }
             .id(PackagesFocusItem.youtubePackage)
-
-            packageRow(
-                title: "Brave TV (Brave Browser + Shields)",
-                subtitle: packageManager.installedBraveVersion != nil
-                    ? tr(
-                        "Detected on your Mac · Launches in YouTube TV mode with Shields and an isolated profile",
-                        "Detectado en tu Mac · Se lanza en modo YouTube TV con Shields y perfil aislado"
-                    )
-                    : tr(
-                        "Not preinstalled · Install official Brave Browser ARM64 to run YouTube TV with Shields",
-                        "No viene preinstalado · Instala Brave Browser ARM64 oficial para usar YouTube TV con Shields"
-                    ),
-                systemImage: "shield.lefthalf.filled",
-                iconImage: launcher.icon(forBundleIDs: [AppLauncherService.braveBundleID], appBundleName: "Brave Browser.app"),
-                brandColor: Color(hex: 0xFB542B),
-                badge: braveBadge,
-                focusTarget: .braveTVPackage
-            ) {
-                Task { await packageManager.preparePackage(.braveTV) }
-            }
-            .id(PackagesFocusItem.braveTVPackage)
 
             packageRow(
                 title: tr("Spontrol for Spotify (Recommended · Free & Premium)", "Spontrol para Spotify (Recomendado · Free y Premium)"),

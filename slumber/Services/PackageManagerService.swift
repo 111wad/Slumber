@@ -8,12 +8,12 @@ enum ManagedPackageID: String, CaseIterable, Identifiable, Sendable {
     case plexMediaServer
     case youtubeTV
     case vacuumTube
-    case braveTV
     case spontrol
     case spotifast
     case spotifyOfficial
     case infuse
     case steam
+    case kodi
 
     var id: String { rawValue }
 }
@@ -59,6 +59,8 @@ struct PendingPackageConfirmation: Identifiable, Sendable, Equatable {
     let destinationNote: String
     let downloadURL: URL?
     let installKind: PackageInstallKind
+    /// Checked against the download when the source publishes it.
+    var sha256: String? = nil
 }
 
 struct PlexLibrarySection: Identifiable, Sendable, Equatable {
@@ -84,103 +86,6 @@ struct PlexLibrarySection: Identifiable, Sendable, Equatable {
         case "artist": tr("\(itemCount) artists", "\(itemCount) artistas")
         default: tr("\(itemCount) items", "\(itemCount) elementos")
         }
-    }
-}
-
-/// Native downloader using URLSessionDownloadTask (streams directly to disk at maximum speed, without timeouts).
-/// Also used by `SlumberUpdateService` to download Slumber releases.
-final class NativeFileDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-    private let destinationURL: URL
-    private let onProgress: @Sendable (Double, Int64, Int64, Double) -> Void
-    private var continuation: CheckedContinuation<URL, Error>?
-    private var session: URLSession?
-    private var lastSampleTime: CFAbsoluteTime = 0
-    private var lastSampleBytes: Int64 = 0
-
-    init(
-        destinationURL: URL,
-        onProgress: @escaping @Sendable (Double, Int64, Int64, Double) -> Void
-    ) {
-        self.destinationURL = destinationURL
-        self.onProgress = onProgress
-        super.init()
-    }
-
-    func start(from url: URL) async throws -> URL {
-        try await withCheckedThrowingContinuation { continuation in
-            self.continuation = continuation
-            self.lastSampleTime = CFAbsoluteTimeGetCurrent()
-            self.lastSampleBytes = 0
-
-            let config = URLSessionConfiguration.default
-            config.timeoutIntervalForRequest = 120
-            config.timeoutIntervalForResource = 1800
-            config.waitsForConnectivity = true
-
-            let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
-            self.session = session
-            let task = session.downloadTask(with: url)
-            task.resume()
-        }
-    }
-
-    func urlSession(
-        _ session: URLSession,
-        downloadTask: URLSessionDownloadTask,
-        didWriteData bytesWritten: Int64,
-        totalBytesWritten: Int64,
-        totalBytesExpectedToWrite: Int64
-    ) {
-        let now = CFAbsoluteTimeGetCurrent()
-        let elapsed = now - lastSampleTime
-        guard elapsed >= 0.25 || totalBytesWritten == totalBytesExpectedToWrite else { return }
-
-        let deltaBytes = max(0, totalBytesWritten - lastSampleBytes)
-        let bytesPerSecond = elapsed > 0 ? Double(deltaBytes) / elapsed : 0
-        let progress = totalBytesExpectedToWrite > 0
-            ? min(1.0, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite))
-            : 0
-
-        lastSampleTime = now
-        lastSampleBytes = totalBytesWritten
-        onProgress(progress, totalBytesWritten, totalBytesExpectedToWrite, bytesPerSecond)
-    }
-
-    func urlSession(
-        _ session: URLSession,
-        downloadTask: URLSessionDownloadTask,
-        didFinishDownloadingTo location: URL
-    ) {
-        do {
-            if let http = downloadTask.response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                throw NSError(
-                    domain: "SlumberDownloader",
-                    code: http.statusCode,
-                    userInfo: [NSLocalizedDescriptionKey: tr("Server responded with HTTP error \(http.statusCode).", "El servidor respondió con error HTTP \(http.statusCode).")]
-                )
-            }
-            if FileManager.default.fileExists(atPath: destinationURL.path) {
-                try FileManager.default.removeItem(at: destinationURL)
-            }
-            try FileManager.default.moveItem(at: location, to: destinationURL)
-            finish(with: .success(destinationURL))
-        } catch {
-            finish(with: .failure(error))
-        }
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        if let error {
-            finish(with: .failure(error))
-        }
-    }
-
-    private func finish(with result: Result<URL, Error>) {
-        guard let continuation else { return }
-        self.continuation = nil
-        session?.finishTasksAndInvalidate()
-        session = nil
-        continuation.resume(with: result)
     }
 }
 
@@ -224,12 +129,13 @@ final class PackageManagerService {
     var installedPlexHTPCVersion: String?
     var installedPlexServerVersion: String?
     var installedVacuumTubeVersion: String?
-    var installedBraveVersion: String?
     var installedSpotifastVersion: String?
     var installedSpotifyOfficialVersion: String?
     var installedInfuseVersion: String?
     var installedSteamVersion: String?
     var installedSpontrolVersion: String?
+    var installedKodiVersion: String?
+    var installedKodiPath: String?
     var isIntegratedYouTubeInstalled: Bool = false
     var isPlexDesktopInstalled: Bool = false
     var isPlexServerRunning: Bool = false
@@ -267,9 +173,12 @@ final class PackageManagerService {
     var busyStatusText: String = ""
     var downloadProgress: Double?
     var downloadSpeedText: String?
+    /// `true` while a package is downloading: the only step that can be stopped safely.
+    var canCancelDownload: Bool = false
     var statusBanner: String?
     var pendingConfirmation: PendingPackageConfirmation?
 
+    @ObservationIgnored private var downloadTask: Task<URL, Error>?
     @ObservationIgnored var onAppsChanged: (() -> Void)?
     @ObservationIgnored var onIntegratedYouTubeChanged: ((Bool) -> Void)?
     @ObservationIgnored var onPackageInstalled: ((ManagedPackageID) -> Void)?
@@ -278,6 +187,7 @@ final class PackageManagerService {
         lastSeenAppVersion = UserDefaults.standard.string(forKey: Self.lastSeenAppVersionKey)
         loadCustomApps()
         refreshLocalStatus()
+        Self.removeLeftoverDownloads()
     }
 
     /// Only the very first launch searches for apps and updates on its own; every later search is ordered
@@ -291,12 +201,13 @@ final class PackageManagerService {
         let plexServer: String?
         let plexDesktop: Bool
         let vacuumTube: String?
-        let brave: String?
         let spotifast: String?
         let spotifyOfficial: String?
         let infuse: String?
         let steam: String?
         let spontrol: String?
+        let kodiPath: String?
+        let kodi: String?
         let isPlexServerRunning: Bool
     }
 
@@ -316,11 +227,6 @@ final class PackageManagerService {
         ).map { !$0.path.contains("/.Trash/") } ?? false
         let vacuumTube = AppLauncherService.resolvedVacuumTubeAppURL(customInstallDirectory: customDir)
             .flatMap { installedVersion(atAppPath: $0.path) }
-        let brave = AppLauncherService.resolvedAppURL(
-            bundleIDs: [AppLauncherService.braveBundleID],
-            appBundleName: "Brave Browser.app",
-            customInstallDirectory: customDir
-        ).flatMap { installedVersion(atAppPath: $0.path) }
         let spotifast = AppLauncherService.resolvedAppURL(
             bundleIDs: [AppLauncherService.spotifastBundleID],
             appBundleName: "Spotifast.app",
@@ -346,6 +252,14 @@ final class PackageManagerService {
             appBundleName: "Spontrol.app",
             customInstallDirectory: customDir
         ).flatMap { installedVersion(atAppPath: $0.path) }
+        let kodiURL = AppLauncherService.resolvedAppURL(
+            bundleIDs: [HubAppItem.kodiBundleID],
+            appBundleName: "Kodi.app",
+            customInstallDirectory: customDir
+        )
+        // Kodi writes its version as "21.3." in the bundle.
+        let kodi = kodiURL.flatMap { installedVersion(atAppPath: $0.path) }?
+            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
         let serverRunning = !NSRunningApplication.runningApplications(
             withBundleIdentifier: AppLauncherService.plexServerBundleID
         ).isEmpty
@@ -354,12 +268,13 @@ final class PackageManagerService {
             plexServer: plexServer,
             plexDesktop: plexDesktop,
             vacuumTube: vacuumTube,
-            brave: brave,
             spotifast: spotifast,
             spotifyOfficial: spotifyOfficial,
             infuse: infuse,
             steam: steam,
             spontrol: spontrol,
+            kodiPath: kodiURL?.path,
+            kodi: kodi,
             isPlexServerRunning: serverRunning
         )
     }
@@ -370,12 +285,13 @@ final class PackageManagerService {
         if installedPlexServerVersion != snapshot.plexServer { installedPlexServerVersion = snapshot.plexServer; changed = true }
         if isPlexDesktopInstalled != snapshot.plexDesktop { isPlexDesktopInstalled = snapshot.plexDesktop; changed = true }
         if installedVacuumTubeVersion != snapshot.vacuumTube { installedVacuumTubeVersion = snapshot.vacuumTube; changed = true }
-        if installedBraveVersion != snapshot.brave { installedBraveVersion = snapshot.brave; changed = true }
         if installedSpotifastVersion != snapshot.spotifast { installedSpotifastVersion = snapshot.spotifast; changed = true }
         if installedSpotifyOfficialVersion != snapshot.spotifyOfficial { installedSpotifyOfficialVersion = snapshot.spotifyOfficial; changed = true }
         if installedInfuseVersion != snapshot.infuse { installedInfuseVersion = snapshot.infuse; changed = true }
         if installedSteamVersion != snapshot.steam { installedSteamVersion = snapshot.steam; changed = true }
         if installedSpontrolVersion != snapshot.spontrol { installedSpontrolVersion = snapshot.spontrol; changed = true }
+        if installedKodiVersion != snapshot.kodi { installedKodiVersion = snapshot.kodi; changed = true }
+        if installedKodiPath != snapshot.kodiPath { installedKodiPath = snapshot.kodiPath; changed = true }
         if isPlexServerRunning != snapshot.isPlexServerRunning { isPlexServerRunning = snapshot.isPlexServerRunning; changed = true }
         if changed && (!initialScanEntries.isEmpty || isShowingDetectionModal) {
             rebuildSupportedAppsScanEntries()
@@ -551,15 +467,15 @@ final class PackageManagerService {
                 version: nil
             ),
             SupportedAppScanEntry(
-                id: ManagedPackageID.braveTV.rawValue,
-                packageID: .braveTV,
-                group: .youtube,
-                name: "Brave TV",
-                detail: tr("Brave Browser in YouTube TV mode with Shields", "Brave Browser en modo YouTube TV con Shields"),
-                isInstalled: installedBraveVersion != nil,
+                id: ManagedPackageID.kodi.rawValue,
+                packageID: .kodi,
+                group: .apps,
+                name: "Kodi",
+                detail: tr("Open-source media center with gamepad support", "Centro multimedia libre con soporte de mando"),
+                isInstalled: installedKodiVersion != nil,
                 isRecommended: false,
                 isExternalStore: false,
-                version: installedBraveVersion
+                version: installedKodiVersion
             ),
             SupportedAppScanEntry(
                 id: ManagedPackageID.spontrol.rawValue,
@@ -684,6 +600,12 @@ final class PackageManagerService {
             foundUpdates[.spontrol] = release.version
         }
 
+        if let localKodi = installedKodiVersion,
+           let cask = await HomebrewCask.fetch("kodi"),
+           Self.isRemoteVersionNewer(remote: Self.kodiVersion(cask), local: localKodi) {
+            foundUpdates[.kodi] = Self.kodiVersion(cask)
+        }
+
         availableUpdates = foundUpdates
 
         if foundUpdates.isEmpty {
@@ -694,13 +616,13 @@ final class PackageManagerService {
                 case .plexHTPC: "Plex HTPC"
                 case .plexMediaServer: "Plex Media Server"
                 case .vacuumTube: "VacuumTube"
-                case .braveTV: "Brave Browser"
                 case .spontrol: "Spontrol"
                 case .spotifast: "Spotifast"
                 case .spotifyOfficial: "Spotify"
                 case .infuse: "Infuse"
                 case .steam: "Steam"
                 case .youtubeTV: "YouTube TV"
+                case .kodi: "Kodi"
                 }
             }.sorted()
             statusBanner = tr("Updates available: \(names.joined(separator: ", ")).", "Actualizaciones disponibles: \(names.joined(separator: ", ")).")
@@ -741,9 +663,9 @@ final class PackageManagerService {
             busyStatusText = tr("Checking latest ARM64 VacuumTube release on GitHub…", "Consultando última versión ARM64 de VacuumTube en GitHub…")
             await prepareVacuumTubeRelease()
 
-        case .braveTV:
-            busyStatusText = tr("Checking official ARM64 Brave Browser installer…", "Consultando instalador oficial ARM64 de Brave Browser…")
-            await prepareBraveRelease()
+        case .kodi:
+            busyStatusText = tr("Checking latest official Kodi release…", "Consultando última versión oficial de Kodi…")
+            await prepareKodiRelease()
 
         case .spontrol:
             busyStatusText = tr("Checking latest Spontrol release on GitHub…", "Consultando última versión de Spontrol en GitHub…")
@@ -810,7 +732,7 @@ final class PackageManagerService {
                     packageID: .youtubeTV,
                     title: tr("Disable Integrated YouTube", "Desactivar YouTube Integrado"),
                     version: tr("Slumber web module", "Módulo web de Slumber"),
-                    summary: tr("Disables the Integrated YouTube engine (WKWebView). You can re-enable it here anytime or use VacuumTube / Brave TV.", "Desactiva el motor YouTube Integrado (WKWebView). Podrás volver a instalarlo aquí cuando quieras o usar VacuumTube / Brave TV."),
+                    summary: tr("Disables the Integrated YouTube engine (WKWebView). You can re-enable it here anytime or use VacuumTube.", "Desactiva el motor YouTube Integrado (WKWebView). Podrás volver a instalarlo aquí cuando quieras o usar VacuumTube."),
                     sourceName: tr("Optional Slumber module", "Módulo opcional de Slumber"),
                     sizeText: "0 MB",
                     destinationNote: tr("Local Slumber preference", "Preferencia local de Slumber"),
@@ -862,12 +784,12 @@ final class PackageManagerService {
                 packageID: confirmation.packageID,
                 title: confirmation.title,
                 targetAppName: targetAppName,
-                quitBundleIDFirst: quitBundleID
+                quitBundleIDFirst: quitBundleID,
+                sha256: confirmation.sha256
             )
             refreshLocalStatus()
             let succeeded: Bool = switch confirmation.packageID {
             case .vacuumTube: installedVacuumTubeVersion != nil
-            case .braveTV: installedBraveVersion != nil
             case .spontrol: installedSpontrolVersion != nil
             case .spotifast: installedSpotifastVersion != nil
             case .spotifyOfficial: installedSpotifyOfficialVersion != nil
@@ -876,6 +798,7 @@ final class PackageManagerService {
             case .infuse: installedInfuseVersion != nil
             case .plexMediaServer: installedPlexServerVersion != nil
             case .youtubeTV: isIntegratedYouTubeInstalled
+            case .kodi: installedKodiVersion != nil
             }
             if succeeded {
                 onPackageInstalled?(confirmation.packageID)
@@ -896,13 +819,13 @@ final class PackageManagerService {
         case .plexHTPC: app(AppLauncherService.plexHTPCBundleID, "Plex HTPC.app")
         case .plexMediaServer: app(AppLauncherService.plexServerBundleID, "Plex Media Server.app")
         case .vacuumTube: AppLauncherService.resolvedVacuumTubeAppURL(customInstallDirectory: customDir)
-        case .braveTV: app(AppLauncherService.braveBundleID, "Brave Browser.app")
         case .spontrol: app(AppLauncherService.spontrolBundleID, "Spontrol.app")
         case .spotifast: app(AppLauncherService.spotifastBundleID, "Spotifast.app")
         case .spotifyOfficial: app(AppLauncherService.spotifyBundleID, "Spotify.app")
         case .infuse: app("com.firecore.infuse", "Infuse.app")
         case .steam: app("com.valvesoftware.steam", "Steam.app")
         case .youtubeTV: nil
+        case .kodi: app(HubAppItem.kodiBundleID, "Kodi.app")
         }
         guard let url else { return nil }
         let folders = ["/Applications", NSHomeDirectory() + "/Applications", customDir].compactMap { $0 }
@@ -916,8 +839,6 @@ final class PackageManagerService {
         let note: String = switch packageID {
         case .steam:
             tr("Your downloaded games stay in your Library folder.", "Tus juegos descargados se quedan en la carpeta Biblioteca.")
-        case .braveTV:
-            tr("This is also your Brave web browser. Bookmarks and settings are kept.", "Es también tu navegador Brave. Se conservan marcadores y ajustes.")
         default:
             tr("Settings and accounts are kept, in case you install it again.", "Se conservan ajustes y cuentas por si la vuelves a instalar.")
         }
@@ -1213,7 +1134,13 @@ final class PackageManagerService {
         return (valid.count, skipped)
     }
 
-    private func fetchSpotifastRelease() async -> (version: String, url: URL, sizeBytes: Int64?)? {
+    /// GitHub reports release assets as "sha256:<hex>".
+    private static func githubDigest(_ asset: [String: Any]) -> String? {
+        guard let digest = asset["digest"] as? String, digest.hasPrefix("sha256:") else { return nil }
+        return String(digest.dropFirst("sha256:".count))
+    }
+
+    private func fetchSpotifastRelease() async -> (version: String, url: URL, sizeBytes: Int64?, sha256: String?)? {
         guard let apiURL = URL(string: "https://api.github.com/repos/crmne/spotifast/releases/latest") else {
             return nil
         }
@@ -1245,10 +1172,10 @@ final class PackageManagerService {
             return nil
         }
         let sizeBytes = (asset["size"] as? NSNumber)?.int64Value
-        return (version: tag, url: url, sizeBytes: sizeBytes)
+        return (version: tag, url: url, sizeBytes: sizeBytes, sha256: Self.githubDigest(asset))
     }
 
-    private func fetchSpontrolRelease() async -> (version: String, url: URL, sizeBytes: Int64?)? {
+    private func fetchSpontrolRelease() async -> (version: String, url: URL, sizeBytes: Int64?, sha256: String?)? {
         guard let apiURL = URL(string: "https://api.github.com/repos/111wad/Spontrol/releases/latest") else {
             return nil
         }
@@ -1270,7 +1197,7 @@ final class PackageManagerService {
               let url = URL(string: urlString) else {
             return nil
         }
-        return (tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV")), url, (asset["size"] as? NSNumber)?.int64Value)
+        return (tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV")), url, (asset["size"] as? NSNumber)?.int64Value, Self.githubDigest(asset))
     }
 
     private func prepareSpontrolRelease() async {
@@ -1293,7 +1220,8 @@ final class PackageManagerService {
             sizeText: sizeText,
             destinationNote: destinationPath(forAppName: "Spontrol.app"),
             downloadURL: release.url,
-            installKind: .directArchiveInstall(targetAppName: "Spontrol.app", quitBundleIDFirst: AppLauncherService.spontrolBundleID)
+            installKind: .directArchiveInstall(targetAppName: "Spontrol.app", quitBundleIDFirst: AppLauncherService.spontrolBundleID),
+            sha256: release.sha256
         )
     }
 
@@ -1320,7 +1248,8 @@ final class PackageManagerService {
                 installKind: .directArchiveInstall(
                     targetAppName: "Spotifast.app",
                     quitBundleIDFirst: AppLauncherService.spotifastBundleID
-                )
+                ),
+                sha256: release.sha256
             )
             return
         }
@@ -1339,64 +1268,30 @@ final class PackageManagerService {
         )
     }
 
-    private func prepareBraveRelease() async {
-        let fallbackURL = URL(string: "https://brave.com/download/")!
-        if let caskURL = URL(string: "https://formulae.brew.sh/api/cask/brave-browser.json"),
-           let (data, _) = try? await URLSession.shared.data(from: caskURL),
-           let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            let rawVersion = (root["version"] as? String) ?? "latest"
-            let cleanVersion = rawVersion.split(separator: ",").first.map(String.init) ?? rawVersion
+    /// The cask calls it "21.3-Omega"; the app itself only says 21.3.
+    private static func kodiVersion(_ cask: HomebrewCask) -> String {
+        cask.version.split(separator: "-").first.map(String.init) ?? cask.version
+    }
 
-            var arm64URLString: String?
-            if let rootURL = root["url"] as? String,
-               rootURL.lowercased().contains("arm64"),
-               rootURL.lowercased().hasSuffix(".dmg") {
-                arm64URLString = rootURL
-            } else if let variations = root["variations"] as? [String: Any] {
-                for (key, value) in variations where key.lowercased().contains("arm64") {
-                    if let dict = value as? [String: Any],
-                       let urlStr = dict["url"] as? String,
-                       urlStr.lowercased().contains("arm64"),
-                       urlStr.lowercased().hasSuffix(".dmg") {
-                        arm64URLString = urlStr
-                        break
-                    }
-                }
-            }
-
-            if let arm64URLString, let dmgURL = URL(string: arm64URLString) {
-                let sizeText = await fetchRemoteSizeString(for: dmgURL) ?? tr("Unknown size", "Tamaño desconocido")
-                let versionLabel = installedBraveVersion.map { tr("v\(cleanVersion) (installed: v\($0))", "v\(cleanVersion) (instalada: v\($0))") } ?? "v\(cleanVersion)"
-                pendingConfirmation = PendingPackageConfirmation(
-                    id: "brave-\(cleanVersion)",
-                    packageID: .braveTV,
-                    title: "Brave Browser (Brave TV)",
-                    version: versionLabel,
-                    summary: tr("Installs official ARM64 Brave to launch YouTube TV in app mode with Brave Shields and an isolated Slumber profile.", "Instala Brave ARM64 oficial para lanzar YouTube TV en modo app con Brave Shields y perfil aislado de Slumber."),
-                    sourceName: dmgURL.host ?? "brave.com",
-                    sizeText: sizeText,
-                    destinationNote: destinationPath(forAppName: "Brave Browser.app"),
-                    downloadURL: dmgURL,
-                    installKind: .directArchiveInstall(
-                        targetAppName: "Brave Browser.app",
-                        quitBundleIDFirst: AppLauncherService.braveBundleID
-                    )
-                )
-                return
-            }
+    private func prepareKodiRelease() async {
+        guard let cask = await HomebrewCask.fetch("kodi") else {
+            statusBanner = tr("Could not fetch the official Kodi download.", "No se pudo consultar la descarga oficial de Kodi.")
+            return
         }
-
+        let version = Self.kodiVersion(cask)
+        let sizeText = await fetchRemoteSizeString(for: cask.url) ?? tr("Unknown size", "Tamaño desconocido")
         pendingConfirmation = PendingPackageConfirmation(
-            id: "brave-web",
-            packageID: .braveTV,
-            title: "Brave Browser (Brave TV)",
-            version: installedBraveVersion.map { tr("Installed v\($0) · Open official site", "Instalada v\($0) · Abrir web oficial") } ?? tr("Official macOS download", "Descarga oficial macOS"),
-            summary: tr("Opens the official Brave download page to install it into /Applications.", "Abre la página oficial de Brave para descargarlo e instalarlo en /Applications."),
-            sourceName: "brave.com",
-            sizeText: tr("~180 MB (per official site)", "~180 MB (según web oficial)"),
-            destinationNote: "/Applications/Brave Browser.app",
-            downloadURL: nil,
-            installKind: .openExternalURL(fallbackURL)
+            id: "kodi-\(version)",
+            packageID: .kodi,
+            title: "Kodi",
+            version: installedKodiVersion.map { tr("v\(version) (installed: v\($0))", "v\(version) (instalada: v\($0))") } ?? "v\(version)",
+            summary: tr("Open-source media center for your own films, series and music. It reads the controller itself.", "Centro multimedia libre para tus películas, series y música. Maneja el mando él mismo."),
+            sourceName: "kodi.tv",
+            sizeText: sizeText,
+            destinationNote: destinationPath(forAppName: "Kodi.app"),
+            downloadURL: cask.url,
+            installKind: .directArchiveInstall(targetAppName: "Kodi.app", quitBundleIDFirst: HubAppItem.kodiBundleID),
+            sha256: cask.sha256
         )
     }
 
@@ -1404,19 +1299,9 @@ final class PackageManagerService {
 
     /// Gets the official direct Plex HTPC URL (`downloads.plex.tv/htpc/.../PlexHTPC-...-universal.zip`),
     /// avoiding confusion with `7.json` (which points to Plex desktop).
-    private func fetchPlexHTPCRelease() async -> (version: String, url: URL)? {
-        guard let caskURL = URL(string: "https://formulae.brew.sh/api/cask/plex-htpc.json"),
-              let (data, _) = try? await URLSession.shared.data(from: caskURL),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let urlString = root["url"] as? String,
-              let url = URL(string: urlString),
-              urlString.lowercased().contains("htpc") else {
-            return nil
-        }
-
-        let rawVersion = (root["version"] as? String) ?? "latest"
-        let cleanVersion = rawVersion.split(separator: ",").first.map(String.init) ?? rawVersion
-        return (version: cleanVersion, url: url)
+    private func fetchPlexHTPCRelease() async -> HomebrewCask? {
+        guard let cask = await HomebrewCask.fetch("plex-htpc"), cask.url.path.lowercased().contains("htpc") else { return nil }
+        return cask
     }
 
     private func preparePlexHTPCRelease() async {
@@ -1445,11 +1330,12 @@ final class PackageManagerService {
             installKind: .directArchiveInstall(
                 targetAppName: "Plex HTPC.app",
                 quitBundleIDFirst: AppLauncherService.plexHTPCBundleID
-            )
+            ),
+            sha256: release.sha256
         )
     }
 
-    private func fetchVacuumTubeRelease() async -> (version: String, url: URL, sizeBytes: Int64?)? {
+    private func fetchVacuumTubeRelease() async -> (version: String, url: URL, sizeBytes: Int64?, sha256: String?)? {
         guard let apiURL = URL(string: "https://api.github.com/repos/shy1132/VacuumTube/releases/latest") else {
             return nil
         }
@@ -1490,7 +1376,7 @@ final class PackageManagerService {
         }
 
         let sizeBytes = (preferredAsset?["size"] as? NSNumber)?.int64Value
-        return (version: tag, url: url, sizeBytes: sizeBytes)
+        return (version: tag, url: url, sizeBytes: sizeBytes, sha256: preferredAsset.flatMap(Self.githubDigest))
     }
 
     private func prepareVacuumTubeRelease() async {
@@ -1525,7 +1411,8 @@ final class PackageManagerService {
                 targetAppName: "VacuumTube.app",
                 quitBundleIDFirst: AppLauncherService.resolvedVacuumTubeAppURL(customInstallDirectory: customInstallDirectoryPath)
                     .flatMap { Bundle(url: $0)?.bundleIdentifier } ?? AppLauncherService.vacuumTubeBundleID
-            )
+            ),
+            sha256: release.sha256
         )
     }
 
@@ -1578,7 +1465,8 @@ final class PackageManagerService {
         packageID: ManagedPackageID,
         title: String,
         targetAppName: String,
-        quitBundleIDFirst: String?
+        quitBundleIDFirst: String?,
+        sha256: String?
     ) async {
         isBusy = true
         downloadProgress = 0
@@ -1589,6 +1477,8 @@ final class PackageManagerService {
             .appendingPathComponent("slumber-pkg-\(UUID().uuidString)", isDirectory: true)
 
         defer {
+            canCancelDownload = false
+            downloadTask = nil
             try? FileManager.default.removeItem(at: tempRoot)
             isBusy = false
             busyStatusText = ""
@@ -1616,7 +1506,7 @@ final class PackageManagerService {
             let fileName = url.lastPathComponent.isEmpty ? "package.zip" : url.lastPathComponent
             let archiveURL = tempRoot.appendingPathComponent(fileName)
 
-            let downloader = NativeFileDownloader(destinationURL: archiveURL) { [weak self] progress, written, expected, bytesPerSec in
+            let downloader = NativeFileDownloader(destinationURL: archiveURL, expectedSHA256: sha256) { [weak self] progress, written, expected, bytesPerSec in
                 let mbPerSec = bytesPerSec / 1_048_576.0
                 let dlText = ByteCountFormatter.string(fromByteCount: written, countStyle: .file)
                 let speedText: String
@@ -1633,13 +1523,21 @@ final class PackageManagerService {
                 }
             }
 
-            _ = try await downloader.start(from: url)
+            let download = Task { try await downloader.start(from: url) }
+            downloadTask = download
+            canCancelDownload = true
+            _ = try await download.value
+            canCancelDownload = false
+            try Task.checkCancellation()
 
-            downloadProgress = 1.0
+            downloadProgress = nil
             downloadSpeedText = tr("Unpacking…", "Descomprimiendo…")
             let installDirPath = effectiveInstallDirectoryPath
-            busyStatusText = tr("Installing \(title) into \(installDirPath)…", "Instalando \(title) en \(installDirPath)…")
+            busyStatusText = tr("Installing \(title)…", "Instalando \(title)…")
 
+            let payload = try await PackageInstaller.unpack(archiveURL, in: tempRoot, preferredAppName: targetAppName)
+
+            // Only now, with the new version ready, close the running app.
             if let quitBundleIDFirst {
                 let running = NSRunningApplication.runningApplications(withBundleIdentifier: quitBundleIDFirst)
                 for app in running {
@@ -1650,127 +1548,49 @@ final class PackageManagerService {
                 }
             }
 
-            let extractedAppURL = try await Self.extractAppBundle(
-                from: archiveURL,
-                in: tempRoot,
-                preferredAppName: targetAppName
-            )
-
-            let destinationURL = effectiveInstallDirectoryURL.appendingPathComponent(extractedAppURL.lastPathComponent)
-            if FileManager.default.fileExists(atPath: destinationURL.path) {
-                try FileManager.default.removeItem(at: destinationURL)
+            switch payload {
+            case .app(let appURL):
+                _ = try await PackageInstaller.install(app: appURL, into: effectiveInstallDirectoryURL)
+                statusBanner = tr("\(title) installed successfully in \(installDirPath)!", "¡\(title) instalado correctamente en \(installDirPath)!")
+            case .installer(let packageURL):
+                downloadSpeedText = tr("Follow the steps in the macOS Installer window", "Sigue los pasos en la ventana del Instalador de macOS")
+                busyStatusText = tr("Waiting for Installer to close…", "Esperando a que cierres el Instalador…")
+                try await PackageInstaller.openInInstaller(packageURL)
+                statusBanner = tr("Installer closed.", "Instalador cerrado.")
             }
-            try await Self.runProcess("/usr/bin/ditto", arguments: [extractedAppURL.path, destinationURL.path])
 
             availableUpdates.removeValue(forKey: packageID)
             refreshLocalStatus()
             onAppsChanged?()
-            statusBanner = tr("\(title) installed successfully in \(installDirPath)!", "¡\(title) instalado correctamente en \(installDirPath)!")
+        } catch where error is CancellationError || (error as? URLError)?.code == .cancelled {
+            statusBanner = tr("Download cancelled.", "Descarga cancelada.")
         } catch {
             statusBanner = tr("Error installing \(title): \(error.localizedDescription)", "Error instalando \(title): \(error.localizedDescription)")
         }
     }
 
-    /// Extracts the `.app` from a `.zip` or `.dmg` into `tempRoot` (also used by `SlumberUpdateService`).
-    static func extractAppBundle(
-        from archiveURL: URL,
-        in tempRoot: URL,
-        preferredAppName: String
-    ) async throws -> URL {
-        let ext = archiveURL.pathExtension.lowercased()
+    func cancelDownload() {
+        guard canCancelDownload else { return }
+        downloadTask?.cancel()
+    }
 
-        if ext == "zip" {
-            let extractDir = tempRoot.appendingPathComponent("extracted", isDirectory: true)
-            try FileManager.default.createDirectory(at: extractDir, withIntermediateDirectories: true)
-            try await Self.runProcess("/usr/bin/ditto", arguments: ["-xk", archiveURL.path, extractDir.path])
-            if let app = Self.findAppBundle(in: extractDir, preferredName: preferredAppName) {
-                return app
-            }
+    /// Temporary folders left behind when Slumber quits in the middle of an install.
+    private nonisolated static func removeLeftoverDownloads() {
+        let temp = FileManager.default.temporaryDirectory
+        for url in (try? FileManager.default.contentsOfDirectory(at: temp, includingPropertiesForKeys: nil)) ?? []
+        where url.lastPathComponent.hasPrefix("slumber-pkg-") {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    /// Extracts the `.app` from a download (used by `SlumberUpdateService`).
+    static func extractAppBundle(from archiveURL: URL, in tempRoot: URL, preferredAppName: String) async throws -> URL {
+        guard case .app(let app) = try await PackageInstaller.unpack(archiveURL, in: tempRoot, preferredAppName: preferredAppName) else {
             throw NSError(domain: "SlumberPackages", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: tr("No .app bundle was found inside the ZIP archive.", "No se encontró ninguna app .app dentro del archivo ZIP.")
+                NSLocalizedDescriptionKey: tr("The download does not contain an app.", "La descarga no contiene ninguna app.")
             ])
         }
-
-        if ext == "dmg" {
-            let mountDir = tempRoot.appendingPathComponent("mount", isDirectory: true)
-            try FileManager.default.createDirectory(at: mountDir, withIntermediateDirectories: true)
-            try await Self.runProcess(
-                "/usr/bin/hdiutil",
-                arguments: ["attach", "-nobrowse", "-quiet", "-mountpoint", mountDir.path, archiveURL.path]
-            )
-            defer {
-                let detach = Process()
-                detach.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
-                detach.arguments = ["detach", "-quiet", mountDir.path]
-                try? detach.run()
-                detach.waitUntilExit()
-            }
-
-            guard let mountedApp = Self.findAppBundle(in: mountDir, preferredName: preferredAppName) else {
-                throw NSError(domain: "SlumberPackages", code: 2, userInfo: [
-                    NSLocalizedDescriptionKey: tr("No .app bundle was found inside the DMG image.", "No se encontró ninguna app .app dentro de la imagen DMG.")
-                ])
-            }
-
-            let stagedCopy = tempRoot.appendingPathComponent(mountedApp.lastPathComponent)
-            try await Self.runProcess("/usr/bin/ditto", arguments: [mountedApp.path, stagedCopy.path])
-            return stagedCopy
-        }
-
-        throw NSError(domain: "SlumberPackages", code: 3, userInfo: [
-            NSLocalizedDescriptionKey: tr("Unsupported package format (.\(ext)).", "Formato de paquete no soportado (.\(ext)).")
-        ])
-    }
-
-    static func findAppBundle(in directory: URL, preferredName: String, maxDepth: Int = 3) -> URL? {
-        guard maxDepth >= 0,
-              let entries = try? FileManager.default.contentsOfDirectory(
-                  at: directory,
-                  includingPropertiesForKeys: [.isDirectoryKey],
-                  options: [.skipsHiddenFiles]
-              ) else {
-            return nil
-        }
-
-        if let exact = entries.first(where: { $0.lastPathComponent.caseInsensitiveCompare(preferredName) == .orderedSame }) {
-            return exact
-        }
-        if let anyApp = entries.first(where: { $0.pathExtension.lowercased() == "app" }) {
-            return anyApp
-        }
-
-        guard maxDepth > 0 else { return nil }
-        for entry in entries {
-            let isDir = (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-            if isDir, let nested = Self.findAppBundle(in: entry, preferredName: preferredName, maxDepth: maxDepth - 1) {
-                return nested
-            }
-        }
-        return nil
-    }
-
-    static func runProcess(_ executablePath: String, arguments: [String]) async throws {
-        try await withCheckedThrowingContinuation { continuation in
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: executablePath)
-            process.arguments = arguments
-            process.terminationHandler = { finished in
-                if finished.terminationStatus == 0 {
-                    continuation.resume()
-                } else {
-                    continuation.resume(throwing: NSError(
-                        domain: "SlumberPackages",
-                        code: Int(finished.terminationStatus),
-                        userInfo: [NSLocalizedDescriptionKey: tr("Process \(executablePath) exited with code \(finished.terminationStatus).", "El proceso \(executablePath) devolvió código \(finished.terminationStatus).")]
-                    ))
-                }
-            }
-            do {
-                try process.run()
-            } catch {
-                continuation.resume(throwing: error)
-            }
-        }
+        return app
     }
 
     private func fetchRemoteSizeString(for url: URL) async -> String? {

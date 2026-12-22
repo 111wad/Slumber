@@ -19,6 +19,17 @@
 ## Hub organizing and pins (2026-12-22)
 - Hold A on a tile to move it; **Y** pins it to its current slot or releases it. Pinned apps never move and others flow around them (`UI/Theme.swift`: `orderedHubItems`, `toggleHubPin`, `moveHubItemToIndex`). The badge shows only while organizing. This replaces the earlier "pinned to the top Dock" behavior described below.
 
+## Downloads and installs (2026-12-22)
+- `Services/FileDownloader.swift`: parallel ranged download with per-part retry, size and SHA-256 verification, free-space check and cancel (Menu button on Packages); also used by Slumber's own updater.
+- `Services/PackageInstaller.swift`: `.zip`, `.dmg` and signed `.pkg` (opens macOS Installer); `HomebrewCask.fetch` reads the public catalogue, so Homebrew is not needed. A running app is closed only once the new version is ready, and the old copy is restored if the swap fails.
+- Nothing installs or upgrades without the user confirming it; automatic checks only notify.
+- Validated by the user on 2026-12-22: Spontrol as its own app with its first release, package removal, pinned apps and Slumber Screen on the TV.
+
+## v1.1.0 (2026-12-22)
+- **Brave TV removed** (engine, package and controller scope). Older entries that mention it are history.
+- **Kodi:** package from the `kodi` cask; `HubAppItem.combinedItems(customApps:kodiPath:)` adds its tile when installed; `AppLauncherService.ownControllerBundleIDs` (Spontrol, Kodi) keeps Slumber quiet while they are in front.
+- **Distribution:** GitHub release plus `brew install --cask 111wad/tap/slumber`. The cask is `auto_updates true`: updating stays a manual action in Settings.
+
 ## Modular Architecture
 - `App/`: entry point, main window, and SwiftUI coordinator.
 - `Controllers/`: GameController/HID input, profiles, settings, and 3D/radar views.

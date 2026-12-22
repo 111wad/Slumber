@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/platform-macOS%20(Apple%20Silicon)-000000?style=flat-square&logo=apple&logoColor=white" alt="macOS Apple Silicon" />
   <img src="https://img.shields.io/badge/Swift-SwiftUI%20%7C%20AppKit-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift & SwiftUI" />
   <img src="https://img.shields.io/badge/Graphics-Metal%20%26%20SceneKit-5E5CE6?style=flat-square" alt="Metal & SceneKit" />
-  <img src="https://img.shields.io/badge/version-1.0.0-2EA44F?style=flat-square" alt="Version 1.0.0" />
+  <img src="https://img.shields.io/badge/version-1.1.0-2EA44F?style=flat-square" alt="Version 1.1.0" />
 </p>
 
 </div>
@@ -40,10 +40,11 @@
 - **Smart Top Bar:** Live download progress (`%` and `MB/s`), connected gamepads, active personal audio output, event-driven MacBook battery status (including charge-limit detection), and live network speed indicator.
 
 ### Deep App Integrations & Built-in Package Manager
-- **YouTube TV:** Modular choice (nothing preinstalled by default) supporting **VacuumTube** (recommended, with automatic controller configuration), built-in WebKit YouTube TV (with AdBlock), or **Brave TV**.
+- **YouTube TV:** Modular choice (nothing preinstalled by default) supporting **VacuumTube** (recommended, with automatic controller configuration) or the built-in WebKit YouTube TV (with AdBlock).
 - **Infuse & Plex HTPC:** Dedicated per-app controller profiles, automatic fullscreen enforcement, Plex Media Server controls, library refresh, and 4K UI resolution inspection.
 - **[Spontrol](https://github.com/111wad/Spontrol) (optional companion app):** controller-first Spotify app, opened from its own Hub tile.
-- **Package Manager:** Native download, installation, removal (to the Trash), update detection, and custom install directory support (including external APFS/HFS+ drives) for living-room apps.
+- **Kodi (optional):** install it from Packages and it gets its own Hub tile; Slumber stays out of the way while Kodi reads the controller.
+- **Package Manager:** Downloads in parallel with checksum verification, installs `.zip`, `.dmg` and signed `.pkg`, removes to the Trash, detects updates, and custom install directory support (including external APFS/HFS+ drives) for living-room apps.
 
 ### Portable Configuration
 - **Full JSON Backup & Restore:** Export and import all themes, dock layout, custom apps, controller profiles/macros, and dark/light custom cover art (OAuth credentials are never exported and stay in macOS Keychain).
@@ -52,10 +53,20 @@
 
 ## Installation
 
-> [!WARNING]
-> The Slumber `.dmg` is **not signed with a Developer ID and not notarized** by Apple, so macOS blocks it the first time you open it. Only install it if you downloaded it from this repository's [Releases](https://github.com/111wad/slumber/releases) page.
+Requires an Apple Silicon Mac with macOS 27 or later.
 
-1. Open the `.dmg` and drag **Slumber** to `/Applications`.
+With [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask 111wad/tap/slumber
+```
+
+Or download the `.dmg` from [Releases](https://github.com/111wad/slumber/releases).
+
+> [!WARNING]
+> Slumber is **not signed with a Developer ID and not notarized** by Apple, so macOS blocks it the first time you open it. Only install it if you downloaded it from this repository's [Releases](https://github.com/111wad/slumber/releases) page.
+
+1. With the `.dmg`: open it and drag **Slumber** to `/Applications`.
 2. Open Slumber once and dismiss the warning.
 3. Go to **System Settings → Privacy & Security**, scroll down to *Security* and click **Open Anyway**.
 

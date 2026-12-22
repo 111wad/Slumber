@@ -35,7 +35,7 @@ private final class QuickMenuPanel: NSPanel {
 
 /// Transparent floating window that does not activate the app (`NSPanel` with `.nonactivatingPanel` and
 /// `.fullScreenAuxiliary`) and overlays Slumber's Quick Menu directly over
-/// the active app —including full-screen apps such as Infuse, Plex HTPC, VacuumTube, or Brave—
+/// the active app —including full-screen apps such as Infuse, Plex HTPC, or VacuumTube—
 /// without changing Spaces. It closes automatically when the user switches apps or Spaces.
 @MainActor
 final class QuickMenuPanelController {

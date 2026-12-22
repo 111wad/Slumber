@@ -85,8 +85,7 @@ final class AccessibilityControlService {
             prepareSteamWindow()
             return
         }
-        let isChromiumBased = (bundleIdentifier == AppLauncherService.vacuumTubeBundleID
-            || bundleIdentifier == AppLauncherService.braveBundleID)
+        let isChromiumBased = bundleIdentifier == AppLauncherService.vacuumTubeBundleID
         fullScreenTask = Task { @MainActor [weak self] in
                 // Wait up to ~6 s for the app to create its main window (allowing extra time for a clean Electron/Chromium startup).
             for attempt in 0..<18 {
@@ -429,7 +428,7 @@ final class AccessibilityControlService {
     func performYouTubeAction(_ action: SystemControlAction) {
         guard isAccessibilityGranted,
               let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-              frontBundle == AppLauncherService.vacuumTubeBundleID || frontBundle == AppLauncherService.braveBundleID else {
+              frontBundle == AppLauncherService.vacuumTubeBundleID else {
             return
         }
 

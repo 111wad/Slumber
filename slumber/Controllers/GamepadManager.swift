@@ -1090,14 +1090,14 @@ final class GamepadManager {
         // after closing an external app but left `isActive == false` (e.g. nominal focus on Finder/Xcode).
         var isSlumberActive = NSApplication.shared.isActive
         if !isSlumberActive && isSlumberFullscreenVisiblyOnScreen() && hasMeaningfulInput(from: previous, to: snapshot)
-            && NSWorkspace.shared.frontmostApplication?.bundleIdentifier != AppLauncherService.spontrolBundleID {
+            && !isOwnControllerAppFrontmost {
             isSlumberActive = true
             onRequestAutoActivateSlumber?()
         }
 
-        // Spontrol reads the controller itself. While it is in front, Slumber only listens to Home, so no shortcut,
-        // Quick Menu or auto-activation fires on top of Spontrol's own controls.
-        if !isSlumberActive && NSWorkspace.shared.frontmostApplication?.bundleIdentifier == AppLauncherService.spontrolBundleID {
+        // Spontrol and Kodi read the controller themselves. While one is in front, Slumber only listens to Home, so no
+        // shortcut, Quick Menu or auto-activation fires on top of their own controls.
+        if !isSlumberActive && isOwnControllerAppFrontmost {
             cancelBindingRepeat()
             cancelDirectionRepeat()
             if captureHomeButton && !previous.buttonHome && snapshot.buttonHome {
@@ -1510,6 +1510,10 @@ final class GamepadManager {
         confirmHoldTask?.cancel()
         confirmHoldTask = nil
         isConfirmHoldArmed = false
+    }
+
+    private var isOwnControllerAppFrontmost: Bool {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier.map(AppLauncherService.ownControllerBundleIDs.contains) ?? false
     }
 
     private func emitButtonEdges(

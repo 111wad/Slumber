@@ -67,7 +67,7 @@ struct ContentView: View {
     @FocusState private var isRootFocused: Bool
 
     private var hubItems: [HubAppItem] {
-        settings.orderedHubItems(from: HubAppItem.combinedItems(customApps: packageManager.customApps))
+        settings.orderedHubItems(from: HubAppItem.combinedItems(customApps: packageManager.customApps, kodiPath: packageManager.installedKodiPath))
     }
 
     private var activeDisplayMode: ActiveDisplayMode {
@@ -604,7 +604,6 @@ struct ContentView: View {
             switch packageID {
             case .vacuumTube: settings.youtubeEnginePreference = .vacuumTube
             case .youtubeTV: settings.youtubeEnginePreference = .integrated
-            case .braveTV: settings.youtubeEnginePreference = .braveTV
             default: break
             }
         }
@@ -854,9 +853,6 @@ struct ContentView: View {
         } else if settings.isIntegratedYouTubeInstalled {
             resolvedEngine = .integrated
             settings.youtubeEnginePreference = .integrated
-        } else if launcher.isBraveInstalled {
-            resolvedEngine = .braveTV
-            settings.youtubeEnginePreference = .braveTV
         } else {
             openPackages(initialFocus: .vacuumTubePackage)
             packageManager.statusBanner = tr(
@@ -871,8 +867,8 @@ struct ContentView: View {
             guard settings.isIntegratedYouTubeInstalled else {
                 openPackages(initialFocus: .youtubePackage)
                 packageManager.statusBanner = tr(
-                    "Integrated YouTube isn't enabled yet. Press \(buttonName(.a)) to enable it (0 MB extra) or choose VacuumTube / Brave TV.",
-                    "El módulo YouTube Integrado no está instalado. Pulsa \(buttonName(.a)) para activarlo (0 MB extra) o elige VacuumTube / Brave TV."
+                    "Integrated YouTube isn't enabled yet. Press \(buttonName(.a)) to enable it (0 MB extra) or choose VacuumTube.",
+                    "El módulo YouTube Integrado no está instalado. Pulsa \(buttonName(.a)) para activarlo (0 MB extra) o elige VacuumTube."
                 )
                 return
             }
@@ -881,24 +877,12 @@ struct ContentView: View {
                 route = .youtubeTV
             }
 
-        case .braveTV:
-            guard launcher.isBraveInstalled else {
-                openPackages(initialFocus: .braveTVPackage)
-                packageManager.statusBanner = tr(
-                    "Brave Browser isn't installed. Press \(buttonName(.a)) to install it or choose VacuumTube / Integrated YouTube.",
-                    "Brave Browser no está instalado. Pulsa \(buttonName(.a)) para instalarlo o elige VacuumTube / YouTube Integrado."
-                )
-                return
-            }
-            let outcome = launcher.launchBraveYouTubeTV(forceFullScreen: settings.forceExternalAppsFullScreen)
-            handleLaunchOutcome(outcome, needsAccessibilityHint: settings.forceExternalAppsFullScreen)
-
         case .vacuumTube:
             if !launcher.isVacuumTubeInstalled {
                 openPackages(initialFocus: .vacuumTubePackage)
                 packageManager.statusBanner = tr(
-                    "VacuumTube (recommended) isn't installed yet. Press \(buttonName(.a)) to download it, or choose Integrated YouTube / Brave TV.",
-                    "VacuumTube (recomendado) no está instalado todavía. Pulsa \(buttonName(.a)) para descargarlo, o elige YouTube Integrado / Brave TV."
+                    "VacuumTube (recommended) isn't installed yet. Press \(buttonName(.a)) to download it, or choose Integrated YouTube.",
+                    "VacuumTube (recomendado) no está instalado todavía. Pulsa \(buttonName(.a)) para descargarlo, o elige YouTube Integrado."
                 )
                 return
             }
@@ -1240,7 +1224,7 @@ struct ContentView: View {
         case .openSpotify: 2
         case .openYouTubeTV, .launchExternal(.infuse): 4
         case .launchExternal(.steamBigPicture): 2
-        case .launchCustomApp: 3
+        case .launchCustomApp(let app): app.id == HubAppItem.kodiID ? 2 : 3
         default: 1
         }
     }
@@ -2509,30 +2493,30 @@ struct ContentView: View {
         case .plexHTPCPackage:
             switch direction {
             case .up: .scanSupportedApps
-            case .down: .vacuumTubePackage
+            case .down: .kodiPackage
             case .left, .right: .plexHTPCPackage
+            }
+        case .kodiPackage:
+            switch direction {
+            case .up: .plexHTPCPackage
+            case .down: .vacuumTubePackage
+            case .left, .right: .kodiPackage
             }
         case .vacuumTubePackage:
             switch direction {
-            case .up: .plexHTPCPackage
+            case .up: .kodiPackage
             case .down: .youtubePackage
             case .left, .right: .vacuumTubePackage
             }
         case .youtubePackage:
             switch direction {
             case .up: .vacuumTubePackage
-            case .down: .braveTVPackage
-            case .left, .right: .youtubePackage
-            }
-        case .braveTVPackage:
-            switch direction {
-            case .up: .youtubePackage
             case .down: .spontrolPackage
-            case .left, .right: .braveTVPackage
+            case .left, .right: .youtubePackage
             }
         case .spontrolPackage:
             switch direction {
-            case .up: .braveTVPackage
+            case .up: .youtubePackage
             case .down: .spotifastPackage
             case .left, .right: .spontrolPackage
             }
@@ -2572,7 +2556,9 @@ struct ContentView: View {
     }
 
     private func removeFocusedPackage() {
-        if let packageID = packagesFocusedItem.packageID {
+        if packageManager.canCancelDownload {
+            packageManager.cancelDownload()
+        } else if let packageID = packagesFocusedItem.packageID {
             packageManager.prepareRemoval(packageID)
         }
     }
@@ -2592,8 +2578,8 @@ struct ContentView: View {
             Task { await packageManager.preparePackage(.vacuumTube) }
         case .youtubePackage:
             Task { await packageManager.preparePackage(.youtubeTV) }
-        case .braveTVPackage:
-            Task { await packageManager.preparePackage(.braveTV) }
+        case .kodiPackage:
+            Task { await packageManager.preparePackage(.kodi) }
         case .spontrolPackage:
             Task { await packageManager.preparePackage(.spontrol) }
         case .spotifastPackage:
