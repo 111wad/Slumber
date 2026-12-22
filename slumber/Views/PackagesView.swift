@@ -15,6 +15,9 @@ enum PackagesFocusItem: Equatable, Hashable, Sendable {
     case steamPackage
     case moonlightPackage
     case retroarchPackage
+    case pcsx2Package
+    case armsx2Package
+    case melondsPackage
     case addCustomApp
 
     var packageID: ManagedPackageID? {
@@ -29,6 +32,9 @@ enum PackagesFocusItem: Equatable, Hashable, Sendable {
         case .steamPackage: .steam
         case .moonlightPackage: .moonlight
         case .retroarchPackage: .retroarch
+        case .pcsx2Package: .pcsx2
+        case .armsx2Package: .armsx2
+        case .melondsPackage: .melonds
         case .checkUpdates, .scanSupportedApps, .youtubePackage, .addCustomApp: nil
         }
     }
@@ -513,6 +519,39 @@ struct PackagesView: View {
                 ),
                 brandColor: Color(hex: 0x7A7F87),
                 focusTarget: .retroarchPackage
+            )
+
+            hubPackageRow(
+                .pcsx2,
+                title: tr("PCSX2 (PlayStation 2)", "PCSX2 (PlayStation 2)"),
+                missingSubtitle: tr(
+                    "Not preinstalled · Opens in Big Picture for the controller; Intel app, needs Rosetta",
+                    "No viene preinstalado · Se abre en Big Picture para el mando; app Intel, necesita Rosetta"
+                ),
+                brandColor: Color(hex: 0x2E6DB4),
+                focusTarget: .pcsx2Package
+            )
+
+            hubPackageRow(
+                .armsx2,
+                title: tr("ARMSX2 (PlayStation 2 · Apple Silicon)", "ARMSX2 (PlayStation 2 · Apple Silicon)"),
+                missingSubtitle: tr(
+                    "Not preinstalled · PCSX2 fork made for Apple Silicon; opens in Big Picture for the controller",
+                    "No viene preinstalado · Versión de PCSX2 para Apple Silicon; se abre en Big Picture para el mando"
+                ),
+                brandColor: Color(hex: 0x4A7FD0),
+                focusTarget: .armsx2Package
+            )
+
+            hubPackageRow(
+                .melonds,
+                title: tr("melonDS (Nintendo DS)", "melonDS (Nintendo DS)"),
+                missingSubtitle: tr(
+                    "Not preinstalled · Slumber adds a controller pointer; not notarized by Apple",
+                    "No viene preinstalado · Slumber añade un puntero para el mando; no está notarizado por Apple"
+                ),
+                brandColor: Color(hex: 0x5FA84A),
+                focusTarget: .melondsPackage
             )
             }
             .padding(6)

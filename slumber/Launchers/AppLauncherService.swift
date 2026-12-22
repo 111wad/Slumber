@@ -63,7 +63,11 @@ final class AppLauncherService {
     nonisolated static let spontrolBundleID = "com.alvarowadpersonalteam.spontrol"
     /// Apps that read the controller themselves: while one is in front, Slumber only listens to Home.
     nonisolated static let ownControllerBundleIDs: Set<String> = Set(
-        [spontrolBundleID] + HubPackageApp.all.flatMap(\.bundleIDs)
+        [spontrolBundleID] + HubPackageApp.all.filter { $0.controllerMode == .app }.flatMap(\.bundleIDs)
+    )
+    /// Apps that read the controller only in their games: Slumber adds a pointer and leaves the other buttons alone.
+    nonisolated static let pointerBundleIDs = Set(
+        HubPackageApp.all.filter { $0.controllerMode == .pointer }.flatMap(\.bundleIDs)
     )
 /// Qt overrides that can alter the DPI received by Plex HTPC.
 /// When opening Plex, let Qt/macOS use the display's native scaling.
@@ -307,7 +311,7 @@ final class AppLauncherService {
         return icon(forAppPath: url.path)
     }
 
-    func launchCustomApp(_ customApp: CustomHubApp, forceFullScreen: Bool = true) -> LaunchOutcome {
+    func launchCustomApp(_ customApp: CustomHubApp, forceFullScreen: Bool = true, opening game: URL? = nil) -> LaunchOutcome {
         guard FileManager.default.fileExists(atPath: customApp.appPath) else {
             return .notInstalled(
                 message: tr(
@@ -316,7 +320,16 @@ final class AppLauncherService {
                 )
             )
         }
-        guard runCleanOpen(arguments: ["-a", customApp.appPath]) else {
+        let package = HubPackageApp.app(forBundleID: customApp.bundleIdentifier)
+        let appArguments = (package?.launchArguments ?? []) + (forceFullScreen ? package?.fullScreenArguments ?? [] : [])
+        var arguments = ["-a", customApp.appPath]
+        if let game, customApp.bundleIdentifier.map(runningBundleIDs.contains) == true {
+            // Arguments only reach an app that is starting; an open one takes the file as a document.
+            arguments.append(game.path)
+        } else if game != nil || !appArguments.isEmpty {
+            arguments += ["--args"] + appArguments + [game?.path].compactMap { $0 }
+        }
+        guard runCleanOpen(arguments: arguments) else {
             return .failed(message: tr("Could not open \(customApp.name).", "No se pudo abrir \(customApp.name)."))
         }
 
@@ -325,6 +338,9 @@ final class AppLauncherService {
         activeExternalBundleID = customApp.bundleIdentifier
         if let bundleID = customApp.bundleIdentifier {
             onPrepareExternalWindow?(bundleID, forceFullScreen)
+        }
+        if package?.controllerMode == .pointer {
+            return .launched(message: "\(HubPackageApp.pointerHint) · \(buttonName(.home)): Slumber")
         }
         return .launched(
             message: tr(
@@ -982,11 +998,24 @@ final class AppLauncherService {
         !runningBundleIDs.isDisjoint(with: item.appBundleIDs)
     }
 
+    private static var signalledPIDs: Set<pid_t> = []
+
+    /// Asks an app to quit in the way that suits it (see `HubPackageApp.quitsWithSignal`).
+    static func requestQuit(_ app: NSRunningApplication) {
+        let pid = app.processIdentifier
+        // Only once: a second SIGTERM makes PCSX2 stop at once, even while it writes a memory card.
+        if HubPackageApp.app(forBundleID: app.bundleIdentifier)?.quitsWithSignal == true, pid > 0 {
+            if signalledPIDs.insert(pid).inserted { kill(pid, SIGTERM) }
+        } else {
+            app.terminate()
+        }
+    }
+
     /// Asks the app behind a Hub tile to quit, like ⌘Q, so it can still save or ask something first.
     /// `false` when it is still open after a few seconds.
     func quitApp(of item: HubAppItem) async -> Bool {
         let apps = item.appBundleIDs.flatMap(NSRunningApplication.runningApplications(withBundleIdentifier:))
-        apps.forEach { $0.terminate() }
+        apps.forEach(Self.requestQuit)
         for _ in 0..<32 {
             if apps.allSatisfy(\.isTerminated) { return true }
             try? await Task.sleep(for: .milliseconds(250))

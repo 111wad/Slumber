@@ -8,17 +8,22 @@
 ## Immediate Priority — v1.0 Wrap-up & Validations
 - **Later idea (Spontrol + Slumber):** a shortcut compatible with **Steam Big Picture** (passthrough) to open the music widget mid-game without colliding with `Start`.
 - **Moonlight / RetroArch, if Home ever gets in the way:** it may also reach the streamed PC or RetroArch's menu; use a hold like *Home Button in Steam*. The Quick Menu is off in both on purpose (View is Select in games).
+- [ ] **Validate on Mac — PCSX2, ARMSX2 and melonDS (2026-12-22):**
+  - **PCSX2 / ARMSX2:** install from Packages, open in Big Picture and full screen, and move through the menus with the controller. First launch may show a setup wizard that needs the mouse (BIOS and game folders). Compare both.
+  - **melonDS:** its tile opens Slumber's game list. Open a game, play with the controller without assigning anything, touch with the right stick and R2 (held = drag), Home back to the list, and change game with melonDS open. Check nothing fires twice.
+  - **Quit (Y) in App Options:** red button at the top, only while the app is open. ARMSX2 must close without the macOS crash window, also with a game running; PCSX2 uses the same quit but was never tested.
+  - **If the game list works well:** the same list could serve PS2 games.
 - [ ] **Validate on Mac — Quick Menu in Kodi and notifications (2026-12-22):**
   - **Kodi:** close Kodi, open it from the Hub (it reads the new keymap on start), press View in its menus and during a video: the Quick Menu opens, Kodi does not move underneath, and closing it with B does not stop the video.
   - **Notifications:** validated by the user on 2026-12-22 ("they work well").
   - **Later:** reply, dismiss, a toast when one arrives, choosing which apps show.
-- [ ] **Validate on Mac — v1.1.0:** install Kodi and another package from Packages (parallel download, cancel with Menu, install over an existing copy and into a custom folder); the Kodi tile appears only when installed and, with Kodi in front, only Home acts in Slumber; full screen on launch behaves; YouTube offers VacuumTube and Integrated only. No catalog package is a `.pkg` yet.
+- [ ] **Validate on Mac — v1.1.0:** downloads work well (user, 2026-12-22). Still to check: the Kodi tile appears only when installed and, with Kodi in front, only Home acts in Slumber; full screen on launch behaves; YouTube offers VacuumTube and Integrated only. No catalog package is a `.pkg` yet.
 - [ ] **Updates — publish the first GitHub release and test the installer:** create a release tagged `vX.Y.Z` (higher than the installed version) with a `.zip` of `slumber.app` (Release build, e.g. `ditto -c -k --keepParent slumber.app Slumber-X.Y.Z.zip`). Then, from a copy in `/Applications` (Xcode builds only open the release page), check: automatic and manual checks, the toast, download progress, the swap + relaunch, and the "Slumber updated to …" toast. Watch for macOS *App Management* blocking the swap if the release is signed with a different identity than the installed copy.
 - [ ] **Validate on Mac — Slumber parts of the last Spontrol releases** (the Spotify parts moved to Spontrol's `TODO.md`):
   - **Pending validations on Mac (Spontrol v1.7.0 — new name + Hub icon):** the name *Spontrol* everywhere (Hub tile, App Options, Packages, detection modal); **Hub → Spontrol → Options → Hub Icon** cycles with A and ←→ only among Spontrol and the apps installed on the Mac (Spotify, Spotifast), the tile shows the real icon at once, the choice survives a relaunch and a JSON export/import, and after uninstalling the chosen app the tile goes back to Spontrol's own mark.
   - **Pending validations on Mac (button layout):** with a **DualSense / DualShock 4**, Automatic switches every hint to ✕ ○ □ △, L1/R1, L2/R2, Create (Share on DS4) / Options and back to Xbox when an Xbox or 8BitDo controller takes over (press any button on it); forcing Xbox / PlayStation in **Settings → System & Controllers → Button Layout** works and survives a relaunch and a JSON export/import; check the bottom bars of the Hub, Settings, Packages, Quick Menu, startup modals and controller settings, plus toasts like "Hold Create + Options to return".
   - **Pending validations on Mac (app icon):** the new icon in the Dock/Finder/Launchpad (macOS 27 may still frame legacy icons — if it does, build an Icon Composer `.icon`), and the new logo in the splash, Hub top bar and startup modal.
-- [ ] **YouTube (polish & testing):** none of the 3 options come preinstalled (VacuumTube recommended). Confirm whether a gray screen still appears on VacuumTube's first launch after a clean install.
+- [ ] **YouTube (polish & testing):** none of the 3 options come preinstalled (VacuumTube recommended). No gray screen on VacuumTube's first launch (confirmed by the user on 2026-12-22).
 - **Infuse `R2 + ↓`:** left unassigned; can be configured in the Audio section of the Infuse profile (Infuse only has an official shortcut to cycle forward through audio tracks, not backward).
 - *(Upstream note for VacuumTube 2.1.1: its internal `Ctrl+O` menu in `settings/input.js` reads gamepad input even when `controller_support` is `false`; use mouse/keyboard inside it if double inputs occur.)*
 
@@ -35,7 +40,7 @@
 - **Updaters inside other apps:** Slumber never installs or upgrades anything on its own, but Brave, Spotify, Steam and Plex keep their own updaters. Turning those off would change each app's settings; only if the user asks.
 - [ ] **Homebrew-only setups:** command-line casks, and Brave profiles with preinstalled uBlock Origin.
 - [ ] **Google account sign-in and cloud sync:** today settings move between Macs only with the manual JSON export/import (`schema v4`). Add sign-in with a Google account and design multi-Mac sync on top of it. iCloud Drive backup was removed on 2026-12-21.
-- [ ] **Expand initial detection list:** currently covers Kodi, Moonlight, RetroArch, YouTube (VacuumTube, Built-in), Music (Spontrol, Spotifast, official Spotify), Infuse, Plex HTPC, and Steam; add more apps later.
+- [ ] **Expand initial detection list:** currently covers Kodi, Moonlight, RetroArch, PCSX2, ARMSX2, melonDS, YouTube (VacuumTube, Built-in), Music (Spontrol, Spotifast, official Spotify), Infuse, Plex HTPC, and Steam; add more apps later.
 - [ ] Automatic update detection for more catalog apps without full-disk scanning, plus new living-room packages (Jellyfin Media Player, EmulationStation) with source and size preview.
 
 ### Future Apps & Integrations (Low Priority · After Spotify)
@@ -49,8 +54,6 @@
 - [ ] **Google Maps (Tauri + MapLibre GL JS):** add it as a lightweight desktop app built with **Tauri (Rust)** on the system `WKWebView`, using **MapLibre GL JS** for the map. Good balance if reusing Slumber's JS/TS UI; it has excellent future potential (vector layers, 3D terrain, and popups linking out to Google Street View). Other approaches (SwiftUI + MapKit, Leaflet/MapLibre in a local window) are discarded for now.
 - [ ] **Apple Maps** *(investigate feasibility of living-room / controller usage)*.
 - [ ] **Open Spatial** (spatial audio support and integration).
-- [ ] **melonDS** (Nintendo DS emulator).
-- [ ] **PCSX2** (PlayStation 2 emulator).
 - [ ] **Discord (controller use, after v1):** estimate from 2026-12-21, using Spontrol (~6,300 lines) as the yardstick. AI cost grows with the amount of code.
   - **Recommended: controller profile for the official Discord app** (per-app profile like Infuse, a few hundred lines). Map buttons to Discord's keyboard shortcuts: quick switcher, server/channel up/down, mute, deafen, Esc, and use dictation or the on-screen keyboard to type. Cheapest option and allowed by Discord. Downside: the UI is still Discord's.
   - **Own app with the official Discord Social SDK:** friends, DMs, presence and voice in lobbies the app creates; about 1–2× Spontrol. Does not reach servers or channels, which are the main part of Discord. The SDK is C++, so Rust would also need bindings.

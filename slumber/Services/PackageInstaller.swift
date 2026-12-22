@@ -27,10 +27,10 @@ nonisolated struct HomebrewCask: Sendable {
     }
 }
 
-/// Unpacks and installs what was downloaded: `.zip`, `.dmg` (with an app or an installer inside) and `.pkg`.
+/// Unpacks and installs what was downloaded: `.zip`, `.tar.xz`, `.dmg` (with an app or an installer inside) and `.pkg`.
 nonisolated enum PackageInstaller {
     enum Format {
-        case zip, dmg, pkg
+        case zip, tarXZ, dmg, pkg
     }
 
     enum Payload {
@@ -44,6 +44,7 @@ nonisolated enum PackageInstaller {
             defer { try? handle.close() }
             let head = (try? handle.read(upToCount: 4)) ?? Data()
             if head.starts(with: Data("PK".utf8)) { return .zip }
+            if head == Data([0xFD, 0x37, 0x7A, 0x58]) { return .tarXZ }
             if head.starts(with: Data("xar!".utf8)) { return .pkg }
             // Disk images end with a 512-byte "koly" block.
             if let end = try? handle.seekToEnd(), end >= 512,
@@ -54,6 +55,7 @@ nonisolated enum PackageInstaller {
         }
         return switch url.pathExtension.lowercased() {
         case "zip": .zip
+        case "xz": .tarXZ
         case "dmg": .dmg
         case "pkg": .pkg
         default: nil
@@ -65,15 +67,24 @@ nonisolated enum PackageInstaller {
         case .pkg:
             return .installer(archive)
 
-        case .zip:
-            let extracted = workDirectory.appendingPathComponent("extracted", isDirectory: true)
+        case .zip, .tarXZ:
+            let isZip = format(of: archive) == .zip
+            let extracted = workDirectory.appendingPathComponent("extracted-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: extracted, withIntermediateDirectories: true)
-            try await run("/usr/bin/ditto", ["-xk", archive.path, extracted.path])
+            if isZip {
+                try await run("/usr/bin/ditto", ["-xk", archive.path, extracted.path])
+            } else {
+                try await run("/usr/bin/tar", ["-xf", archive.path, "-C", extracted.path])
+            }
             if let app = find("app", in: extracted, preferredName: preferredAppName) {
                 return .app(app)
             }
             if let installer = find("pkg", in: extracted, preferredName: nil) {
                 return .installer(installer)
+            }
+            // ARMSX2 publishes a .tar.xz inside a .zip.
+            if isZip, let inner = find("xz", in: extracted, preferredName: nil) {
+                return try await unpack(inner, in: workDirectory, preferredAppName: preferredAppName)
             }
 
         case .dmg:
@@ -111,9 +122,10 @@ nonisolated enum PackageInstaller {
 
     /// Replaces an installed app without ever leaving the user with neither version: the new one is copied next to
     /// it first, and the old one comes back if the swap fails.
-    static func install(app source: URL, into directory: URL) async throws -> URL {
+    /// `name`: some downloads carry the version in the app's own name ("PCSX2-v2.8.2.app").
+    static func install(app source: URL, as name: String, into directory: URL) async throws -> URL {
         let files = FileManager.default
-        let destination = directory.appendingPathComponent(source.lastPathComponent)
+        let destination = directory.appendingPathComponent(name)
         let staging = directory.appendingPathComponent(".slumber-new-\(UUID().uuidString).app")
         let backup = directory.appendingPathComponent(".slumber-old-\(UUID().uuidString).app")
         defer { try? files.removeItem(at: staging) }

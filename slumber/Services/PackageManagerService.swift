@@ -16,6 +16,9 @@ nonisolated enum ManagedPackageID: String, CaseIterable, Identifiable, Sendable 
     case kodi
     case moonlight
     case retroarch
+    case pcsx2
+    case armsx2
+    case melonds
 
     var id: String { rawValue }
 }
@@ -63,6 +66,8 @@ struct PendingPackageConfirmation: Identifiable, Sendable, Equatable {
     let installKind: PackageInstallKind
     /// Checked against the download when the source publishes it.
     var sha256: String? = nil
+    /// Plain version number of a `HubPackageApp`.
+    var releaseVersion: String? = nil
 }
 
 struct PlexLibrarySection: Identifiable, Sendable, Equatable {
@@ -136,7 +141,7 @@ final class PackageManagerService {
     var installedInfuseVersion: String?
     var installedSteamVersion: String?
     var installedSpontrolVersion: String?
-    /// Kodi, Moonlight and RetroArch, when installed (see `HubPackageApp`).
+    /// Kodi, Moonlight and the emulators, when installed (see `HubPackageApp`).
     var installedHubPackages: [ManagedPackageID: InstalledHubPackage] = [:]
     var isIntegratedYouTubeInstalled: Bool = false
     var isPlexDesktopInstalled: Bool = false
@@ -262,8 +267,7 @@ final class PackageManagerService {
             ), let version = installedVersion(atAppPath: url.path) else { continue }
             hubPackages[app.packageID] = InstalledHubPackage(
                 path: url.path,
-                // Kodi writes its version as "21.3." in the bundle.
-                version: version.trimmingCharacters(in: CharacterSet(charactersIn: ".")),
+                version: hubPackageVersion(fromBundle: version, packageID: app.packageID),
                 bundleID: Bundle(path: url.path)?.bundleIdentifier ?? app.bundleIDs[0]
             )
         }
@@ -540,6 +544,9 @@ final class PackageManagerService {
             ),
             hubPackageScanEntry(.moonlight),
             hubPackageScanEntry(.retroarch),
+            hubPackageScanEntry(.pcsx2),
+            hubPackageScanEntry(.armsx2),
+            hubPackageScanEntry(.melonds),
         ].compactMap { $0 }
     }
 
@@ -615,10 +622,10 @@ final class PackageManagerService {
 
         for app in HubPackageApp.all {
             guard let installed = installedHubPackages[app.packageID],
-                  let cask = await HomebrewCask.fetch(app.cask) else { continue }
-            let latest = Self.hubPackageVersion(cask)
-            if Self.isRemoteVersionNewer(remote: latest, local: installed.version) {
-                foundUpdates[app.packageID] = latest
+                  Self.isPlainVersion(installed.version),
+                  let release = await fetchHubPackageRelease(app) else { continue }
+            if Self.isRemoteVersionNewer(remote: release.version, local: installed.version) {
+                foundUpdates[app.packageID] = release.version
             }
         }
 
@@ -638,7 +645,7 @@ final class PackageManagerService {
                 case .infuse: "Infuse"
                 case .steam: "Steam"
                 case .youtubeTV: "YouTube TV"
-                case .kodi, .moonlight, .retroarch: HubPackageApp.app(for: id)?.name ?? id.rawValue
+                case .kodi, .moonlight, .retroarch, .pcsx2, .armsx2, .melonds: HubPackageApp.app(for: id)?.name ?? id.rawValue
                 }
             }.sorted()
             statusBanner = tr("Updates available: \(names.joined(separator: ", ")).", "Actualizaciones disponibles: \(names.joined(separator: ", ")).")
@@ -679,7 +686,7 @@ final class PackageManagerService {
             busyStatusText = tr("Checking latest ARM64 VacuumTube release on GitHub…", "Consultando última versión ARM64 de VacuumTube en GitHub…")
             await prepareVacuumTubeRelease()
 
-        case .kodi, .moonlight, .retroarch:
+        case .kodi, .moonlight, .retroarch, .pcsx2, .armsx2, .melonds:
             guard let app = HubPackageApp.app(for: packageID) else { return }
             busyStatusText = tr("Checking latest official \(app.name) release…", "Consultando última versión oficial de \(app.name)…")
             await prepareHubPackageRelease(app)
@@ -796,6 +803,7 @@ final class PackageManagerService {
 
         case .directArchiveInstall(let targetAppName, let quitBundleID):
             guard let downloadURL = confirmation.downloadURL else { return }
+            let previousBuild = installedBuild(of: confirmation.packageID)
             await downloadAndInstall(
                 url: downloadURL,
                 packageID: confirmation.packageID,
@@ -804,6 +812,7 @@ final class PackageManagerService {
                 quitBundleIDFirst: quitBundleID,
                 sha256: confirmation.sha256
             )
+            rememberReleaseVersion(confirmation.releaseVersion, of: confirmation.packageID, previousBuild: previousBuild)
             refreshLocalStatus()
             let succeeded: Bool = switch confirmation.packageID {
             case .vacuumTube: installedVacuumTubeVersion != nil
@@ -815,7 +824,7 @@ final class PackageManagerService {
             case .infuse: installedInfuseVersion != nil
             case .plexMediaServer: installedPlexServerVersion != nil
             case .youtubeTV: isIntegratedYouTubeInstalled
-            case .kodi, .moonlight, .retroarch: installedHubPackages[confirmation.packageID] != nil
+            case .kodi, .moonlight, .retroarch, .pcsx2, .armsx2, .melonds: installedHubPackages[confirmation.packageID] != nil
             }
             if succeeded {
                 onPackageInstalled?(confirmation.packageID)
@@ -842,7 +851,7 @@ final class PackageManagerService {
         case .infuse: app("com.firecore.infuse", "Infuse.app")
         case .steam: app("com.valvesoftware.steam", "Steam.app")
         case .youtubeTV: nil
-        case .kodi, .moonlight, .retroarch:
+        case .kodi, .moonlight, .retroarch, .pcsx2, .armsx2, .melonds:
             installedHubPackages[packageID].map { URL(fileURLWithPath: $0.path) }
         }
         guard let url else { return nil }
@@ -885,7 +894,7 @@ final class PackageManagerService {
 
         if let bundleID = Bundle(url: appURL)?.bundleIdentifier {
             let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
-            running.forEach { $0.terminate() }
+            running.forEach(AppLauncherService.requestQuit)
             if !running.isEmpty {
                 try? await Task.sleep(for: .milliseconds(900))
             }
@@ -1286,19 +1295,90 @@ final class PackageManagerService {
         )
     }
 
-    /// Kodi's cask calls it "21.3-Omega"; the app itself only says 21.3.
-    private static func hubPackageVersion(_ cask: HomebrewCask) -> String {
-        cask.version.split(separator: "-").first.map(String.init) ?? cask.version
+    private func fetchHubPackageRelease(_ app: HubPackageApp) async -> (version: String, url: URL, sha256: String?)? {
+        switch app.source {
+        case .cask(let token):
+            guard let cask = await HomebrewCask.fetch(token) else { return nil }
+            // Kodi's cask calls it "21.3-Omega"; the app itself only says 21.3.
+            return (Self.shortVersionString(cask.version), cask.url, cask.sha256)
+
+        case .github(let repo, let tagPrefix, let assetSuffix):
+            var path = "releases/latest"
+            if let tagPrefix {
+                guard let refs = await Self.fetchGitHub("repos/\(repo)/git/matching-refs/tags/\(tagPrefix)") as? [[String: Any]] else {
+                    return nil
+                }
+                let versions = refs
+                    .compactMap { ($0["ref"] as? String)?.components(separatedBy: "/").last?.dropFirst(tagPrefix.count) }
+                    .map(String.init)
+                    .filter(Self.isPlainVersion)
+                guard let newest = versions.max(by: { Self.isRemoteVersionNewer(remote: $1, local: $0) }) else { return nil }
+                path = "releases/tags/\(tagPrefix)\(newest)"
+            }
+            guard let release = await Self.fetchGitHub("repos/\(repo)/\(path)") as? [String: Any],
+                  let tag = release["tag_name"] as? String,
+                  let assets = release["assets"] as? [[String: Any]],
+                  let asset = assets.first(where: { ($0["name"] as? String ?? "").lowercased().hasSuffix(assetSuffix) }),
+                  let url = (asset["browser_download_url"] as? String).flatMap(URL.init(string:)) else { return nil }
+            let version = tag.dropFirst(tagPrefix?.count ?? 0).trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+            return (version, url, Self.githubDigest(asset))
+        }
+    }
+
+    private static func fetchGitHub(_ path: String) async -> Any? {
+        guard let url = URL(string: "https://api.github.com/\(path)") else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("Slumber-macOS", forHTTPHeaderField: "User-Agent")
+        guard let (data, _) = try? await URLSession.shared.data(for: request) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data)
+    }
+
+    // MARK: Versions of apps that only carry a build name
+
+    /// ARMSX2 only says "6190deb" in its bundle, so the version Slumber installed is remembered next to that name.
+    private nonisolated static let releaseVersionsKey = "slumber.packageReleaseVersions"
+
+    /// "2.8.2", and not a build name such as "6190deb".
+    private nonisolated static func isPlainVersion(_ version: String) -> Bool {
+        version.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { Int($0) != nil }
+    }
+
+    /// Kodi writes "21.3." in the bundle and PCSX2 "v2.8.2".
+    private nonisolated static func hubPackageVersion(fromBundle raw: String, packageID: ManagedPackageID) -> String {
+        let version = raw.trimmingCharacters(in: CharacterSet(charactersIn: ".vV"))
+        guard !isPlainVersion(version),
+              let saved = UserDefaults.standard.dictionary(forKey: releaseVersionsKey)?[packageID.rawValue] as? [String: String],
+              saved["build"] == raw, let release = saved["version"] else { return version }
+        return release
+    }
+
+    private func installedBuild(of packageID: ManagedPackageID) -> String? {
+        guard let app = HubPackageApp.app(for: packageID),
+              let url = AppLauncherService.resolvedAppURL(
+                  bundleIDs: app.bundleIDs,
+                  appBundleName: app.appBundleName,
+                  customInstallDirectory: customInstallDirectoryPath
+              ) else { return nil }
+        return Self.installedVersion(atAppPath: url.path)
+    }
+
+    /// Only when the build on disk changed, so a failed install is not taken for the new version.
+    private func rememberReleaseVersion(_ version: String?, of packageID: ManagedPackageID, previousBuild: String?) {
+        guard let version, let build = installedBuild(of: packageID), build != previousBuild else { return }
+        var saved = UserDefaults.standard.dictionary(forKey: Self.releaseVersionsKey) ?? [:]
+        saved[packageID.rawValue] = ["build": build, "version": version]
+        UserDefaults.standard.set(saved, forKey: Self.releaseVersionsKey)
     }
 
     private func prepareHubPackageRelease(_ app: HubPackageApp) async {
-        guard let cask = await HomebrewCask.fetch(app.cask) else {
+        guard let release = await fetchHubPackageRelease(app) else {
             statusBanner = tr("Could not fetch the official \(app.name) download.", "No se pudo consultar la descarga oficial de \(app.name).")
             return
         }
         let installed = installedHubPackages[app.packageID]
-        let version = Self.hubPackageVersion(cask)
-        let sizeText = await fetchRemoteSizeString(for: cask.url) ?? tr("Unknown size", "Tamaño desconocido")
+        let version = release.version
+        let sizeText = await fetchRemoteSizeString(for: release.url) ?? tr("Unknown size", "Tamaño desconocido")
         pendingConfirmation = PendingPackageConfirmation(
             id: "\(app.id)-\(version)",
             packageID: app.packageID,
@@ -1308,9 +1388,10 @@ final class PackageManagerService {
             sourceName: app.sourceName,
             sizeText: sizeText,
             destinationNote: destinationPath(forAppName: app.appBundleName),
-            downloadURL: cask.url,
+            downloadURL: release.url,
             installKind: .directArchiveInstall(targetAppName: app.appBundleName, quitBundleIDFirst: installed?.bundleID ?? app.bundleIDs[0]),
-            sha256: cask.sha256
+            sha256: release.sha256,
+            releaseVersion: version
         )
     }
 
@@ -1559,9 +1640,7 @@ final class PackageManagerService {
             // Only now, with the new version ready, close the running app.
             if let quitBundleIDFirst {
                 let running = NSRunningApplication.runningApplications(withBundleIdentifier: quitBundleIDFirst)
-                for app in running {
-                    app.terminate()
-                }
+                running.forEach(AppLauncherService.requestQuit)
                 if !running.isEmpty {
                     try? await Task.sleep(for: .milliseconds(900))
                 }
@@ -1569,7 +1648,7 @@ final class PackageManagerService {
 
             switch payload {
             case .app(let appURL):
-                _ = try await PackageInstaller.install(app: appURL, into: effectiveInstallDirectoryURL)
+                _ = try await PackageInstaller.install(app: appURL, as: targetAppName, into: effectiveInstallDirectoryURL)
                 statusBanner = tr("\(title) installed successfully in \(installDirPath)!", "¡\(title) instalado correctamente en \(installDirPath)!")
             case .installer(let packageURL):
                 downloadSpeedText = tr("Follow the steps in the macOS Installer window", "Sigue los pasos en la ventana del Instalador de macOS")

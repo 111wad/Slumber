@@ -192,6 +192,8 @@ final class GamepadManager {
 
     /// While an app is being moved on the Hub, `Y` pins it instead of running its assigned shortcut.
     @ObservationIgnored var isHubReordering = false
+    /// Y quits the app in its Options, instead of running its shortcut.
+    @ObservationIgnored var isShowingAppOptions = false
 
     /// Callback when holding `A` in the Hub to enter organization mode (as on mobile devices/Apple TV).
     @ObservationIgnored var onConfirmLongPress: (() -> Void)?
@@ -1090,12 +1092,12 @@ final class GamepadManager {
         // after closing an external app but left `isActive == false` (e.g. nominal focus on Finder/Xcode).
         var isSlumberActive = NSApplication.shared.isActive
         if !isSlumberActive && isSlumberFullscreenVisiblyOnScreen() && hasMeaningfulInput(from: previous, to: snapshot)
-            && !isOwnControllerAppFrontmost {
+            && !isOwnControllerAppFrontmost && !isPointerAppFrontmost {
             isSlumberActive = true
             onRequestAutoActivateSlumber?()
         }
 
-        // Spontrol, Kodi, Moonlight and RetroArch read the controller themselves. While one is in front, Slumber only
+        // Spontrol, Kodi, Moonlight and most emulators read the controller themselves. While one is in front, Slumber only
         // listens to Home (and to the Quick Menu button in Kodi, see `KodiKeymap`), so nothing else fires on top of their own controls.
         if !isSlumberActive && isOwnControllerAppFrontmost {
             cancelBindingRepeat()
@@ -1105,6 +1107,20 @@ final class GamepadManager {
             } else if isKodiFrontmost && wasQuickMenuButtonPressed(from: previous, to: snapshot) {
                 onSystemAction?(.openQuickMenu)
             }
+            return
+        }
+
+        // In melonDS every button belongs to the game, so shortcuts stay off: only Home.
+        if !isSlumberActive && isPointerAppFrontmost {
+            cancelBindingRepeat()
+            if captureHomeButton && !previous.buttonHome && snapshot.buttonHome {
+                cancelDirectionRepeat()
+                onRequestAutoActivateSlumber?()
+                return
+            }
+            onBackgroundSnapshot?(snapshot)
+            emitButtonEdges(from: previous, to: snapshot, target: .background, skipping: [])
+            updateDirectionalNavigation(with: snapshot, target: .background)
             return
         }
 
@@ -1385,7 +1401,7 @@ final class GamepadManager {
                 continue
             }
 
-            if isHubReordering && button == .y && NSApplication.shared.isActive { continue }
+            if (isHubReordering || isShowingAppOptions) && button == .y && NSApplication.shared.isActive { continue }
 
             let wasPressed = isPhysicalButtonPressed(button, in: previous)
             let isPressed = isPhysicalButtonPressed(button, in: current)
@@ -1530,6 +1546,10 @@ final class GamepadManager {
 
     private var isOwnControllerAppFrontmost: Bool {
         NSWorkspace.shared.frontmostApplication?.bundleIdentifier.map(AppLauncherService.ownControllerBundleIDs.contains) ?? false
+    }
+
+    private var isPointerAppFrontmost: Bool {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier.map(AppLauncherService.pointerBundleIDs.contains) ?? false
     }
 
     private func emitButtonEdges(

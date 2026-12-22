@@ -17,6 +17,13 @@ final class AccessibilityControlService {
     @ObservationIgnored private var rightStickVector: CGPoint = .zero
     @ObservationIgnored private var gyroCursorRate: CGPoint = .zero
     @ObservationIgnored private var previousRightTriggerPressed: Bool = false
+    /// The click is being held, to drag (the stylus in melonDS).
+    @ObservationIgnored private var isPointerPressed = false
+    /// melonDS keys by DS button. Read again every time melonDS comes to the front.
+    @ObservationIgnored private var melonDSKeys: [MelonDSConfig.Button: CGKeyCode]?
+    @ObservationIgnored private var melonDSButtons: Set<MelonDSConfig.Button> = []
+    /// The key sent for each held button, kept until it is released.
+    @ObservationIgnored private var heldMelonDSKeys: [MelonDSConfig.Button: CGKeyCode] = [:]
 
     var isInfuseGyroMouseEnabled: Bool = false {
         didSet {
@@ -334,7 +341,7 @@ final class AccessibilityControlService {
         guard !protected.contains(bundleID) else { return nil }
 
         let appName = front.localizedName ?? tr("the application", "la aplicación")
-        front.terminate()
+        AppLauncherService.requestQuit(front)
         return appName
     }
 
@@ -342,10 +349,10 @@ final class AccessibilityControlService {
 
     static let infuseBundleID = "com.firecore.infuse"
 
-    static let gamepadControlledExternalBundleIDs: Set<String> = [
+    static let gamepadControlledExternalBundleIDs: Set<String> = AppLauncherService.pointerBundleIDs.union([
         infuseBundleID,
         AppLauncherService.plexHTPCBundleID,
-    ]
+    ])
 
     func handleExternalMediaAppAction(_ action: GamepadAction, isVacuumTubeManaged: Bool = false) {
         guard isAccessibilityGranted,
@@ -360,6 +367,11 @@ final class AccessibilityControlService {
         }
 
         guard Self.gamepadControlledExternalBundleIDs.contains(frontBundle) else {
+            return
+        }
+
+        if frontBundle == HubPackageApp.melonDSBundleID {
+            handleMelonDSAction(action)
             return
         }
 
@@ -387,6 +399,88 @@ final class AccessibilityControlService {
         case .leftTrigger, .rightTrigger, .menu, .options, .home, .share, .profile, .pl, .pr, .rightStickClick:
             break
         }
+    }
+
+    private enum MelonDSWindow {
+        case emulator, inputSettings, dialog
+    }
+
+    /// Menu keys, only for melonDS's dialogs: in the emulator window the buttons belong to the game, and in its input
+    /// settings it is waiting for the button to assign.
+    private func handleMelonDSAction(_ action: GamepadAction) {
+        switch action {
+        case .up, .down, .left, .right, .confirm, .back: break
+        default: return
+        }
+        guard Self.frontMelonDSWindow() == .dialog else { return }
+        switch action {
+        case .up: Self.postKeyPress(keyCode: CGKeyCode(kVK_UpArrow))
+        case .down: Self.postKeyPress(keyCode: CGKeyCode(kVK_DownArrow))
+        case .left: Self.postKeyPress(keyCode: CGKeyCode(kVK_LeftArrow))
+        case .right: Self.postKeyPress(keyCode: CGKeyCode(kVK_RightArrow))
+        case .confirm: Self.postKeyPress(keyCode: CGKeyCode(kVK_Return))
+        case .back: Self.postKeyPress(keyCode: CGKeyCode(kVK_Escape))
+        default: break
+        }
+    }
+
+    /// Holds melonDS's own keys while the controller's buttons are held, so games work without assigning anything.
+    /// Buttons go by position, like on a DS: the right one is A and the bottom one is B.
+    private func updateMelonDSButtons(from snapshot: GamepadSnapshot) {
+        let keys = melonDSKeys ?? MelonDSConfig.keysForController()
+        melonDSKeys = keys
+        let state: [(MelonDSConfig.Button, Bool)] = [
+            (.a, snapshot.buttonB), (.b, snapshot.buttonA), (.x, snapshot.buttonY), (.y, snapshot.buttonX),
+            (.l, snapshot.leftShoulder), (.r, snapshot.rightShoulder),
+            (.start, snapshot.buttonMenu), (.select, snapshot.buttonOptions),
+            (.up, snapshot.dpadUp || snapshot.leftY > 0.5), (.down, snapshot.dpadDown || snapshot.leftY < -0.5),
+            (.left, snapshot.dpadLeft || snapshot.leftX < -0.5), (.right, snapshot.dpadRight || snapshot.leftX > 0.5),
+        ]
+        let pressed = Set(state.filter(\.1).map(\.0))
+        let started = pressed.subtracting(melonDSButtons)
+        melonDSButtons = pressed
+
+        releaseMelonDSButtons(Set(heldMelonDSKeys.keys).subtracting(pressed))
+        guard !started.isEmpty else { return }
+        guard Self.frontMelonDSWindow() == .emulator else {
+            // The user may be changing the keys right now.
+            melonDSKeys = nil
+            return
+        }
+        for button in started {
+            guard let key = keys[button] else { continue }
+            Self.postKey(key, down: true)
+            heldMelonDSKeys[button] = key
+        }
+    }
+
+    private func releaseMelonDSButtons(_ buttons: Set<MelonDSConfig.Button>) {
+        for button in buttons {
+            if let key = heldMelonDSKeys.removeValue(forKey: button) { Self.postKey(key, down: false) }
+        }
+    }
+
+    private func stopMelonDSInput() {
+        releaseMelonDSButtons(Set(heldMelonDSKeys.keys))
+        melonDSButtons = []
+        melonDSKeys = nil
+    }
+
+    /// Titles: "melonDS 1.1" or "[60/60] melonDS 1.1" for the emulator, "Emu settings - melonDS" for its dialogs.
+    /// Anything unclear counts as the emulator, so a game never gets stray keys.
+    private static func frontMelonDSWindow() -> MelonDSWindow {
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return .emulator }
+        guard let window = primaryAXWindow(for: pid, timeout: 0.25) else { return .emulator }
+        AXUIElementSetMessagingTimeout(window, 0.25)
+        func string(_ attribute: String) -> String {
+            var value: CFTypeRef?
+            AXUIElementCopyAttributeValue(window, attribute as CFString, &value)
+            return value as? String ?? ""
+        }
+        let title = string(kAXTitleAttribute)
+        if title.hasPrefix("Input and hotkeys") { return .inputSettings }
+        if title.hasPrefix("melonDS") || title.hasPrefix("[") { return .emulator }
+        return title.isEmpty && string(kAXSubroleAttribute) != kAXDialogSubrole ? .emulator : .dialog
     }
 
     /// Clean mapping for VacuumTube when `controller_support` is disabled in its `config.json`:
@@ -558,6 +652,8 @@ final class AccessibilityControlService {
         stopRescueCursorLoop()
         gyroCursorRate = .zero
         previousRightTriggerPressed = false
+        setPointerPressed(false)
+        stopMelonDSInput()
     }
 
     func updateRescueCursor(from snapshot: GamepadSnapshot, isControlledAppFrontmost: Bool) {
@@ -565,14 +661,20 @@ final class AccessibilityControlService {
             stopRescueCursorLoop()
             gyroCursorRate = .zero
             previousRightTriggerPressed = false
+            setPointerPressed(false)
+            stopMelonDSInput()
             return
         }
 
         // Plex keeps direct click on RT (R3 toggles full screen). In Infuse, clicking is an R3 binding and R2
         // is reserved as a modifier for audio and subtitle combos.
         let triggerPressed = snapshot.rightTrigger > 0.65
-        let isInfuseFrontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.infuseBundleID
-        if !isInfuseFrontmost,
+        let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+        if AppLauncherService.pointerBundleIDs.contains(frontBundle) {
+            // Held as long as the trigger, to drag the stylus.
+            setPointerPressed(triggerPressed)
+            updateMelonDSButtons(from: snapshot)
+        } else if frontBundle != Self.infuseBundleID,
            !previousRightTriggerPressed && triggerPressed {
             Self.postLeftMouseClickAtCurrentLocation()
         }
@@ -657,7 +759,7 @@ final class AccessibilityControlService {
                     dx = (vec.x / mag) * speed
                     dy = (vec.y / mag) * speed
                 }
-                Self.moveCursor(dx: dx, dy: dy)
+                Self.moveCursor(dx: dx, dy: dy, dragging: self.isPointerPressed)
 
                 try? await Task.sleep(for: .milliseconds(16))
             }
@@ -673,8 +775,10 @@ final class AccessibilityControlService {
 
     // MARK: - Low-Level AX & CGEvent Helpers
 
-    private static func primaryAXWindow(for pid: pid_t) -> AXUIElement? {
+    /// `timeout`: seconds to wait for a busy app. 0 is the system's default.
+    private static func primaryAXWindow(for pid: pid_t, timeout: Float = 0) -> AXUIElement? {
         let appElement = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appElement, timeout)
 
         var focusedRef: CFTypeRef?
         if AXUIElementCopyAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, &focusedRef) == .success,
@@ -971,6 +1075,11 @@ final class AccessibilityControlService {
         }
     }
 
+    private static func postKey(_ keyCode: CGKeyCode, down: Bool) {
+        guard let source = CGEventSource(stateID: .hidSystemState) else { return }
+        postKey(source: source, keyCode: keyCode, down: down, modifiers: [])
+    }
+
     private static func postKey(source: CGEventSource, keyCode: CGKeyCode, down: Bool, modifiers: CGEventFlags) {
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: down) else { return }
         // Keep the key's own bits (numeric pad and fn on arrows) and set the modifiers to exactly `modifiers`.
@@ -979,7 +1088,7 @@ final class AccessibilityControlService {
         event.post(tap: .cghidEventTap)
     }
 
-    private static func moveCursor(dx: Double, dy: Double) {
+    private static func moveCursor(dx: Double, dy: Double, dragging: Bool = false) {
         guard let currentEvent = CGEvent(source: nil) else { return }
         let current = currentEvent.location
 
@@ -996,12 +1105,23 @@ final class AccessibilityControlService {
 
         if let moveEvent = CGEvent(
             mouseEventSource: nil,
-            mouseType: .mouseMoved,
+            mouseType: dragging ? .leftMouseDragged : .mouseMoved,
             mouseCursorPosition: nextPoint,
             mouseButton: .left
         ) {
             moveEvent.post(tap: .cghidEventTap)
         }
+    }
+
+    private func setPointerPressed(_ pressed: Bool) {
+        guard pressed != isPointerPressed, let location = CGEvent(source: nil)?.location else { return }
+        isPointerPressed = pressed
+        CGEvent(
+            mouseEventSource: nil,
+            mouseType: pressed ? .leftMouseDown : .leftMouseUp,
+            mouseCursorPosition: location,
+            mouseButton: .left
+        )?.post(tap: .cghidEventTap)
     }
 
     private static func postLeftMouseClickAtCurrentLocation() {

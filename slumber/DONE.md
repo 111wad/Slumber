@@ -46,6 +46,13 @@
 - **Notifications switch:** `AppSettingsStore.notificationsEnabled` (on by default, in the JSON backup). Off hides the Quick Menu entry and stops reading Notification Center.
 - The user gave this and the Moonlight/RetroArch work their overall OK on 2026-12-22.
 
+## PCSX2, ARMSX2 and melonDS (2026-12-22)
+- `HubPackageApp` gained `source` (Homebrew cask or GitHub release), `controllerMode` and launch arguments.
+- **PCSX2 / ARMSX2** open with `-bigpicture` (plus `-fullscreen` when apps are forced to full screen) and read the controller themselves. PCSX2 is Intel only (Rosetta, limited from macOS 28). ARMSX2 is native; its Mac releases use `MacOSv…` tags, and its bundle only carries a commit name, so `PackageManagerService` remembers the version it installed.
+- **melonDS** opens from a game list in Slumber (`GamesView`, `GameLibraryService`): titles and icons come from each game's banner, and the folder defaults to the one of the last game opened in melonDS. In games Slumber holds melonDS's own keys, read from its settings (`MelonDSConfig`, never written), unless the user assigned the controller there. Right stick and R2 are the touch pen. Slumber shortcuts, the Quick Menu included, are off in it. It is ad-hoc signed, and Homebrew disabled its cask for that.
+- **Quit in App Options** is a red button at the top, pressed with Y, only while the app is open. ARMSX2 crashes on a normal quit (it exits without stopping its thread), so `AppLauncherService.requestQuit` sends it and PCSX2 one SIGTERM instead; a second one would stop them at once, even while saving.
+- `PackageInstaller` opens `.tar.xz`, also inside a `.zip`, and installs under the expected app name.
+
 ## Modular Architecture
 - `App/`: entry point, main window, and SwiftUI coordinator.
 - `Controllers/`: GameController/HID input, profiles, settings, and 3D/radar views.

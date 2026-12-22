@@ -8,6 +8,8 @@ enum HubRoute: Equatable {
     case settings
     case controllerSettings(returnToSettings: Bool)
     case packages
+    /// Game list for melonDS.
+    case games
     case gamepadRadar(returnToSettings: Bool)
     case youtubeTV
 }
@@ -30,6 +32,9 @@ struct ContentView: View {
     @State private var macBatteryMonitor = MacBatteryMonitor()
     @State private var youtubeController = YouTubeTVController()
     @State private var nowPlaying = NowPlayingService()
+    @State private var gameLibrary = GameLibraryService()
+    @State private var gamesApp: CustomHubApp?
+    @State private var gamesFocusedIndex = 0
     @State private var notificationInbox = NotificationInboxService()
 
     @State private var route: HubRoute = .hub
@@ -186,6 +191,17 @@ struct ContentView: View {
                     launcher: launcher,
                     theme: settings.theme,
                     focusedItem: $packagesFocusedItem,
+                    onBack: returnToHub
+                )
+                .transition(.opacity.combined(with: .scale(scale: 1.015)))
+
+            case .games:
+                GamesView(
+                    library: gameLibrary,
+                    isEmulatorRunning: isGamesAppRunning,
+                    theme: settings.theme,
+                    focusedIndex: $gamesFocusedIndex,
+                    onSelect: activateGamesRow,
                     onBack: returnToHub
                 )
                 .transition(.opacity.combined(with: .scale(scale: 1.015)))
@@ -376,6 +392,7 @@ struct ContentView: View {
             syncHubLongPressState()
         }
         .onChange(of: isQuitButtonFocused) { _, _ in syncHubLongPressState() }
+        .onChange(of: appOptionsItem?.id) { _, _ in syncHubLongPressState() }
         .onChange(of: isShowingQuitConfirmation) { _, _ in syncHubLongPressState() }
         .onChange(of: settings.isIntegratedYouTubeInstalled) { _, installed in
             packageManager.setIntegratedYouTubeInstalled(installed)
@@ -469,6 +486,10 @@ struct ContentView: View {
             case "y", "s":
                 if route == .hub && reorderingItemID != nil {
                     togglePinOfReorderingItem()
+                    return .handled
+                }
+                if char == "y", let item = appOptionsItem {
+                    if launcher.isRunning(item) { quitHubApp(item) }
                     return .handled
                 }
                 if route == .hub && appOptionsItem == nil {
@@ -697,6 +718,7 @@ struct ContentView: View {
 
     private func syncHubLongPressState() {
         gamepadManager.isHubReordering = route == .hub && reorderingItemID != nil
+        gamepadManager.isShowingAppOptions = route == .hub && appOptionsItem != nil
         gamepadManager.isHubConfirmLongPressEnabled = (
             route == .hub
                 && !isShowingSplash
@@ -826,6 +848,47 @@ struct ContentView: View {
         }
     }
 
+    private var isGamesAppRunning: Bool {
+        gamesApp?.bundleIdentifier.map(launcher.runningBundleIDs.contains) ?? false
+    }
+
+    private var gamesRows: [GamesView.Row] {
+        GamesView.rows(library: gameLibrary, isEmulatorRunning: isGamesAppRunning)
+    }
+
+    private func openGames(for app: CustomHubApp) {
+        gamesApp = app
+        gamesFocusedIndex = 0
+        withAnimation(.easeInOut(duration: 0.24)) {
+            route = .games
+        }
+        Task { await gameLibrary.refresh() }
+    }
+
+    /// The list stays behind the emulator, so Home comes back to it.
+    private func activateGamesRow(_ row: GamesView.Row) {
+        guard let gamesApp else { return }
+        var game: URL?
+        switch row {
+        case .chooseFolder:
+            if gameLibrary.chooseFolder() {
+                gamesFocusedIndex = 0
+                Task { await gameLibrary.refresh() }
+            }
+            return
+        case .game(let selected): game = selected.url
+        case .emulator: break
+        }
+        let outcome = launcher.launchCustomApp(
+            gamesApp,
+            forceFullScreen: settings.forceExternalAppsFullScreen,
+            opening: game
+        )
+        gamesFocusedIndex = 0
+        // The pointer and the buttons both need the permission.
+        handleLaunchOutcome(outcome, needsAccessibilityHint: true)
+    }
+
     private func openRadar(returnToSettings: Bool) {
         appOptionsItem = nil
         withAnimation(.easeInOut(duration: 0.24)) {
@@ -951,6 +1014,10 @@ struct ContentView: View {
         case .launchCustomApp(let customApp):
             if customApp.bundleIdentifier == HubAppItem.kodiBundleID {
                 KodiKeymap.sync(viewOpensQuickMenu: profileStore.activeProfile.action(for: .view) == .openQuickMenu)
+            }
+            if customApp.bundleIdentifier == HubPackageApp.melonDSBundleID {
+                openGames(for: customApp)
+                return
             }
             let outcome = launcher.launchCustomApp(
                 customApp,
@@ -1147,7 +1214,7 @@ struct ContentView: View {
                 } else {
                     requestQuitSlumber()
                 }
-            case .settings, .packages:
+            case .settings, .packages, .games:
                 returnToHub()
             case .controllerSettings(let returnToSettings):
                 if returnToSettings {
@@ -1178,7 +1245,7 @@ struct ContentView: View {
             guard settings.captureHomeButton else { return }
             guard profileStore.activeProfile.action(for: .home) == .none else { return }
             switch route {
-            case .settings, .packages, .controllerSettings:
+            case .settings, .packages, .games, .controllerSettings:
                 returnToHub()
             case .hub:
                 withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
@@ -1226,6 +1293,8 @@ struct ContentView: View {
             }
         case .confirm:
             performAppOption(for: item, index: appOptionsFocusedIndex)
+        case .tertiary:
+            if launcher.isRunning(item) { quitHubApp(item) }
         case .back, .options, .menu:
             closeAppOptions()
         default:
@@ -1234,7 +1303,7 @@ struct ContentView: View {
     }
 
     private func baseAppOptionCount(for item: HubAppItem) -> Int {
-        nativeAppOptionCount(for: item) + (launcher.isRunning(item) ? 1 : 0)
+        nativeAppOptionCount(for: item)
     }
 
     /// Row of Spontrol's App Options that picks its Hub icon (same order as `AppOptionsView`).
@@ -1269,11 +1338,6 @@ struct ContentView: View {
                 HubCoverStore.shared.deleteActiveCover(for: item.id, appearance: appearance)
                 appOptionsFocusedIndex = max(0, min(appOptionsFocusedIndex - 1, appOptionCount(for: item) - 1))
             }
-            return
-        }
-        // The Quit row only exists while the app is open.
-        if index == nativeAppOptionCount(for: item) {
-            quitHubApp(item)
             return
         }
         switch item.action {
@@ -1756,7 +1820,7 @@ struct ContentView: View {
             if let external = quickMenuExternalApp {
                 let name = external.localizedName ?? tr("the app", "la app")
                 hideQuickMenuPanel()
-                external.terminate()
+                AppLauncherService.requestQuit(external)
                 launcher.bringSlumberToFront()
                 returnToHub()
                 showToast(tr("Closed: \(name)", "Cerrado: \(name)"))
@@ -1830,7 +1894,7 @@ struct ContentView: View {
             } else if windowController.isFullScreen {
                 windowController.toggleFullScreen()
             }
-        case .settings, .packages:
+        case .settings, .packages, .games:
             returnToHub()
         case .controllerSettings(let returnToSettings):
             if returnToSettings {
@@ -1881,6 +1945,13 @@ struct ContentView: View {
             moveControllerSettingsFocus(direction)
         case .packages:
             movePackagesFocus(direction)
+        case .games:
+            let count = gamesRows.count
+            switch direction {
+            case .up: gamesFocusedIndex = max(0, gamesFocusedIndex - 1)
+            case .down: gamesFocusedIndex = min(count - 1, gamesFocusedIndex + 1)
+            case .left, .right: break
+            }
         case .gamepadRadar, .youtubeTV:
             break
         }
@@ -1941,6 +2012,8 @@ struct ContentView: View {
             activateFocusedControllerSetting(returnToSettings: returnToSettings)
         case .packages:
             activateFocusedPackage()
+        case .games:
+            if gamesRows.indices.contains(gamesFocusedIndex) { activateGamesRow(gamesRows[gamesFocusedIndex]) }
         case .gamepadRadar, .youtubeTV:
             break
         }
@@ -2676,11 +2749,29 @@ struct ContentView: View {
         case .retroarchPackage:
             switch direction {
             case .up: .moonlightPackage
-            case .down: .addCustomApp
+            case .down: .pcsx2Package
             case .left, .right: .retroarchPackage
             }
+        case .pcsx2Package:
+            switch direction {
+            case .up: .retroarchPackage
+            case .down: .armsx2Package
+            case .left, .right: .pcsx2Package
+            }
+        case .armsx2Package:
+            switch direction {
+            case .up: .pcsx2Package
+            case .down: .melondsPackage
+            case .left, .right: .armsx2Package
+            }
+        case .melondsPackage:
+            switch direction {
+            case .up: .armsx2Package
+            case .down: .addCustomApp
+            case .left, .right: .melondsPackage
+            }
         case .addCustomApp:
-            direction == .up ? .retroarchPackage : .addCustomApp
+            direction == .up ? .melondsPackage : .addCustomApp
         }
 
         if next != packagesFocusedItem {
@@ -2729,6 +2820,12 @@ struct ContentView: View {
             Task { await packageManager.preparePackage(.moonlight) }
         case .retroarchPackage:
             Task { await packageManager.preparePackage(.retroarch) }
+        case .pcsx2Package:
+            Task { await packageManager.preparePackage(.pcsx2) }
+        case .armsx2Package:
+            Task { await packageManager.preparePackage(.armsx2) }
+        case .melondsPackage:
+            Task { await packageManager.preparePackage(.melonds) }
         case .addCustomApp:
             packageManager.addCustomAppWithPanel()
         }
