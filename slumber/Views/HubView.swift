@@ -1482,9 +1482,14 @@ private struct AppleTVAppTile: View {
     @State private var jiggleToggle = false
 
     private var jiggleAngle: Double {
-        guard isOrganizing && !isGrabbed && !reduceMotion else { return 0 }
+        guard jiggles && !reduceMotion else { return 0 }
         let dir: Double = jiggleReversed ? -1.0 : 1.0
         return (jiggleToggle ? 1.25 : -1.25) * dir
+    }
+
+    /// Tiles wobble while organizing, except the grabbed one and the pinned ones, which stay put.
+    private var jiggles: Bool {
+        isOrganizing && !isGrabbed && !isPinned
     }
 
     var body: some View {
@@ -1566,19 +1571,22 @@ private struct AppleTVAppTile: View {
         }
         .animation(.easeOut(duration: 1.0 / 6.0), value: highlighted)
         .animation(
-            isOrganizing && !isGrabbed && !reduceMotion
+            jiggles && !reduceMotion
                 ? .easeInOut(duration: 0.14).repeatForever(autoreverses: true)
                 : .easeOut(duration: 0.15),
             value: jiggleToggle
         )
         .onAppear {
-            jiggleToggle = isOrganizing && !isGrabbed
+            jiggleToggle = jiggles
+        }
+        .onChange(of: isPinned) { _, _ in
+            jiggleToggle = jiggles
         }
         .onChange(of: isOrganizing) { _, organizing in
-            jiggleToggle = organizing && !isGrabbed
+            jiggleToggle = organizing && !isGrabbed && !isPinned
         }
         .onChange(of: isGrabbed) { _, grabbed in
-            jiggleToggle = isOrganizing && !grabbed
+            jiggleToggle = isOrganizing && !grabbed && !isPinned
         }
         .contentShape(Rectangle())
     }
