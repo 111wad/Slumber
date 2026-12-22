@@ -15,17 +15,39 @@ nonisolated enum MelonDSConfig {
         return try? String(contentsOf: url, encoding: .utf8)
     }
 
-    /// Folder of the last game opened in melonDS.
+    /// Games opened in melonDS, last one first. melonDS keeps ten and saves them as soon as it opens a game.
+    static var recentGames: [URL] {
+        guard let contents, let start = contents.range(of: "RecentROM = [") else { return [] }
+        var paths: [String] = []
+        var quote: Character?
+        var isEscaped = false
+        var path = ""
+        for character in contents[start.upperBound...] {
+            if let open = quote {
+                if isEscaped {
+                    path.append(character)
+                    isEscaped = false
+                } else if character == "\\", open == "\"" {
+                    isEscaped = true
+                } else if character == open {
+                    paths.append(path)
+                    path = ""
+                    quote = nil
+                } else {
+                    path.append(character)
+                }
+            } else if character == "\"" || character == "'" {
+                quote = character
+            } else if character == "]" {
+                break
+            }
+        }
+        return paths.map { URL(fileURLWithPath: $0) }
+    }
+
+    /// Folder of the last game opened in melonDS that is still there.
     static var recentGamesFolder: URL? {
-        guard let contents, let start = contents.range(of: "RecentROM = [") else { return nil }
-        let list = contents[start.upperBound...]
-        guard let open = list.firstIndex(of: "\"") else { return nil }
-        let rest = list[list.index(after: open)...]
-        guard let close = rest.firstIndex(of: "\"") else { return nil }
-        // An empty list leaves the next quote in another setting: only a real file counts.
-        let path = String(rest[..<close])
-        guard path.hasPrefix("/"), FileManager.default.fileExists(atPath: path) else { return nil }
-        return URL(fileURLWithPath: path).deletingLastPathComponent()
+        recentGames.first { FileManager.default.fileExists(atPath: $0.path) }?.deletingLastPathComponent()
     }
 
     /// The key each DS button has in melonDS, so Slumber can press it for the controller. Empty when the user has

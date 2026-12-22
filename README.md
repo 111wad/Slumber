@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/platform-macOS%20(Apple%20Silicon)-000000?style=flat-square&logo=apple&logoColor=white" alt="macOS Apple Silicon" />
   <img src="https://img.shields.io/badge/Swift-SwiftUI%20%7C%20AppKit-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift & SwiftUI" />
   <img src="https://img.shields.io/badge/Graphics-Metal%20%26%20SceneKit-5E5CE6?style=flat-square" alt="Metal & SceneKit" />
-  <img src="https://img.shields.io/badge/version-1.1.0-2EA44F?style=flat-square" alt="Version 1.1.0" />
+  <img src="https://img.shields.io/badge/version-1.2.0-2EA44F?style=flat-square" alt="Version 1.2.0" />
 </p>
 
 </div>
@@ -43,7 +43,7 @@
 - **YouTube TV:** Modular choice (nothing preinstalled by default) supporting **VacuumTube** (recommended, with automatic controller configuration) or the built-in WebKit YouTube TV (with AdBlock).
 - **Infuse & Plex HTPC:** Dedicated per-app controller profiles, automatic fullscreen enforcement, Plex Media Server controls, library refresh, and 4K UI resolution inspection.
 - **[Spontrol](https://github.com/111wad/Spontrol) (optional companion app):** controller-first Spotify app, opened from its own Hub tile.
-- **Kodi, Moonlight, RetroArch, PCSX2, ARMSX2 & melonDS (optional):** install them from Packages and each gets its own Hub tile. Slumber stays out of the way while they read the controller, opens the PS2 emulators in Big Picture, and lists your Nintendo DS games to open them straight in melonDS.
+- **Kodi, Moonlight, RetroArch, PCSX2, ARMSX2 & melonDS (optional):** install them from Packages and each gets its own Hub tile. Slumber stays out of the way while they read the controller, opens the PS2 emulators in Big Picture, and shows your Nintendo DS games as Hub covers to open them straight in melonDS. Packages shows the space each app uses and lets you remove it with or without its settings.
 - **Package Manager:** Downloads in parallel with checksum verification, installs `.zip`, `.dmg` and signed `.pkg`, removes to the Trash, detects updates, and custom install directory support (including external APFS/HFS+ drives) for living-room apps.
 
 ### Portable Configuration

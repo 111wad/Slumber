@@ -1465,7 +1465,7 @@ private struct HubTileDropDelegate: DropDelegate {
     }
 }
 
-private struct AppleTVAppTile: View {
+struct AppleTVAppTile: View {
     let item: HubAppItem
     let appIcon: NSImage?
     let customCover: NSImage?
@@ -1481,6 +1481,8 @@ private struct AppleTVAppTile: View {
     let isFocused: Bool
     let tileAspect: CGFloat
     let isTVMode: Bool
+    /// Game titles are longer than app names.
+    var titleLines = 1
 
     @State private var jiggleToggle = false
 
@@ -1853,7 +1855,7 @@ private struct AppleTVAppTile: View {
                 .font(.system(size: isTVMode ? 25 : 19.5, weight: .medium, design: fontDesign))
                 .tracking(fontDesign == .serif ? -0.1 : -0.35)
                 .foregroundStyle(titleColor)
-                .lineLimit(1)
+                .lineLimit(titleLines)
                 .minimumScaleFactor(0.70)
         }
         .padding(.horizontal, isTVMode ? 20 : 14)

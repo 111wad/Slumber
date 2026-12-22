@@ -14,7 +14,10 @@ final class GameLibraryService {
 
     private static let folderKey = "slumber.melonDSGamesFolder"
 
+    /// By title.
     private(set) var games: [Game] = []
+    /// Last played first, then the newest files.
+    private(set) var recentGames: [Game] = []
     private(set) var isLoading = false
     private(set) var folder: URL?
     @ObservationIgnored private var refreshID = 0
@@ -25,15 +28,18 @@ final class GameLibraryService {
         let id = refreshID
         isLoading = true
         let chosen = UserDefaults.standard.string(forKey: Self.folderKey).map { URL(fileURLWithPath: $0, isDirectory: true) }
-        let (folder, found) = await Task.detached(priority: .userInitiated) {
+        let (folder, found, recentPaths) = await Task.detached(priority: .userInitiated) {
             let folder = chosen ?? MelonDSConfig.recentGamesFolder
-            return (folder, folder.map(DSGameFile.games(in:)) ?? [])
+            let games = folder.map(DSGameFile.games(in:)) ?? []
+            return (folder, games, DSGameFile.byRecentUse(games).map(\.url.path))
         }.value
         // The user chose another folder meanwhile.
         guard id == refreshID else { return }
         isLoading = false
         self.folder = folder
         games = found.map { Game(url: $0.url, title: $0.title, icon: $0.iconPixels.flatMap(Self.image(from:))) }
+        let byPath = Dictionary(uniqueKeysWithValues: games.map { ($0.id, $0) })
+        recentGames = recentPaths.compactMap { byPath[$0] }
     }
 
     /// `false` when the user cancels.
@@ -49,6 +55,7 @@ final class GameLibraryService {
         return true
     }
 
+    /// On white, like the DS menu, and enlarged without smoothing so the pixels stay sharp.
     private static func image(from pixels: [UInt8]) -> NSImage? {
         guard let provider = CGDataProvider(data: Data(pixels) as CFData),
               let image = CGImage(
@@ -57,7 +64,17 @@ final class GameLibraryService {
                   bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
                   provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
               ) else { return nil }
-        return NSImage(cgImage: image, size: NSSize(width: 32, height: 32))
+        let side = 256
+        guard let context = CGContext(
+            data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        let bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        context.setFillColor(gray: 0.95, alpha: 1)
+        context.fill(bounds)
+        context.interpolationQuality = .none
+        context.draw(image, in: bounds)
+        return context.makeImage().map { NSImage(cgImage: $0, size: bounds.size) }
     }
 }
 
@@ -81,6 +98,20 @@ nonisolated struct DSGameFile: Sendable {
             games.append(read(url))
         }
         return games.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    static func byRecentUse(_ games: [DSGameFile]) -> [DSGameFile] {
+        let played = MelonDSConfig.recentGames.map(\.path)
+        func added(_ url: URL) -> Date {
+            let values = try? url.resourceValues(forKeys: [.addedToDirectoryDateKey, .contentModificationDateKey])
+            return values?.addedToDirectoryDate ?? values?.contentModificationDate ?? .distantPast
+        }
+        let ranked = games.map { game -> (game: DSGameFile, position: Int, added: Date) in
+            (game, played.firstIndex(of: game.url.path) ?? Int.max, added(game.url))
+        }
+        return ranked
+            .sorted { $0.position == $1.position ? $0.added > $1.added : $0.position < $1.position }
+            .map(\.game)
     }
 
     static func read(_ url: URL) -> DSGameFile {

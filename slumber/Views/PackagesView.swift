@@ -98,6 +98,7 @@ struct PackagesView: View {
                 PackageConfirmationModal(
                     info: confirmation,
                     theme: theme,
+                    removal: removalOptions(for: confirmation),
                     onCancel: { packageManager.cancelPendingInstall() },
                     onConfirm: { Task { await packageManager.confirmPendingInstall() } }
                 )
@@ -107,7 +108,38 @@ struct PackagesView: View {
         .onAppear {
             packageManager.refreshLocalStatus()
             launcher.refreshInstalledApps()
+            packageManager.refreshDiskUsage()
         }
+    }
+
+    private func removalOptions(for confirmation: PendingPackageConfirmation) -> PackageRemovalOptions? {
+        guard case .uninstall = confirmation.installKind else { return nil }
+        return PackageRemovalOptions(
+            usage: packageManager.diskUsage[confirmation.packageID],
+            deletionNote: PackageDataLocations.existing(for: confirmation.packageID).isEmpty
+                ? nil
+                : PackageDataLocations.deletionNote(for: confirmation.packageID),
+            deletesData: Binding(
+                get: { packageManager.removalDeletesData },
+                set: { packageManager.removalDeletesData = $0 }
+            )
+        )
+    }
+
+    private func diskUsageLabel(_ total: Int64, detail: String?) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            Text(PackageDiskUsage.text(total))
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(theme.textPrimary)
+            if let detail {
+                Text(detail)
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.textSecondary)
+            }
+        }
+        .monospacedDigit()
+        .lineLimit(1)
+        .fixedSize()
     }
 
     private var header: some View {
@@ -633,6 +665,10 @@ struct PackagesView: View {
 
                         Spacer()
 
+                        if let size = packageManager.customAppSizes[customApp.appPath] {
+                            diskUsageLabel(size, detail: nil)
+                        }
+
                         Button {
                             packageManager.removeCustomApp(id: customApp.id)
                         } label: {
@@ -714,6 +750,18 @@ struct PackagesView: View {
             }
 
             Spacer()
+
+            if let usage = focusTarget.packageID.flatMap({ packageManager.diskUsage[$0] }) {
+                diskUsageLabel(
+                    usage.total,
+                    detail: usage.data > 0
+                        ? tr(
+                            "App \(PackageDiskUsage.text(usage.app)) · Data \(PackageDiskUsage.text(usage.data))",
+                            "App \(PackageDiskUsage.text(usage.app)) · Datos \(PackageDiskUsage.text(usage.data))"
+                        )
+                        : nil
+                )
+            }
 
             Text(badge)
                 .font(.system(size: 12, weight: .semibold, design: .default))

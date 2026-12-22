@@ -8,11 +8,7 @@
 ## Immediate Priority — v1.0 Wrap-up & Validations
 - **Later idea (Spontrol + Slumber):** a shortcut compatible with **Steam Big Picture** (passthrough) to open the music widget mid-game without colliding with `Start`.
 - **Moonlight / RetroArch, if Home ever gets in the way:** it may also reach the streamed PC or RetroArch's menu; use a hold like *Home Button in Steam*. The Quick Menu is off in both on purpose (View is Select in games).
-- [ ] **Validate on Mac — PCSX2, ARMSX2 and melonDS (2026-12-22):**
-  - **PCSX2 / ARMSX2:** install from Packages, open in Big Picture and full screen, and move through the menus with the controller. First launch may show a setup wizard that needs the mouse (BIOS and game folders). Compare both.
-  - **melonDS:** its tile opens Slumber's game list. Open a game, play with the controller without assigning anything, touch with the right stick and R2 (held = drag), Home back to the list, and change game with melonDS open. Check nothing fires twice.
-  - **Quit (Y) in App Options:** red button at the top, only while the app is open. ARMSX2 must close without the macOS crash window, also with a game running; PCSX2 uses the same quit but was never tested.
-  - **If the game list works well:** the same list could serve PS2 games.
+- **Idea:** the DS covers for PS2 games too.
 - [ ] **Validate on Mac — Quick Menu in Kodi and notifications (2026-12-22):**
   - **Kodi:** close Kodi, open it from the Hub (it reads the new keymap on start), press View in its menus and during a video: the Quick Menu opens, Kodi does not move underneath, and closing it with B does not stop the video.
   - **Notifications:** validated by the user on 2026-12-22 ("they work well").

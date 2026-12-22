@@ -896,15 +896,41 @@ struct AppOptionsView: View {
     }
 }
 
+/// The two ways to remove a package, with the space each one frees.
+struct PackageRemovalOptions {
+    /// `nil` while it is being measured.
+    let usage: PackageDiskUsage?
+    /// What deleting everything takes with it. `nil` when there is no data to delete.
+    let deletionNote: String?
+    let deletesData: Binding<Bool>
+}
+
 struct PackageConfirmationModal: View {
     let info: PendingPackageConfirmation
     let theme: SlumberTheme
+    var removal: PackageRemovalOptions? = nil
     let onCancel: () -> Void
     let onConfirm: () -> Void
 
     private var isRemoval: Bool {
         if case .uninstall = info.installKind { return true }
         return false
+    }
+
+    private var deletesEverything: Bool {
+        removal?.deletesData.wrappedValue == true
+    }
+
+    /// Red for texts and icons; `dangerFill` goes behind white text.
+    private var danger: Color { Color(hex: theme.isLight ? 0xC81E1E : 0xF87171) }
+    private var dangerFill: Color { Color(hex: 0xDC2626) }
+
+    private var confirmLabel: String {
+        let key = buttonName(.a)
+        if deletesEverything { return tr("Delete Everything (\(key))", "Borrar todo (\(key))") }
+        return isRemoval
+            ? tr("Move to Trash (\(key))", "Mover a la Papelera (\(key))")
+            : tr("Download & Install (\(key))", "Descargar e instalar (\(key))")
     }
 
     var body: some View {
@@ -917,15 +943,15 @@ struct PackageConfirmationModal: View {
                 HStack(spacing: 12) {
                     Image(systemName: isRemoval ? "trash.fill" : "arrow.down.app.fill")
                         .font(.system(size: 28, weight: .bold))
-                        .foregroundStyle(theme.accentPrimary)
+                        .foregroundStyle(isRemoval ? danger : theme.accentPrimary)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(isRemoval ? tr("Confirm Removal", "Confirmar borrado") : tr("Confirm Installation", "Confirmar instalación"))
                             .font(.system(size: 22, weight: .bold, design: .default))
-                            .foregroundStyle(theme.textPrimary)
+                            .foregroundStyle(isRemoval ? danger : theme.textPrimary)
                         Text(info.title)
                             .font(.system(size: 14, weight: .semibold, design: .default))
-                            .foregroundStyle(theme.accentSecondary)
+                            .foregroundStyle(isRemoval ? theme.textPrimary : theme.accentSecondary)
                     }
                 }
 
@@ -944,7 +970,30 @@ struct PackageConfirmationModal: View {
                 .padding(14)
                 .background(theme.backgroundBase.opacity(0.65), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
+                if let removal {
+                    VStack(spacing: 6) {
+                        removalRow(
+                            tr("Keep Settings", "Conservar ajustes"),
+                            detail: tr("Removes only the app, in case you install it again", "Borra solo la app, por si la vuelves a instalar"),
+                            bytes: removal.usage?.app,
+                            isSelected: !removal.deletesData.wrappedValue
+                        ) { removal.deletesData.wrappedValue = false }
+                        if let note = removal.deletionNote {
+                            removalRow(
+                                tr("Delete Everything", "Borrar todo"),
+                                detail: note,
+                                bytes: removal.usage?.total,
+                                isSelected: removal.deletesData.wrappedValue,
+                                isDangerous: true
+                            ) { removal.deletesData.wrappedValue = true }
+                        }
+                    }
+                }
+
                 HStack(spacing: 14) {
+                    if removal?.deletionNote != nil {
+                        ConsoleKeycapHint(key: "↑↓", label: tr("Choose", "Elegir"), theme: theme)
+                    }
                     Spacer()
 
                     Button(tr("Cancel (B)", "Cancelar (B)"), action: onCancel)
@@ -955,20 +1004,75 @@ struct PackageConfirmationModal: View {
                         .padding(.vertical, 10)
                         .background(theme.surfacePill, in: Capsule())
 
-                    Button(isRemoval ? tr("Move to Trash (\(buttonName(.a)))", "Mover a la Papelera (\(buttonName(.a)))") : tr("Download & Install (\(buttonName(.a)))", "Descargar e instalar (\(buttonName(.a)))"), action: onConfirm)
+                    Button(confirmLabel, action: onConfirm)
                         .buttonStyle(.plain)
                         .font(.system(size: 14, weight: .bold, design: .default))
-                        .foregroundStyle(theme.activeBadgeForeground)
+                        .foregroundStyle(isRemoval ? .white : theme.activeBadgeForeground)
                         .padding(.horizontal, 20)
                         .padding(.vertical, 10)
-                        .background(theme.activeBadgeBackground, in: Capsule())
-                        .shadow(color: theme.focusGlow, radius: 12, y: 4)
+                        .background(isRemoval ? dangerFill : theme.activeBadgeBackground, in: Capsule())
+                        .shadow(color: isRemoval ? dangerFill.opacity(0.45) : theme.focusGlow, radius: 12, y: 4)
                 }
             }
             .padding(28)
             .frame(maxWidth: 560)
             .slumberMacOSPanelSurface(theme: theme, cornerRadius: 24)
+            .overlay {
+                if isRemoval {
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .strokeBorder(dangerFill.opacity(deletesEverything ? 1 : 0.6), lineWidth: deletesEverything ? 2.5 : 1.5)
+                }
+            }
+            .animation(.easeOut(duration: 0.15), value: deletesEverything)
         }
+    }
+
+    private func removalRow(
+        _ title: String,
+        detail: String,
+        bytes: Int64?,
+        isSelected: Bool,
+        isDangerous: Bool = false,
+        select: @escaping () -> Void
+    ) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        return HStack(spacing: 14) {
+            Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(isDangerous ? danger : (isSelected ? theme.accentPrimary : theme.textMuted))
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    if isDangerous {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                    }
+                    Text(title)
+                }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(isDangerous ? danger : theme.textPrimary)
+                Text(detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 12)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(bytes.map(PackageDiskUsage.text) ?? tr("Measuring…", "Calculando…"))
+                    .font(.system(size: 14, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(theme.textPrimary)
+                Text(tr("freed", "se liberan"))
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.textSecondary)
+            }
+            .fixedSize()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(dangerFill.opacity(isDangerous ? (isSelected ? 0.30 : 0.10) : 0), in: shape)
+        .slumberMacOSGroupedRow(theme: theme, cornerRadius: 14, isFocused: isSelected && !isDangerous)
+        .overlay(shape.strokeBorder(dangerFill.opacity(isDangerous && isSelected ? 0.9 : 0), lineWidth: 1.5))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: select)
     }
 
     private func infoLine(_ label: String, value: String) -> some View {

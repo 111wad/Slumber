@@ -35,6 +35,9 @@ struct ContentView: View {
     @State private var gameLibrary = GameLibraryService()
     @State private var gamesApp: CustomHubApp?
     @State private var gamesFocusedIndex = 0
+    @State private var isShowingAllGames = false
+    /// The game Slumber opened in melonDS, until melonDS closes.
+    @State private var openGameID: String?
     @State private var notificationInbox = NotificationInboxService()
 
     @State private var route: HubRoute = .hub
@@ -198,11 +201,15 @@ struct ContentView: View {
             case .games:
                 GamesView(
                     library: gameLibrary,
+                    appID: gamesApp?.id ?? "melonds",
                     isEmulatorRunning: isGamesAppRunning,
+                    openGameID: openGameID,
+                    showsAllGames: isShowingAllGames,
                     theme: settings.theme,
+                    displayMode: activeDisplayMode,
                     focusedIndex: $gamesFocusedIndex,
-                    onSelect: activateGamesRow,
-                    onBack: returnToHub
+                    onSelect: activateGamesEntry,
+                    onBack: leaveGames
                 )
                 .transition(.opacity.combined(with: .scale(scale: 1.015)))
 
@@ -391,6 +398,9 @@ struct ContentView: View {
             }
             syncHubLongPressState()
         }
+        .onChange(of: isGamesAppRunning) { _, isRunning in
+            if !isRunning { openGameID = nil }
+        }
         .onChange(of: isQuitButtonFocused) { _, _ in syncHubLongPressState() }
         .onChange(of: appOptionsItem?.id) { _, _ in syncHubLongPressState() }
         .onChange(of: isShowingQuitConfirmation) { _, _ in syncHubLongPressState() }
@@ -415,6 +425,11 @@ struct ContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             networkMonitor.isHubVisibleAndActive = (route == .hub)
+            if route == .games {
+                // The game just played is now the first one.
+                if !isShowingAllGames { gamesFocusedIndex = 0 }
+                refreshGames()
+            }
             launcher.refreshVacuumTubeStatus(accessibilityGranted: accessibilityControl.isAccessibilityGranted)
             if packageManager.isShowingDetectionModal {
                 launcher.refreshInstalledApps()
@@ -852,39 +867,81 @@ struct ContentView: View {
         gamesApp?.bundleIdentifier.map(launcher.runningBundleIDs.contains) ?? false
     }
 
-    private var gamesRows: [GamesView.Row] {
-        GamesView.rows(library: gameLibrary, isEmulatorRunning: isGamesAppRunning)
+    private var gamesEntries: [GamesView.Entry] {
+        GamesView.entries(library: gameLibrary, showsAllGames: isShowingAllGames)
     }
 
     private func openGames(for app: CustomHubApp) {
         gamesApp = app
+        isShowingAllGames = false
         gamesFocusedIndex = 0
         withAnimation(.easeInOut(duration: 0.24)) {
             route = .games
         }
-        Task { await gameLibrary.refresh() }
+        refreshGames()
     }
 
-    /// The list stays behind the emulator, so Home comes back to it.
-    private func activateGamesRow(_ row: GamesView.Row) {
+    private func refreshGames() {
+        Task {
+            await gameLibrary.refresh()
+            if gameLibrary.games.isEmpty {
+                // Nothing to play yet: start on the folder.
+                isShowingAllGames = false
+                gamesFocusedIndex = max(0, gamesEntries.count - 1)
+            } else {
+                gamesFocusedIndex = min(gamesFocusedIndex, gamesEntries.count - 1)
+            }
+        }
+    }
+
+    /// From the whole list to the covers, and from the covers to the Hub.
+    private func leaveGames() {
+        guard isShowingAllGames else {
+            returnToHub()
+            return
+        }
+        withAnimation(.easeInOut(duration: 0.2)) {
+            isShowingAllGames = false
+            gamesFocusedIndex = gamesEntries.firstIndex { $0.id == GamesView.Entry.allGames.id } ?? 0
+        }
+    }
+
+    private func activateFocusedGamesEntry() {
+        let entries = gamesEntries
+        if entries.indices.contains(gamesFocusedIndex) { activateGamesEntry(entries[gamesFocusedIndex]) }
+    }
+
+    /// The covers stay behind the emulator, so Home comes back to them.
+    private func activateGamesEntry(_ entry: GamesView.Entry) {
         guard let gamesApp else { return }
         var game: URL?
-        switch row {
+        switch entry {
+        case .allGames:
+            withAnimation(.easeInOut(duration: 0.2)) {
+                isShowingAllGames = true
+                gamesFocusedIndex = 0
+            }
+            return
         case .chooseFolder:
             if gameLibrary.chooseFolder() {
                 gamesFocusedIndex = 0
-                Task { await gameLibrary.refresh() }
+                refreshGames()
             }
             return
-        case .game(let selected): game = selected.url
-        case .emulator: break
+        case .game(let selected):
+            // Opening it again would restart it: the open game just comes back to the front.
+            if !isGamesAppRunning || openGameID != selected.id {
+                game = selected.url
+                openGameID = selected.id
+            }
+        case .emulator:
+            break
         }
         let outcome = launcher.launchCustomApp(
             gamesApp,
             forceFullScreen: settings.forceExternalAppsFullScreen,
             opening: game
         )
-        gamesFocusedIndex = 0
         // The pointer and the buttons both need the permission.
         handleLaunchOutcome(outcome, needsAccessibilityHint: true)
     }
@@ -1177,6 +1234,8 @@ struct ContentView: View {
                 Task { await packageManager.confirmPendingInstall() }
             case .back:
                 packageManager.cancelPendingInstall()
+            case .up, .down:
+                chooseRemoval(deletingData: action == .down)
             default:
                 break
             }
@@ -1214,7 +1273,9 @@ struct ContentView: View {
                 } else {
                     requestQuitSlumber()
                 }
-            case .settings, .packages, .games:
+            case .games:
+                leaveGames()
+            case .settings, .packages:
                 returnToHub()
             case .controllerSettings(let returnToSettings):
                 if returnToSettings {
@@ -1894,7 +1955,9 @@ struct ContentView: View {
             } else if windowController.isFullScreen {
                 windowController.toggleFullScreen()
             }
-        case .settings, .packages, .games:
+        case .games:
+            leaveGames()
+        case .settings, .packages:
             returnToHub()
         case .controllerSettings(let returnToSettings):
             if returnToSettings {
@@ -1926,7 +1989,12 @@ struct ContentView: View {
             return
         }
 
-        if packageManager.isShowingDetectionModal && packageManager.pendingConfirmation == nil {
+        if packageManager.pendingConfirmation != nil {
+            if direction == .up || direction == .down { chooseRemoval(deletingData: direction == .down) }
+            return
+        }
+
+        if packageManager.isShowingDetectionModal {
             handleDetectionModalAction(direction.action)
             return
         }
@@ -1946,12 +2014,13 @@ struct ContentView: View {
         case .packages:
             movePackagesFocus(direction)
         case .games:
-            let count = gamesRows.count
-            switch direction {
-            case .up: gamesFocusedIndex = max(0, gamesFocusedIndex - 1)
-            case .down: gamesFocusedIndex = min(count - 1, gamesFocusedIndex + 1)
-            case .left, .right: break
-            }
+            gamesFocusedIndex = GamesView.nextIndex(
+                from: gamesFocusedIndex,
+                direction: direction,
+                entries: gamesEntries,
+                showsAllGames: isShowingAllGames,
+                columns: activeDisplayMode.hubColumnCount
+            )
         case .gamepadRadar, .youtubeTV:
             break
         }
@@ -2013,7 +2082,7 @@ struct ContentView: View {
         case .packages:
             activateFocusedPackage()
         case .games:
-            if gamesRows.indices.contains(gamesFocusedIndex) { activateGamesRow(gamesRows[gamesFocusedIndex]) }
+            activateFocusedGamesEntry()
         case .gamepadRadar, .youtubeTV:
             break
         }
@@ -2779,6 +2848,13 @@ struct ContentView: View {
                 packagesFocusedItem = next
             }
         }
+    }
+
+    /// Moves between the two options of the removal window. The second one only exists when there is data to delete.
+    private func chooseRemoval(deletingData: Bool) {
+        guard let confirmation = packageManager.pendingConfirmation, case .uninstall = confirmation.installKind,
+              !deletingData || !PackageDataLocations.existing(for: confirmation.packageID).isEmpty else { return }
+        packageManager.removalDeletesData = deletingData
     }
 
     private func removeFocusedPackage() {

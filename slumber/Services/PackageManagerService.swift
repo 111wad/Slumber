@@ -184,6 +184,12 @@ final class PackageManagerService {
     var canCancelDownload: Bool = false
     var statusBanner: String?
     var pendingConfirmation: PendingPackageConfirmation?
+    /// Choice in the removal window: also delete settings and saves. Always starts on keeping them.
+    var removalDeletesData = false
+    /// Space used by each installed package, and by the apps added by hand (by path).
+    private(set) var diskUsage: [ManagedPackageID: PackageDiskUsage] = [:]
+    private(set) var customAppSizes: [String: Int64] = [:]
+    @ObservationIgnored private var diskUsageTask: Task<Void, Never>?
 
     @ObservationIgnored private var downloadTask: Task<URL, Error>?
     @ObservationIgnored var onAppsChanged: (() -> Void)?
@@ -799,7 +805,7 @@ final class PackageManagerService {
             }
 
         case .uninstall(let appURL):
-            await uninstall(appURL: appURL, packageID: confirmation.packageID)
+            await uninstall(appURL: appURL, packageID: confirmation.packageID, deletingData: removalDeletesData)
 
         case .directArchiveInstall(let targetAppName, let quitBundleID):
             guard let downloadURL = confirmation.downloadURL else { return }
@@ -826,6 +832,7 @@ final class PackageManagerService {
             case .youtubeTV: isIntegratedYouTubeInstalled
             case .kodi, .moonlight, .retroarch, .pcsx2, .armsx2, .melonds: installedHubPackages[confirmation.packageID] != nil
             }
+            refreshDiskUsage()
             if succeeded {
                 onPackageInstalled?(confirmation.packageID)
             }
@@ -837,11 +844,17 @@ final class PackageManagerService {
     /// The app bundle that "Remove" would move to the Trash, or `nil` when the package is not installed as an app
     /// in a folder Slumber manages (`/Applications`, `~/Applications`, or the custom install folder).
     func removableAppURL(for packageID: ManagedPackageID) -> URL? {
+        guard let url = installedAppURL(for: packageID) else { return nil }
+        let folders = ["/Applications", NSHomeDirectory() + "/Applications", customInstallDirectoryPath].compactMap { $0 }
+        return folders.contains { url.path.hasPrefix($0 + "/") } ? url : nil
+    }
+
+    private func installedAppURL(for packageID: ManagedPackageID) -> URL? {
         let customDir = customInstallDirectoryPath
         func app(_ bundleID: String, _ name: String) -> URL? {
             AppLauncherService.resolvedAppURL(bundleIDs: [bundleID], appBundleName: name, customInstallDirectory: customDir)
         }
-        let url: URL? = switch packageID {
+        return switch packageID {
         case .plexHTPC: app(AppLauncherService.plexHTPCBundleID, "Plex HTPC.app")
         case .plexMediaServer: app(AppLauncherService.plexServerBundleID, "Plex Media Server.app")
         case .vacuumTube: AppLauncherService.resolvedVacuumTubeAppURL(customInstallDirectory: customDir)
@@ -854,27 +867,56 @@ final class PackageManagerService {
         case .kodi, .moonlight, .retroarch, .pcsx2, .armsx2, .melonds:
             installedHubPackages[packageID].map { URL(fileURLWithPath: $0.path) }
         }
-        guard let url else { return nil }
-        let folders = ["/Applications", NSHomeDirectory() + "/Applications", customDir].compactMap { $0 }
-        return folders.contains { url.path.hasPrefix($0 + "/") } ? url : nil
+    }
+
+    /// Measures every installed package off the main thread; each size appears as soon as it is known.
+    func refreshDiskUsage() {
+        diskUsageTask?.cancel()
+        let apps = ManagedPackageID.allCases.compactMap { id in installedAppURL(for: id).map { (id, $0) } }
+        let customPaths = customApps.map(\.appPath)
+        let installed = Set(apps.map(\.0))
+        diskUsage = diskUsage.filter { installed.contains($0.key) }
+        let measures = apps.map { id, url in
+            (id, Task.detached(priority: .utility) {
+                PackageDiskUsage(
+                    app: PackageDiskUsage.size(of: url),
+                    data: PackageDataLocations.existing(for: id).reduce(0) { $0 + PackageDiskUsage.size(of: $1) }
+                )
+            })
+        }
+        let customMeasures = customPaths.map { path in
+            (path, Task.detached(priority: .utility) { PackageDiskUsage.size(of: URL(fileURLWithPath: path)) })
+        }
+        diskUsageTask = Task {
+            for (id, measure) in measures {
+                let usage = await measure.value
+                guard !Task.isCancelled else { return }
+                diskUsage[id] = usage
+            }
+            for (path, measure) in customMeasures {
+                let size = await measure.value
+                guard !Task.isCancelled else { return }
+                customAppSizes[path] = size
+            }
+        }
     }
 
     /// Asks before removing: sets `pendingConfirmation`, which the same modal as installs shows.
     func prepareRemoval(_ packageID: ManagedPackageID) {
         guard !isBusy, pendingConfirmation == nil, let url = removableAppURL(for: packageID) else { return }
         let name = url.deletingPathExtension().lastPathComponent
-        let note: String = switch packageID {
-        case .steam:
-            tr("Your downloaded games stay in your Library folder.", "Tus juegos descargados se quedan en la carpeta Biblioteca.")
-        default:
-            tr("Settings and accounts are kept, in case you install it again.", "Se conservan ajustes y cuentas por si la vuelves a instalar.")
-        }
+        let note = tr(
+            "It goes to the Trash, so you can still recover it. The space is freed when you empty the Trash.",
+            "Va a la Papelera, así que aún puedes recuperarlo. El espacio se libera al vaciar la Papelera."
+        )
+        removalDeletesData = false
+        if diskUsage[packageID] == nil { refreshDiskUsage() }
         pendingConfirmation = PendingPackageConfirmation(
             id: "remove-\(packageID.rawValue)",
             packageID: packageID,
             title: tr("Remove \(name)", "Borrar \(name)"),
             version: Self.installedVersion(atAppPath: url.path).map { "v\($0)" } ?? "—",
-            summary: tr("Moves \(name) to the Trash. ", "Mueve \(name) a la Papelera. ") + note,
+            summary: note,
             sourceName: "",
             sizeText: "",
             destinationNote: url.path,
@@ -883,7 +925,7 @@ final class PackageManagerService {
         )
     }
 
-    private func uninstall(appURL: URL, packageID: ManagedPackageID) async {
+    private func uninstall(appURL: URL, packageID: ManagedPackageID, deletingData: Bool) async {
         isBusy = true
         let name = appURL.deletingPathExtension().lastPathComponent
         busyStatusText = tr("Removing \(name)…", "Borrando \(name)…")
@@ -898,12 +940,34 @@ final class PackageManagerService {
             if !running.isEmpty {
                 try? await Task.sleep(for: .milliseconds(900))
             }
+            if deletingData {
+                // An open app would write its settings again, or lose a save halfway.
+                for _ in 0..<40 where !running.allSatisfy(\.isTerminated) {
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
+                guard running.allSatisfy(\.isTerminated) else {
+                    statusBanner = tr(
+                        "\(name) is still open, so nothing was deleted. Quit it and try again.",
+                        "\(name) sigue abierta, así que no se ha borrado nada. Ciérrala y prueba otra vez."
+                    )
+                    return
+                }
+            }
         }
 
         do {
             try FileManager.default.trashItem(at: appURL, resultingItemURL: nil)
             availableUpdates.removeValue(forKey: packageID)
-            statusBanner = tr("\(name) moved to the Trash.", "\(name) movida a la Papelera.")
+            if !deletingData {
+                statusBanner = tr("\(name) moved to the Trash. Its settings are kept.", "\(name) movida a la Papelera. Se conservan sus ajustes.")
+            } else if trashData(of: packageID) {
+                statusBanner = tr("\(name) and all its data moved to the Trash.", "\(name) y todos sus datos movidos a la Papelera.")
+            } else {
+                statusBanner = tr(
+                    "\(name) moved to the Trash, but macOS kept some of its data.",
+                    "\(name) movida a la Papelera, pero macOS no dejó borrar parte de sus datos."
+                )
+            }
         } catch {
             // App Store apps (Infuse) belong to the system: Finder can remove them, Slumber cannot.
             NSWorkspace.shared.activateFileViewerSelecting([appURL])
@@ -913,7 +977,19 @@ final class PackageManagerService {
             )
         }
         refreshLocalStatus()
+        refreshDiskUsage()
         onAppsChanged?()
+    }
+
+    /// `false` when something could not be moved to the Trash.
+    private func trashData(of packageID: ManagedPackageID) -> Bool {
+        var succeeded = true
+        for url in PackageDataLocations.existing(for: packageID) {
+            do { try FileManager.default.trashItem(at: url, resultingItemURL: nil) } catch { succeeded = false }
+        }
+        // macOS keeps preferences in memory and would write them back.
+        PackageDataLocations.bundleIDs(for: packageID).forEach(UserDefaults.standard.removePersistentDomain(forName:))
+        return succeeded
     }
 
     func cancelPendingInstall() {

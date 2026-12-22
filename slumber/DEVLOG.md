@@ -7,6 +7,8 @@ Project documentation is split into two compact files to keep context clear and 
 
 ## Log
 
+- **2026-12-22 — v1.2.0:** Moonlight, RetroArch, PCSX2, ARMSX2 and melonDS, DS covers, Quick Menu in Kodi, notifications, Quit with Y, and space and removal options in Packages. The removal window is now red.
+- **2026-12-22 — DS covers and space in Packages:** the DS games look like the Hub, with the last played first. Packages shows how much each app uses, and removing one can keep or delete its settings. Approved by the user.
 - **2026-12-22 — DS game list, Quit with Y and clean ARMSX2 quit:** melonDS opens from a list in Slumber and works with the controller without setup. Quit moved to a red Y button in App Options. ARMSX2 closed cleanly with SIGTERM in 3 of 3 runs outside Slumber. Pending validation on the Mac with a controller.
 - **2026-12-22 — PCSX2, ARMSX2 and melonDS:** in Packages, app detection and the Hub. The PS2 emulators open in Big Picture; melonDS gets a controller pointer. The installer code was run on the three real downloads in a scratch folder; the emulators were not opened. Pending validation on the Mac.
 - **2026-12-22 — Open-app light, Quit from the Hub, notifications switch:** open apps glow on the Hub, their Options gain a Quit row while they are open, and Settings can turn the Quick Menu's notifications off. Approved by the user.
