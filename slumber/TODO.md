@@ -7,6 +7,10 @@
 
 ## Immediate Priority — v1.0 Wrap-up & Validations
 - **Later idea (Spontrol + Slumber):** a shortcut compatible with **Steam Big Picture** (passthrough) to open the music widget mid-game without colliding with `Start`.
+- [ ] **Validate on Mac — Quick Menu in Kodi and notifications (2026-12-22):**
+  - **Kodi:** close Kodi, open it from the Hub (it reads the new keymap on start), press View in its menus and during a video: the Quick Menu opens, Kodi does not move underneath, and closing it with B does not stop the video.
+  - **Notifications:** Quick Menu → Notifications → A opens Full Disk Access; turn Slumber on, reopen it, and check WhatsApp, Messages and Discord show up, that the count updates with the menu open and that A opens the app. Reading works on macOS 27 (seen by the user on 2026-12-22). Only messaging and social apps show (`SocialApps`); check that an app turned off in System Settings → Notifications disappears.
+  - **Later:** reply, dismiss, a toast when one arrives, choosing which apps show.
 - [ ] **Validate on Mac — v1.1.0:** install Kodi and another package from Packages (parallel download, cancel with Menu, install over an existing copy and into a custom folder); the Kodi tile appears only when installed and, with Kodi in front, only Home acts in Slumber; full screen on launch behaves; YouTube offers VacuumTube and Integrated only. No catalog package is a `.pkg` yet.
 - [ ] **Updates — publish the first GitHub release and test the installer:** create a release tagged `vX.Y.Z` (higher than the installed version) with a `.zip` of `slumber.app` (Release build, e.g. `ditto -c -k --keepParent slumber.app Slumber-X.Y.Z.zip`). Then, from a copy in `/Applications` (Xcode builds only open the release page), check: automatic and manual checks, the toast, download progress, the swap + relaunch, and the "Slumber updated to …" toast. Watch for macOS *App Management* blocking the swap if the release is signed with a different identity than the installed copy.
 - [ ] **Validate on Mac — Slumber parts of the last Spontrol releases** (the Spotify parts moved to Spontrol's `TODO.md`):
@@ -36,7 +40,6 @@
 ### Future Apps & Integrations (Low Priority · After Spotify)
 - [ ] **Infuse — playback speed shortcuts on Spanish ISO keyboard:** `⇧]`, `⇧[`, and `⇧⌘[` (speed +/−/1×) use ANSI keycodes (`[`/`]`) which send `^`/`*` on a Spanish layout; verify whether Infuse accepts them or adapt keycode resolution per layout (also customizable in Infuse > Settings > Shortcuts). *(Non-priority.)*
 - [ ] **Widget system and Photos gallery:** add a **Photos** section/support and extensible Hub (or bar/sidebar) widgets: **Photos widget**, **Weather widget**, **Calendar widget**, and more in the future.
-- [ ] **WhatsApp and Messages notifications in Quick Menu** *(investigate safe integration/permissions on macOS to display alerts or recent messages in the floating panel)*.
 - [ ] **Apple Music (future):** controller-driven music like Spontrol. Two possible routes: drive the **Music** app through Apple Events, as Spontrol's account-less mode does with Spotify (no developer account; play/pause, skip, playlists, Now Playing), or use **MusicKit** for library, search and catalog (needs a paid Apple Developer membership and the MusicKit service enabled for the app ID; playback needs an Apple Music subscription).
 - [ ] **Prime Video** (official macOS app).
 - [ ] **IINA** (native macOS media player).

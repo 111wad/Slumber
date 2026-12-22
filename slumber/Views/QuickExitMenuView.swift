@@ -8,6 +8,7 @@ enum QuickMenuOption: Equatable, Hashable, Sendable {
     case volume
     case brightness
     case audioOutput
+    case notifications
     case reload
     case returnToHub
     case quitApp
@@ -22,7 +23,7 @@ enum QuickMenuOption: Equatable, Hashable, Sendable {
     ) -> [QuickMenuOption] {
         var list: [QuickMenuOption] = [.resume]
         if showSpotifyWidget { list.append(.spotifyWidget) }
-        list.append(contentsOf: [.volume, .brightness, .audioOutput])
+        list.append(contentsOf: [.volume, .brightness, .audioOutput, .notifications])
         if showReload { list.append(.reload) }
         if showReturnToHub { list.append(.returnToHub) }
         if showQuitApp { list.append(.quitApp) }
@@ -38,10 +39,12 @@ final class QuickMenuViewState {
     var title: String = tr("Quick Menu · Slumber", "Menú rápido · Slumber")
     var subtitle: String = tr("Overlay on active app", "Superpuesto sobre la app activa")
     var quitAppLabel: String = tr("Quit Application", "Cerrar aplicación")
-    var options: [QuickMenuOption] = [.resume, .volume, .brightness, .audioOutput]
+    var options: [QuickMenuOption] = [.resume, .volume, .brightness, .audioOutput, .notifications]
     var selectedOption: QuickMenuOption = .resume
     var isPickingAudioOutput: Bool = false
     var selectedAudioIndex: Int = 0
+    var isShowingNotifications: Bool = false
+    var selectedNotificationIndex: Int = 0
 }
 
 /// Quick Menu overlay controlled by gamepad, keyboard, and mouse: includes interactive volume
@@ -53,6 +56,7 @@ struct QuickExitMenuView: View {
     let gamepadManager: GamepadManager
     let networkMonitor: NetworkStatusMonitor
     let nowPlaying: NowPlayingService
+    let notificationInbox: NotificationInboxService
     let settings: AppSettingsStore
     let onSelectOption: (QuickMenuOption) -> Void
     let onSpotifyPrevious: () -> Void
@@ -64,6 +68,8 @@ struct QuickExitMenuView: View {
     let onOpenAudioList: () -> Void
     let onCloseAudioList: () -> Void
     let onSelectAudioDevice: (AudioOutputDevice) -> Void
+    let onCloseNotifications: () -> Void
+    let onActivateNotification: () -> Void
     let onDismiss: () -> Void
 
     private var theme: SlumberTheme { settings.theme }
@@ -77,6 +83,8 @@ struct QuickExitMenuView: View {
             VStack(spacing: 16) {
                 if state.isPickingAudioOutput {
                     audioDeviceListView
+                } else if state.isShowingNotifications {
+                    notificationListView
                 } else {
                     mainMenuView
                 }
@@ -117,6 +125,8 @@ struct QuickExitMenuView: View {
                         brightnessSliderRow
                     case .audioOutput:
                         audioOutputEntryRow
+                    case .notifications:
+                        notificationsEntryRow
                     default:
                         actionRow(for: option)
                     }
@@ -665,6 +675,224 @@ struct QuickExitMenuView: View {
         }
     }
 
+    private var notificationsEntryRow: some View {
+        let isFocused = state.selectedOption == .notifications
+        let count = notificationInbox.items.count
+        let detail: String = switch notificationInbox.access {
+        case .granted: count == 0 ? tr("Nothing new", "Nada nuevo") : notificationInbox.summary
+        case .denied: tr("Permission needed", "Falta un permiso")
+        case .unsupported: tr("Not available on this macOS version", "No disponible en esta versión de macOS")
+        case .unknown: tr("WhatsApp, Messages, Discord…", "WhatsApp, Mensajes, Discord…")
+        }
+
+        return HStack(spacing: 14) {
+            Image(systemName: count > 0 ? "bell.badge.fill" : "bell.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.accentPrimary)
+                .slumberMacOSIconBadge(theme: theme, size: 34, cornerRadius: 10, isFocused: isFocused)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tr("Notifications", "Notificaciones"))
+                    .font(.system(size: 14.5, weight: .semibold, design: .default))
+                    .foregroundStyle(theme.textPrimary)
+                Text(detail)
+                    .font(.system(size: 12, weight: .regular, design: .default))
+                    .foregroundStyle(theme.textSecondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 6) {
+                Text(count > 0 ? tr("View (\(count))", "Ver (\(count))") : tr("View", "Ver"))
+                    .font(.system(size: 11.5, weight: .semibold, design: .default))
+                    .monospacedDigit()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10.5, weight: .semibold))
+            }
+            .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .slumberMacOSPillSurface(theme: theme, isEmphasized: isFocused)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .slumberMacOSGroupedRow(theme: theme, cornerRadius: 12, isFocused: isFocused)
+        .animation(.easeOut(duration: 1.0 / 6.0), value: isFocused)
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            if hovering { state.selectedOption = .notifications }
+        }
+        .onTapGesture {
+            state.selectedOption = .notifications
+            onSelectOption(.notifications)
+        }
+    }
+
+    private var notificationListView: some View {
+        VStack(spacing: 16) {
+            HStack(spacing: 12) {
+                Button(action: onCloseNotifications) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(theme.textPrimary)
+                        .frame(width: 32, height: 32)
+                        .background(theme.surfacePill, in: Circle())
+                        .overlay(Circle().strokeBorder(theme.borderSubtle, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(tr("Notifications", "Notificaciones"))
+                        .font(theme.titleFont(size: 21, weight: .semibold))
+                        .tracking(-0.35)
+                        .foregroundStyle(theme.textPrimary)
+                    Text(tr("From your messaging and social apps", "De tus apps de mensajes y redes sociales"))
+                        .font(.system(size: 12.5, weight: .regular, design: .default))
+                        .foregroundStyle(theme.textSecondary)
+                }
+
+                Spacer()
+            }
+
+            switch notificationInbox.access {
+            case .denied:
+                notificationMessage(
+                    symbol: "lock.fill",
+                    title: tr("Slumber needs Full Disk Access", "Slumber necesita Acceso total al disco"),
+                    detail: tr(
+                        "It is the only permission macOS offers for reading other apps' notifications. Turn Slumber on in the list, then quit and reopen it. What it reads never leaves this Mac.",
+                        "Es el único permiso que ofrece macOS para leer las notificaciones de otras apps. Activa Slumber en la lista, ciérralo y ábrelo de nuevo. Lo que lee no sale de este Mac."
+                    )
+                )
+            case .unsupported:
+                notificationMessage(
+                    symbol: "bell.slash.fill",
+                    title: tr("Notifications can't be read", "No se pueden leer las notificaciones"),
+                    detail: tr(
+                        "This macOS version stores them in a way Slumber doesn't know.",
+                        "Esta versión de macOS las guarda de una forma que Slumber no conoce."
+                    )
+                )
+            case .unknown:
+                ProgressView().controlSize(.small).frame(height: 120)
+            case .granted:
+                if notificationInbox.items.isEmpty {
+                    notificationMessage(symbol: "bell.fill", title: tr("Nothing new", "Nada nuevo"), detail: "")
+                } else {
+                    notificationRows
+                }
+            }
+
+            HStack(spacing: 18) {
+                if notificationInbox.access == .denied {
+                    ConsoleKeycapHint(button: .a, label: tr("Open Settings", "Abrir Ajustes"), theme: theme, emphasized: true)
+                } else if !notificationInbox.items.isEmpty {
+                    ConsoleKeycapHint(key: "↑↓", label: tr("Select", "Elegir"), theme: theme)
+                    ConsoleKeycapHint(button: .a, label: tr("Open app", "Abrir app"), theme: theme, emphasized: true)
+                }
+                ConsoleKeycapHint(button: .b, label: tr("Back to menu", "Volver al menú"), theme: theme)
+            }
+        }
+    }
+
+    private func notificationMessage(symbol: String, title: String, detail: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 24, weight: .semibold))
+                .foregroundStyle(theme.accentPrimary)
+            Text(title)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(theme.textPrimary)
+            if !detail.isEmpty {
+                Text(detail)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(20)
+        .slumberMacOSGroupSurface(theme: theme, cornerRadius: 16)
+        .onTapGesture {
+            if notificationInbox.access == .denied { onActivateNotification() }
+        }
+    }
+
+    private var notificationRows: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(spacing: 4) {
+                    ForEach(Array(notificationInbox.items.enumerated()), id: \.element.id) { index, item in
+                        notificationRow(item, isFocused: state.selectedNotificationIndex == index)
+                            .onHover { hovering in
+                                if hovering { state.selectedNotificationIndex = index }
+                            }
+                            .onTapGesture {
+                                state.selectedNotificationIndex = index
+                                onActivateNotification()
+                            }
+                    }
+                }
+                .padding(6)
+                .slumberMacOSGroupSurface(theme: theme, cornerRadius: 16)
+            }
+            .frame(maxHeight: 380)
+            .onChange(of: state.selectedNotificationIndex) { _, target in
+                guard notificationInbox.items.indices.contains(target) else { return }
+                withAnimation(.easeOut(duration: 0.14)) {
+                    proxy.scrollTo(notificationInbox.items[target].id, anchor: .center)
+                }
+            }
+        }
+    }
+
+    private func notificationRow(_ item: NotificationInboxService.Item, isFocused: Bool) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Group {
+                if let icon = item.icon {
+                    Image(nsImage: icon).resizable().scaledToFit()
+                } else {
+                    Image(systemName: "app.badge.fill")
+                        .font(.system(size: 20))
+                        .foregroundStyle(theme.accentPrimary)
+                }
+            }
+            .frame(width: 32, height: 32)
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    Text(item.appName)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(theme.textSecondary)
+                    Spacer(minLength: 8)
+                    Text(item.date, format: .relative(presentation: .named).locale(LocalizationStore.shared.language.locale))
+                        .font(.system(size: 11))
+                        .foregroundStyle(theme.textSecondary)
+                }
+                if !item.title.isEmpty {
+                    Text(item.title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(theme.textPrimary)
+                        .lineLimit(1)
+                }
+                if !item.body.isEmpty {
+                    Text(item.body)
+                        .font(.system(size: 13))
+                        .foregroundStyle(theme.textPrimary)
+                        // The focused one opens up so it can be read whole from the sofa.
+                        .lineLimit(isFocused ? 8 : 2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .slumberMacOSGroupedRow(theme: theme, cornerRadius: 12, isFocused: isFocused)
+        .contentShape(Rectangle())
+    }
+
     private var audioDeviceListView: some View {
         VStack(spacing: 16) {
             HStack(spacing: 12) {
@@ -807,6 +1035,7 @@ struct QuickExitMenuView: View {
         case .quitApp: (state.quitAppLabel, "xmark.circle.fill")
         case .quitSlumber: (tr("Quit Slumber", "Cerrar Slumber"), "power")
         case .audioOutput: (tr("Change Audio Output", "Cambiar salida de audio"), "speaker.wave.2.fill")
+        case .notifications: (tr("Notifications", "Notificaciones"), "bell.fill")
         case .volume: (tr("Volume", "Volumen"), "speaker.wave.2.fill")
         case .brightness: (tr("Brightness", "Brillo"), "sun.max.fill")
         }

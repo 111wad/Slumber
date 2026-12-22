@@ -1095,13 +1095,15 @@ final class GamepadManager {
             onRequestAutoActivateSlumber?()
         }
 
-        // Spontrol and Kodi read the controller themselves. While one is in front, Slumber only listens to Home, so no
-        // shortcut, Quick Menu or auto-activation fires on top of their own controls.
+        // Spontrol and Kodi read the controller themselves. While one is in front, Slumber only listens to Home (and
+        // to the Quick Menu button in Kodi, see `KodiKeymap`), so nothing else fires on top of their own controls.
         if !isSlumberActive && isOwnControllerAppFrontmost {
             cancelBindingRepeat()
             cancelDirectionRepeat()
             if captureHomeButton && !previous.buttonHome && snapshot.buttonHome {
                 onRequestAutoActivateSlumber?()
+            } else if isKodiFrontmost && wasQuickMenuButtonPressed(from: previous, to: snapshot) {
+                onSystemAction?(.openQuickMenu)
             }
             return
         }
@@ -1510,6 +1512,20 @@ final class GamepadManager {
         confirmHoldTask?.cancel()
         confirmHoldTask = nil
         isConfirmHoldArmed = false
+    }
+
+    private var isKodiFrontmost: Bool {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier == HubAppItem.kodiBundleID
+    }
+
+    private func wasQuickMenuButtonPressed(from previous: GamepadSnapshot, to current: GamepadSnapshot) -> Bool {
+        guard areShortcutsEnabled else { return false }
+        let bindings = currentProfile.effectiveBindings(forScopeKey: ControllerBindingScope.globalKey)
+        return MappableControllerButton.allCases.contains { button in
+            bindings[button.rawValue] == .openQuickMenu
+                && !isPhysicalButtonPressed(button, in: previous)
+                && isPhysicalButtonPressed(button, in: current)
+        }
     }
 
     private var isOwnControllerAppFrontmost: Bool {

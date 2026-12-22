@@ -30,6 +30,7 @@ struct ContentView: View {
     @State private var macBatteryMonitor = MacBatteryMonitor()
     @State private var youtubeController = YouTubeTVController()
     @State private var nowPlaying = NowPlayingService()
+    @State private var notificationInbox = NotificationInboxService()
 
     @State private var route: HubRoute = .hub
     @State private var isShowingSplash: Bool = true
@@ -930,6 +931,9 @@ struct ContentView: View {
         case .openSpotify:
             openSpotify()
         case .launchCustomApp(let customApp):
+            if customApp.bundleIdentifier == HubAppItem.kodiBundleID {
+                KodiKeymap.sync(viewOpensQuickMenu: profileStore.activeProfile.action(for: .view) == .openQuickMenu)
+            }
             let outcome = launcher.launchCustomApp(
                 customApp,
                 forceFullScreen: settings.forceExternalAppsFullScreen
@@ -1235,7 +1239,6 @@ struct ContentView: View {
 
     private func performAppOption(for item: HubAppItem, index: Int) {
         let baseCount = baseAppOptionCount(for: item)
-        let nativeCount = nativeAppOptionCount(for: item)
         let coverIdx = index - baseCount
         let coverRows = HubCoverStore.shared.optionRows(for: item.id)
         if coverRows.indices.contains(coverIdx) {
@@ -1403,6 +1406,7 @@ struct ContentView: View {
         )
         quickMenuState.selectedOption = startInAudioList ? .audioOutput : .resume
         quickMenuState.isPickingAudioOutput = startInAudioList
+        quickMenuState.isShowingNotifications = false
         quickMenuState.selectedAudioIndex = audioOutput.outputDevices.firstIndex(where: { $0.id == audioOutput.activeDeviceID }) ?? 0
         quickMenuState.isVisible = true
         gamepadManager.isQuickMenuActive = true
@@ -1427,6 +1431,7 @@ struct ContentView: View {
                 gamepadManager: gamepadManager,
                 networkMonitor: networkMonitor,
                 nowPlaying: nowPlaying,
+                notificationInbox: notificationInbox,
                 settings: settings,
                 onSelectOption: executeQuickMenuOption,
                 onSpotifyPrevious: { Task { await nowPlaying.previousTrack() } },
@@ -1458,12 +1463,15 @@ struct ContentView: View {
                         showToast("Audio: \(device.name)")
                     }
                 },
+                onCloseNotifications: closeQuickMenuNotifications,
+                onActivateNotification: activateQuickMenuNotification,
                 onDismiss: dismissQuickMenu
             )
         }
         quickMenuDisplayID = displayID
         mediaControl.refreshBrightness(for: displayID)
         startQuickMenuLevelRefreshLoop()
+        Task { await notificationInbox.refresh() }
         if nowPlaying.isAvailable {
             Task { @MainActor in
                 await nowPlaying.refresh()
@@ -1500,8 +1508,54 @@ struct ContentView: View {
                 if tick % 10 == 0 && nowPlaying.isAvailable {
                     await nowPlaying.refresh()
                 }
+                if tick % 10 == 0 {
+                    await refreshQuickMenuNotifications()
+                }
             }
         }
+    }
+
+    /// Keeps the focus on the same notification when new ones arrive above it.
+    private func refreshQuickMenuNotifications() async {
+        let before = notificationInbox.items.map(\.id)
+        await notificationInbox.refresh()
+        let items = notificationInbox.items
+        guard items.map(\.id) != before else { return }
+        let index = quickMenuState.selectedNotificationIndex
+        let focused = before.indices.contains(index) ? before[index] : nil
+        quickMenuState.selectedNotificationIndex = items.firstIndex { $0.id == focused }
+            ?? min(index, max(0, items.count - 1))
+    }
+
+    private func openQuickMenuNotifications() {
+        notificationInbox.enable()
+        quickMenuState.selectedNotificationIndex = 0
+        withAnimation(.easeOut(duration: 0.16)) {
+            quickMenuState.isShowingNotifications = true
+        }
+        Task { await notificationInbox.refresh() }
+    }
+
+    private func closeQuickMenuNotifications() {
+        withAnimation(.easeOut(duration: 0.16)) {
+            quickMenuState.isShowingNotifications = false
+        }
+    }
+
+    /// A on the list: opens the app the notification came from, or the permission it is missing.
+    private func activateQuickMenuNotification() {
+        if notificationInbox.access == .denied {
+            hideQuickMenuPanel()
+            notificationInbox.openFullDiskAccessSettings()
+            return
+        }
+        let items = notificationInbox.items
+        guard items.indices.contains(quickMenuState.selectedNotificationIndex),
+              let url = NSWorkspace.shared.urlForApplication(
+                  withBundleIdentifier: items[quickMenuState.selectedNotificationIndex].bundleID
+              ) else { return }
+        hideQuickMenuPanel()
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
     }
 
     private func openQuickMenuAudioList() {
@@ -1522,6 +1576,7 @@ struct ContentView: View {
         }
         quickMenuState.isVisible = false
         quickMenuState.isPickingAudioOutput = false
+        quickMenuState.isShowingNotifications = false
         quickMenuExternalApp = nil
         gamepadManager.isQuickMenuActive = false
     }
@@ -1535,6 +1590,27 @@ struct ContentView: View {
     }
 
     private func handleQuickMenuAction(_ action: GamepadAction) {
+        if quickMenuState.isShowingNotifications {
+            switch action {
+            case .up:
+                quickMenuState.selectedNotificationIndex = max(0, quickMenuState.selectedNotificationIndex - 1)
+            case .down:
+                quickMenuState.selectedNotificationIndex = min(
+                    max(0, notificationInbox.items.count - 1),
+                    quickMenuState.selectedNotificationIndex + 1
+                )
+            case .confirm:
+                activateQuickMenuNotification()
+            case .back, .left:
+                closeQuickMenuNotifications()
+            case .options, .menu:
+                dismissQuickMenu()
+            default:
+                break
+            }
+            return
+        }
+
         if quickMenuState.isPickingAudioOutput {
             let devices = audioOutput.outputDevices
             switch action {
@@ -1606,6 +1682,8 @@ struct ContentView: View {
                 mediaControl.adjustBrightness(by: step, for: quickMenuDisplayID)
             case .audioOutput:
                 openQuickMenuAudioList()
+            case .notifications:
+                openQuickMenuNotifications()
             default:
                 break
             }
@@ -1640,6 +1718,8 @@ struct ContentView: View {
             break
         case .audioOutput:
             openQuickMenuAudioList()
+        case .notifications:
+            openQuickMenuNotifications()
         case .reload:
             hideQuickMenuPanel()
             youtubeController.reload()
@@ -1667,7 +1747,9 @@ struct ContentView: View {
 
     private func handleEscape() {
         if quickMenuState.isVisible {
-            if quickMenuState.isPickingAudioOutput {
+            if quickMenuState.isShowingNotifications {
+                closeQuickMenuNotifications()
+            } else if quickMenuState.isPickingAudioOutput {
                 quickMenuState.isPickingAudioOutput = false
             } else {
                 dismissQuickMenu()

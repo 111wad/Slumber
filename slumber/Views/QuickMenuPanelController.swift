@@ -46,6 +46,7 @@ final class QuickMenuPanelController {
     private var anchorBundleID: String?
     private var openedAt: Date = .distantPast
     private var onExternalDeactivate: (() -> Void)?
+    private var delayedHideTask: Task<Void, Never>?
 
     private static let switchGraceInterval: TimeInterval = 0.15
 
@@ -57,6 +58,8 @@ final class QuickMenuPanelController {
         @ViewBuilder content: () -> Content
     ) -> CGDirectDisplayID? {
         removeDismissObservers()
+        delayedHideTask?.cancel()
+        delayedHideTask = nil
 
         let screen = targetScreen()
         let rootView = AnyView(content().frame(maxWidth: .infinity, maxHeight: .infinity))
@@ -103,6 +106,8 @@ final class QuickMenuPanelController {
 
         // `orderFrontRegardless()` + `makeKey()` on `.nonactivatingPanel` captures keyboard input
         // inside the panel without activating Slumber globally or causing a Space switch.
+        targetPanel.alphaValue = 1
+        targetPanel.ignoresMouseEvents = false
         targetPanel.orderFrontRegardless()
         targetPanel.makeKey()
         installDismissObservers()
@@ -114,11 +119,26 @@ final class QuickMenuPanelController {
     }
 
     func hide() {
+        let isOverKodi = anchorBundleID == HubAppItem.kodiBundleID && panel?.isVisible == true
         removeDismissObservers()
         anchorBundleID = nil
         onExternalDeactivate = nil
         panel?.onKeyAction = nil
-        panel?.orderOut(nil)
+        guard isOverKodi, let panel else {
+            // `hide()` can be called again while the panel is waiting to give the focus back.
+            if delayedHideTask == nil { panel?.orderOut(nil) }
+            return
+        }
+        // Kodi listens to the controller again as soon as it gets the focus back, and would take the same B that closed
+        // this menu as its own "Stop". The panel turns invisible now and lets go once that press is over.
+        panel.alphaValue = 0
+        panel.ignoresMouseEvents = true
+        delayedHideTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            self?.panel?.orderOut(nil)
+            self?.delayedHideTask = nil
+        }
     }
 
     private func installDismissObservers() {

@@ -30,6 +30,10 @@
 - **Kodi:** package from the `kodi` cask; `HubAppItem.combinedItems(customApps:kodiPath:)` adds its tile when installed; `AppLauncherService.ownControllerBundleIDs` (Spontrol, Kodi) keeps Slumber quiet while they are in front.
 - **Distribution:** GitHub release plus `brew install --cask 111wad/tap/slumber`. The cask is `auto_updates true`: updating stays a manual action in Settings.
 
+## Quick Menu: Kodi and notifications (2026-12-22)
+- **Kodi:** `Launchers/KodiKeymap.swift` frees the View button; `GamepadManager` lets only Home and the Quick Menu button through; `QuickMenuPanelController.hide()` delays giving the focus back.
+- **Notifications:** `Services/NotificationInboxService.swift` reads Notification Center read-only, up to 50 from the `SocialApps` list and not blocked in System Settings, once the user has opened the list. The main menu shows only counts per app, never message text.
+
 ## Modular Architecture
 - `App/`: entry point, main window, and SwiftUI coordinator.
 - `Controllers/`: GameController/HID input, profiles, settings, and 3D/radar views.
