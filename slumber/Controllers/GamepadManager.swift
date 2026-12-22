@@ -68,40 +68,46 @@ nonisolated struct ControllerBatteryStatus: Equatable, Sendable {
 }
 
 struct ConnectedGamepadInfo: Identifiable, Equatable, Sendable {
+    /// This connection. The controller itself is `identity`.
     let id: String
+    /// The name the user gave it, or its model's.
     let name: String
-    let category: String
-    let profileType: String
-    let detectedExtras: [String]
-    let totalButtonCount: Int
+    let identity: ControllerIdentity
+    /// Its settings in `ControllerProfileStore`.
+    let profileID: String
     var battery: ControllerBatteryStatus? = nil
     var isWired: Bool = false
     /// Button labels for this controller (Xbox for anything that is not a PlayStation controller).
     var glyphStyle: ControllerGlyphStyle = .xbox
 
     /// Compact name intended to show 2 or 3 controllers side by side without overcrowding the top bar.
-    var shortName: String {
-        var cleaned = name
+    var shortName: String { compactName + numberSuffix }
+
+    /// Ultra-compact name when there are 3 or more controllers (or the top bar lacks space).
+    var ultraShortName: String {
+        let base = compactName
+        if base.count <= 10 { return base + numberSuffix }
+        if let firstWord = base.split(separator: " ").first, firstWord.count >= 3 {
+            let word = String(firstWord)
+            return (word.count > 10 ? "\(word.prefix(9))…" : word) + numberSuffix
+        }
+        return "\(base.prefix(9))…" + numberSuffix
+    }
+
+    /// The " (2)" of the second controller with the same name. It is never cut, or both would look the same.
+    private var numberSuffix: String {
+        name.range(of: #" \(\d+\)$"#, options: .regularExpression).map { String(name[$0]) } ?? ""
+    }
+
+    private var compactName: String {
+        let base = String(name.dropLast(numberSuffix.count))
+        var cleaned = base
             .replacingOccurrences(of: " Wireless Controller", with: "", options: .caseInsensitive)
             .replacingOccurrences(of: " Controller", with: "", options: .caseInsensitive)
             .replacingOccurrences(of: " Wireless", with: "", options: .caseInsensitive)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        if cleaned.isEmpty { cleaned = name }
-        if cleaned.count > 18 {
-            return "\(cleaned.prefix(16))…"
-        }
-        return cleaned
-    }
-
-    /// Ultra-compact name when there are 3 or more controllers (or the top bar lacks space).
-    var ultraShortName: String {
-        let base = shortName
-        if base.count <= 10 { return base }
-        if let firstWord = base.split(separator: " ").first, firstWord.count >= 3 {
-            let word = String(firstWord)
-            return word.count > 10 ? "\(word.prefix(9))…" : word
-        }
-        return "\(base.prefix(9))…"
+        if cleaned.isEmpty { cleaned = base }
+        return cleaned.count > 18 ? "\(cleaned.prefix(16))…" : cleaned
     }
 }
 
@@ -170,12 +176,14 @@ enum GamepadAction: Equatable, Sendable {
 @Observable
 final class GamepadManager {
     var connectedControllers: [ConnectedGamepadInfo] = []
+    /// What the controller in use is doing.
     var state = GamepadSnapshot()
     var eventLog: [String] = []
-    var activeControllerName: String = tr("No controller", "Ninguno")
-    var activeProfileSummary: String = tr("No controller", "Sin mando")
-    var activeControllerBattery: ControllerBatteryStatus?
-    var detectedExtraInputs: [String] = []
+
+    /// The controller in use: the last one that pressed something.
+    var activeController: ConnectedGamepadInfo? {
+        connectedControllers.first { $0.id == activeControllerID }
+    }
 
     /// Callback for discrete navigation actions (only fires when the app is in the foreground).
     @ObservationIgnored var onAction: ((GamepadAction) -> Void)?
@@ -185,7 +193,7 @@ final class GamepadManager {
     var isHubConfirmLongPressEnabled: Bool = false {
         didSet {
             if !isHubConfirmLongPressEnabled {
-                cancelConfirmHold()
+                sessions.forEach { $0.cancelConfirmHold() }
             }
         }
     }
@@ -201,7 +209,7 @@ final class GamepadManager {
     /// Callback for translating buttons/D-pad input in the background when a controlled app (Infuse) is in front.
     @ObservationIgnored var onBackgroundAction: ((GamepadAction) -> Void)?
 
-    /// Continuous background snapshot callback (used by Infuse's rescue pointer).
+    /// Continuous background snapshot callback (used by Infuse's rescue pointer). All the controllers count as one.
     @ObservationIgnored var onBackgroundSnapshot: ((GamepadSnapshot) -> Void)?
 
     /// Raw gyro callback, used for the optional Infuse pointer on the 8BitDo Ultimate 2.
@@ -221,8 +229,10 @@ final class GamepadManager {
     /// Active while the floating Quick Menu (`NSPanel`) is overlaid (including over external apps).
     var isQuickMenuActive: Bool = false {
         didSet {
-            cancelBindingRepeat()
-            cancelDirectionRepeat()
+            for session in sessions {
+                session.cancelBindingRepeat()
+                session.cancelDirectionRepeat()
+            }
         }
     }
 
@@ -250,7 +260,7 @@ final class GamepadManager {
     var areShortcutsEnabled: Bool = true {
         didSet {
             if !areShortcutsEnabled {
-                cancelBindingRepeat()
+                sessions.forEach { $0.cancelBindingRepeat() }
             }
         }
     }
@@ -259,7 +269,7 @@ final class GamepadManager {
     var isControllerTesterActive: Bool = false {
         didSet {
             if isControllerTesterActive {
-                cancelBindingRepeat()
+                sessions.forEach { $0.cancelBindingRepeat() }
             }
         }
     }
@@ -289,39 +299,35 @@ final class GamepadManager {
     /// Called when Home is used to leave a Steam session and go back to Slumber's Hub.
     @ObservationIgnored var onSteamHomeReturn: (() -> Void)?
 
-    /// Callback when the active connected controller changes (to load its profile automatically).
-    @ObservationIgnored var onActiveControllerChanged: ((String) -> Void)?
+    /// Gives the settings of each connected controller, in the same order.
+    @ObservationIgnored var profilesProvider: (([ControllerIdentity]) -> [ControllerProfile])?
+
+    /// Called with the settings of the controller in use when it may have changed. `nil`: none is connected.
+    @ObservationIgnored var onActiveProfileChanged: ((String?) -> Void)?
 
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
-    @ObservationIgnored private var previousState = GamepadSnapshot()
-    @ObservationIgnored private var lastGCSnapshotByID: [String: GamepadSnapshot] = [:]
-    @ObservationIgnored private var lastHIDExtras = HIDExtraButtonsState()
+    /// The connected controllers, in GameController's order.
+    @ObservationIgnored private var sessions: [ControllerSession] = []
     private(set) var activeControllerID: String? {
         didSet {
             if oldValue != activeControllerID {
                 syncControllerLayout()
+                // The gyro of the previous one could be moving the pointer.
+                onGyroMotion?(nil)
             }
         }
     }
-    @ObservationIgnored private var confirmHoldTask: Task<Void, Never>?
-    @ObservationIgnored private var confirmLongPressFired: Bool = false
-    /// `true` only while an `A` press that started in the Hub is held. A release confirms only if its press was armed,
-    /// so a press handled elsewhere (guide, modal, App Options) cannot confirm a second time on release.
-    @ObservationIgnored private var isConfirmHoldArmed: Bool = false
-    @ObservationIgnored private var currentProfile: ControllerProfile = .fallbackProfile
-    @ObservationIgnored private var activeDirection: GamepadDirection?
-    @ObservationIgnored private var directionRepeatTask: Task<Void, Never>?
-    @ObservationIgnored private var bindingRepeatTask: Task<Void, Never>?
-    @ObservationIgnored private var repeatingBindingButton: MappableControllerButton?
-    @ObservationIgnored private var macroHoldTask: Task<Void, Never>?
-    @ObservationIgnored private var holdingMacroID: UUID?
-    @ObservationIgnored private var macroRepeatTask: Task<Void, Never>?
-    @ObservationIgnored private var repeatingMacroID: UUID?
+    @ObservationIgnored private var hardware: [ControllerHardware] = []
+    /// Which HID device is each session, for the ones that are certain.
+    @ObservationIgnored private var knownDevices: [String: UInt64] = [:]
+    /// Addresses read from the controllers themselves (`ControllerHardware.addressReportID`), and which ones already answered.
+    @ObservationIgnored private var deviceAddresses: [UInt64: String] = [:]
+    @ObservationIgnored private var answeredDevices: Set<UInt64> = []
+    @ObservationIgnored private var addressTimeoutTask: Task<Void, Never>?
     @ObservationIgnored private var batteryPollingTask: Task<Void, Never>?
     @ObservationIgnored private var wirelessDiscoveryStopTask: Task<Void, Never>?
     @ObservationIgnored private var hidBatteryMonitor: HIDBatteryMonitor?
-    @ObservationIgnored private var hidBatteriesByProduct: [String: ControllerBatteryStatus] = [:]
-    @ObservationIgnored private var hidWiredByProduct: [String: Bool] = [:]
+    @ObservationIgnored private var hidBatteries: [UInt64: ControllerBatteryStatus] = [:]
     @ObservationIgnored private var isSteamPassthroughActive = false
     @ObservationIgnored private var isControllerInputSuspended = false
     @ObservationIgnored private let backgroundMonitoringPreferenceBeforeSlumber = GCController.shouldMonitorBackgroundEvents
@@ -348,15 +354,9 @@ final class GamepadManager {
         let state: GCControllerElement.SystemGestureState
     }
 
-    var stickEngageThreshold: Float = 0.52
-    var stickReleaseThreshold: Float = 0.30
-    var repeatIntervalMs: Int = 145
-
+    /// The settings of a controller were edited.
     func applyProfile(_ profile: ControllerProfile) {
-        stickEngageThreshold = profile.deadzone.engageThreshold
-        stickReleaseThreshold = profile.deadzone.releaseThreshold
-        repeatIntervalMs = profile.repeatIntervalMs
-        currentProfile = profile
+        for session in sessions where session.profile.id == profile.id { session.profile = profile }
     }
 
     init() {
@@ -390,55 +390,46 @@ final class GamepadManager {
         }
 
         let monitor = HIDBatteryMonitor(
-            onBatteryUpdate: { [weak self] productName, status in
+            onBatteryUpdate: { [weak self] registryID, status in
                 Task { @MainActor [weak self] in
                     guard let self, !self.isControllerInputUnavailable else { return }
-                    let key = Self.normalizeProductKey(productName)
-                    guard !key.isEmpty else { return }
-                    if let status {
-                        self.hidBatteriesByProduct[key] = status
-                    } else {
-                        self.hidBatteriesByProduct.removeValue(forKey: key)
-                    }
+                    self.hidBatteries[registryID] = status
                     self.refreshActiveBattery()
                 }
             },
-            onTransportUpdate: { [weak self] productName, isWired in
+            onExtraButtonsUpdate: { [weak self] registryID, extras in
                 Task { @MainActor [weak self] in
-                    guard let self, !self.isControllerInputUnavailable else { return }
-                    let key = Self.normalizeProductKey(productName)
-                    guard !key.isEmpty else { return }
-                    if let isWired {
-                        self.hidWiredByProduct[key] = isWired
-                    } else {
-                        self.hidWiredByProduct.removeValue(forKey: key)
-                    }
-                    self.refreshActiveBattery()
+                    guard let self, !self.isControllerInputUnavailable, let session = self.session(forDevice: registryID) else { return }
+                    let previous = session.snapshot
+                    let label = Self.describeExtraButtonChange(from: session.extras, to: extras)
+                    session.extras = extras
+                    self.handleInput(of: session, from: previous, description: label)
                 }
             },
-            onExtraButtonsUpdate: { [weak self] productName, extras in
-                Task { @MainActor [weak self] in
-                    guard let self, !self.isControllerInputUnavailable else { return }
-                    let prevExtras = self.lastHIDExtras
-                    self.lastHIDExtras = extras
-                    let label = Self.describeExtraButtonChange(from: prevExtras, to: extras)
-                    let targetID = self.matchingControllerID(forProductName: productName) ?? self.activeControllerID ?? productName
-                    let baseGC = self.lastGCSnapshotByID[targetID] ?? GamepadSnapshot()
-                    let prevMerged = self.mergedSnapshot(gc: baseGC, hid: prevExtras)
-                    let merged = self.mergedSnapshot(gc: baseGC, hid: extras)
-                    let name = self.connectedControllers.first(where: { $0.id == targetID })?.name ?? productName
-                    self.handleSnapshot(merged, previousOverride: prevMerged, controllerID: targetID, controllerName: name, description: label)
-                }
-            },
-            onGyroUpdate: { [weak self] _, sample in
+            onGyroUpdate: { [weak self] registryID, sample in
                 Task { @MainActor [weak self] in
                     guard let self,
                           !self.isControllerInputUnavailable,
                           self.infuseGyroMouseEnabled,
+                          self.session(forDevice: registryID)?.id == self.activeControllerID,
                           NSWorkspace.shared.frontmostApplication?.bundleIdentifier == AccessibilityControlService.infuseBundleID else {
                         return
                     }
                     self.onGyroMotion?(sample)
+                }
+            },
+            onAddressRead: { [weak self] registryID, address in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.deviceAddresses[registryID] = address
+                    self.answeredDevices.insert(registryID)
+                    self.refreshControllers()
+                }
+            },
+            onDevicesChanged: { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self, ControllerHardware.connected(addresses: self.deviceAddresses) != self.hardware else { return }
+                    self.refreshControllers()
                 }
             }
         )
@@ -447,15 +438,9 @@ final class GamepadManager {
         hidBatteryMonitor = monitor
     }
 
-    private func mergedSnapshot(gc: GamepadSnapshot, hid: HIDExtraButtonsState) -> GamepadSnapshot {
-        var merged = gc
-        merged.buttonL4 = merged.buttonL4 || hid.l4
-        merged.buttonR4 = merged.buttonR4 || hid.r4
-        merged.buttonPL = merged.buttonPL || hid.pl
-        merged.buttonPR = merged.buttonPR || hid.pr
-        merged.buttonShare = merged.buttonShare || hid.share
-        merged.buttonHome = merged.buttonHome || hid.home
-        return merged
+    private func session(forDevice registryID: UInt64) -> ControllerSession? {
+        sessions.first { $0.hardware?.registryID == registryID }
+            ?? (sessions.count == 1 ? sessions.first { $0.hardware == nil } : nil)
     }
 
     private static func describeExtraButtonChange(
@@ -493,41 +478,12 @@ final class GamepadManager {
         batteryPollingTask = nil
     }
 
-    private nonisolated static func normalizeProductKey(_ raw: String?) -> String {
-        (raw ?? "")
-            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
-            .unicodeScalars
-            .filter { CharacterSet.alphanumerics.contains($0) }
-            .map(String.init)
-            .joined()
-    }
-
     private static func controllerIdentifier(for controller: GCController) -> String {
         let ptr = Unmanaged.passUnretained(controller).toOpaque()
         return "\(ptr)-\(controller.vendorName ?? "unknown")"
     }
 
-    private func matchingControllerID(forProductName productName: String) -> String? {
-        let key = Self.normalizeProductKey(productName)
-        guard key.count >= 3 else { return nil }
-        return connectedControllers.first(where: {
-            let ck = Self.normalizeProductKey($0.name)
-            return ck == key || ck.contains(key) || key.contains(ck)
-        })?.id
-    }
-
-    private func isControllerWired(_ controller: GCController) -> Bool {
-        if controller.isAttachedToDevice { return true }
-        let vendorKey = Self.normalizeProductKey(controller.vendorName)
-        guard vendorKey.count >= 3 else { return false }
-        if let exact = hidWiredByProduct[vendorKey] { return exact }
-        if let partial = hidWiredByProduct.first(where: { $0.key.contains(vendorKey) || vendorKey.contains($0.key) }) {
-            return partial.value
-        }
-        return false
-    }
-
-    private func batteryStatus(for controller: GCController, isWired: Bool) -> ControllerBatteryStatus? {
+    private func batteryStatus(for controller: GCController, hardware: ControllerHardware?, isWired: Bool) -> ControllerBatteryStatus? {
         // 1. Native macOS source (DualSense, DualShock 4, Xbox Series S/X, Switch Pro)
         if let battery = controller.battery {
             let level = battery.batteryLevel
@@ -550,52 +506,22 @@ final class GamepadManager {
             }
         }
 
-        // 2. Passive HID fallback strictly matched by name (never assign another controller's battery)
-        let vendorKey = Self.normalizeProductKey(controller.vendorName)
-        guard vendorKey.count >= 3 else { return nil }
-        if let exact = hidBatteriesByProduct[vendorKey] {
-            return exact
-        }
-        if let partial = hidBatteriesByProduct.first(where: { $0.key.contains(vendorKey) || vendorKey.contains($0.key) }) {
-            return partial.value
-        }
-        return nil
+        // 2. Passive HID fallback
+        return hardware.flatMap { hidBatteries[$0.registryID] }
     }
 
     func refreshActiveBattery() {
-        let controllers = GCController.controllers()
-        guard !controllers.isEmpty else {
-            activeControllerBattery = nil
-            return
-        }
-
-        var batteryByID: [String: ControllerBatteryStatus?] = [:]
-        var wiredByID: [String: Bool] = [:]
-        for controller in controllers {
-            let id = Self.controllerIdentifier(for: controller)
-            let wired = isControllerWired(controller)
-            wiredByID[id] = wired
-            batteryByID[id] = batteryStatus(for: controller, isWired: wired)
-        }
-
         var updated = connectedControllers
-        var changed = false
-        for idx in updated.indices {
-            let id = updated[idx].id
-            let newWired = wiredByID[id] ?? updated[idx].isWired
-            let newBattery = batteryByID[id] ?? nil
-            if updated[idx].isWired != newWired || updated[idx].battery != newBattery {
-                updated[idx].isWired = newWired
-                updated[idx].battery = newBattery
-                changed = true
-            }
+        for controller in GCController.controllers() {
+            let id = Self.controllerIdentifier(for: controller)
+            guard let index = updated.firstIndex(where: { $0.id == id }) else { continue }
+            updated[index].battery = batteryStatus(
+                for: controller,
+                hardware: sessions.first { $0.id == id }?.hardware,
+                isWired: updated[index].isWired
+            )
         }
-        if changed {
-            connectedControllers = updated
-        }
-
-        let targetID = activeControllerID ?? updated.first?.id
-        activeControllerBattery = targetID.flatMap { id in updated.first(where: { $0.id == id })?.battery }
+        if connectedControllers != updated { connectedControllers = updated }
     }
 
     private func setupNotifications() {
@@ -625,7 +551,7 @@ final class GamepadManager {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.cancelDirectionRepeat()
+                self?.sessions.forEach { $0.cancelDirectionRepeat() }
             }
         }
 
@@ -646,63 +572,40 @@ final class GamepadManager {
     func refreshControllers() {
         let controllers = GCController.controllers()
         let activeIDs = Set(controllers.map { Self.controllerIdentifier(for: $0) })
-        if controllers.isEmpty {
-            hidBatteriesByProduct.removeAll()
-            hidWiredByProduct.removeAll()
-        }
         let removedIDs = Set(gesturePreferenceSnapshots.keys).subtracting(activeIDs)
         for id in removedIDs {
             restoreSystemGesturePreferences(forControllerID: id)
             gesturePreferenceSnapshots.removeValue(forKey: id)
         }
-        lastGCSnapshotByID = lastGCSnapshotByID.filter { activeIDs.contains($0.key) }
 
-        connectedControllers = controllers.map { controller in
+        for session in sessions where !activeIDs.contains(session.id) { session.reset() }
+        sessions = controllers.map { controller in
             let id = Self.controllerIdentifier(for: controller)
-            let extras = Self.inspectExtraInputs(on: controller)
-            let profileType = String(describing: type(of: controller.physicalInputProfile))
-            let buttonCount = controller.input.buttons.count
-            let wired = isControllerWired(controller)
-            let battery = batteryStatus(for: controller, isWired: wired)
+            return sessions.first { $0.id == id } ?? ControllerSession(id: id)
+        }
+
+        let identities = identify(controllers)
+        let profiles = profilesProvider?(identities) ?? identities.map { _ in .fallbackProfile }
+        connectedControllers = controllers.indices.map { index in
+            let session = sessions[index]
+            session.profile = profiles[index]
+            session.name = profiles[index].device == nil ? identities[index].names[0] : profiles[index].displayName
+            let isWired = controllers[index].isAttachedToDevice || session.hardware?.isUSB == true
             return ConnectedGamepadInfo(
-                id: id,
-                name: Self.resolvedDisplayName(for: controller),
-                category: controller.productCategory,
-                profileType: profileType,
-                detectedExtras: extras,
-                totalButtonCount: buttonCount,
-                battery: battery,
-                isWired: wired,
-                glyphStyle: Self.glyphStyle(for: controller)
+                id: session.id,
+                name: session.name,
+                identity: identities[index],
+                profileID: session.profile.id,
+                battery: batteryStatus(for: controllers[index], hardware: session.hardware, isWired: isWired),
+                isWired: isWired,
+                glyphStyle: Self.glyphStyle(for: controllers[index])
             )
         }
-        syncControllerLayout()
 
-        if let current = connectedControllers.first(where: { $0.id == activeControllerID }) ?? connectedControllers.first {
-            let previousName = activeControllerName
-            activeControllerID = current.id
-            activeControllerName = current.name
-            activeControllerBattery = current.battery
-            detectedExtraInputs = current.detectedExtras
-            activeProfileSummary = tr("\(current.profileType) · \(current.totalButtonCount) buttons reported by macOS", "\(current.profileType) · \(current.totalButtonCount) botones reportados por macOS")
-            if previousName != current.name {
-                onActiveControllerChanged?(current.name)
-            }
-        } else {
-            activeControllerID = nil
-            activeControllerName = tr("No controller", "Ninguno")
-            activeProfileSummary = tr("No controller", "Sin mando")
-            activeControllerBattery = nil
-            detectedExtraInputs = []
-            state = GamepadSnapshot()
-            previousState = GamepadSnapshot()
-            lastGCSnapshotByID.removeAll()
-            lastHIDExtras = HIDExtraButtonsState()
-            cancelConfirmHold()
-            cancelDirectionRepeat()
-            cancelBindingRepeat()
-            onActiveControllerChanged?("Ninguno")
-        }
+        activeControllerID = activeController?.id ?? sessions.first?.id
+        syncControllerLayout()
+        state = activeSession?.snapshot ?? GamepadSnapshot()
+        onActiveProfileChanged?(activeSession?.profile.id)
 
         if !isControllerInputUnavailable {
             for controller in controllers {
@@ -719,6 +622,116 @@ final class GamepadManager {
         } else if isSteamPassthroughActive {
             // A controller connected during a Steam session also gets the Home-only watcher.
             refreshSteamHomeWatcher()
+        }
+    }
+
+    // MARK: - Which controller is each one
+
+    private var activeSession: ControllerSession? {
+        sessions.first { $0.id == activeControllerID }
+    }
+
+    /// Pairs each connected controller with its HID device, which has its address or serial number.
+    private func identify(_ controllers: [GCController]) -> [ControllerIdentity] {
+        hardware = ControllerHardware.connected(addresses: deviceAddresses)
+        let matches = ControllerMatcher.match(
+            controllers.indices.map { index in
+                ControllerMatcher.Session(
+                    id: sessions[index].id,
+                    name: controllers[index].vendorName ?? "",
+                    family: Self.family(of: controllers[index]),
+                    registryID: Self.deviceID(of: controllers[index])
+                )
+            },
+            with: hardware,
+            known: knownDevices
+        )
+        knownDevices = matches.filter(\.value.isCertain).mapValues(\.hardware.registryID)
+
+        var usedIDs: Set<String> = []
+        let identities = controllers.indices.map { index in
+            let controller = controllers[index]
+            let match = matches[sessions[index].id]
+            sessions[index].hardware = match?.hardware
+
+            let name = Self.resolvedDisplayName(for: controller)
+            var id = match?.hardware.permanentID ?? match?.hardware.modelID ?? "model-\(ControllerProfile.normalizeID(name))"
+            let recognition: ControllerRecognition = if let match, isWaitingForAddress(of: match.hardware) {
+                .pending
+            } else if match?.isCertain == false {
+                .ambiguous
+            } else {
+                ControllerIdentity.isPermanent(id) ? .permanent : .model
+            }
+            if !ControllerIdentity.isPermanent(id) {
+                while !usedIDs.insert(id).inserted { id += "-2" }
+            }
+            let (brand, model) = ControllerHardware.describe(name: name, family: Self.family(of: controller), hardware: match?.hardware)
+            return ControllerIdentity(
+                id: id,
+                recognition: recognition,
+                names: [name, controller.vendorName ?? tr("Generic Controller", "Mando genérico")],
+                brand: brand,
+                model: model,
+                buttons: Self.buttons(of: controller, hardware: match?.hardware)
+            )
+        }
+        if identities.contains(where: { $0.recognition == .pending }) { startAddressTimeout() }
+        return identities
+    }
+
+    private func isWaitingForAddress(of hardware: ControllerHardware) -> Bool {
+        hardware.addressReportID != nil && !answeredDevices.contains(hardware.registryID)
+    }
+
+    /// If a controller never tells its address, it goes by its model and USB port.
+    private func startAddressTimeout() {
+        guard addressTimeoutTask == nil, !isControllerInputUnavailable else { return }
+        addressTimeoutTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard let self else { return }
+            self.addressTimeoutTask = nil
+            guard !self.isControllerInputUnavailable else { return }
+            self.answeredDevices.formUnion(self.hardware.map(\.registryID))
+            self.refreshControllers()
+        }
+    }
+
+    /// With identical controllers that macOS does not tell apart, the user says that `id` is really the one taken for `otherID`.
+    func correctDevice(of id: String, asTheOneOf otherID: String) {
+        guard let device = sessions.first(where: { $0.id == id })?.hardware,
+              let otherDevice = sessions.first(where: { $0.id == otherID })?.hardware else { return }
+        knownDevices[otherID] = device.registryID
+        knownDevices[id] = otherDevice.registryID
+        refreshControllers()
+    }
+
+    /// The HID device behind a controller. GameController only tells it in an undocumented property, so it may be missing: then
+    /// `ControllerMatcher` finds it out.
+    private static func deviceID(of controller: GCController) -> UInt64? {
+        guard controller.responds(to: NSSelectorFromString("hidServices")),
+              let services = controller.value(forKey: "hidServices") as? [NSObject] else { return nil }
+        return services.lazy
+            .filter { $0.responds(to: NSSelectorFromString("registryID")) }
+            .compactMap { ($0.value(forKey: "registryID") as? NSNumber)?.uint64Value }
+            .compactMap(ControllerHardware.deviceID(above:))
+            .first
+    }
+
+    private static func family(of controller: GCController) -> ControllerFamily {
+        switch controller.extendedGamepad {
+        case is GCDualSenseGamepad: .dualSense
+        case is GCDualShockGamepad: .dualShock4
+        case is GCXboxGamepad: .xbox
+        default: .other
+        }
+    }
+
+    private static func buttons(of controller: GCController, hardware: ControllerHardware?) -> [MappableControllerButton] {
+        let input = controller.input
+        return MappableControllerButton.allCases.filter { button in
+            hardware?.rawReportButtons.contains(button) == true
+                || elementNames[button, default: []].contains { input.buttons[$0] != nil }
         }
     }
 
@@ -776,10 +789,9 @@ final class GamepadManager {
     private func startSteamHomeHIDMonitor() {
         guard steamHomeHIDMonitor == nil else { return }
         let monitor = HIDBatteryMonitor(
-            onBatteryUpdate: { _, _ in },
-            onExtraButtonsUpdate: { [weak self] productName, extras in
+            onExtraButtonsUpdate: { [weak self] registryID, extras in
                 Task { @MainActor [weak self] in
-                    self?.handleSteamHomeButton(pressed: extras.home, controllerID: "hid:\(productName)")
+                    self?.handleSteamHomeButton(pressed: extras.home, controllerID: "hid:\(registryID)")
                 }
             }
         )
@@ -862,9 +874,6 @@ final class GamepadManager {
             wirelessDiscoveryStopTask?.cancel()
             wirelessDiscoveryStopTask = nil
             isQuickMenuActive = false
-            cancelConfirmHold()
-            cancelDirectionRepeat()
-            cancelBindingRepeat()
             GCController.shouldMonitorBackgroundEvents = false
             GCController.stopWirelessControllerDiscovery()
 
@@ -874,10 +883,8 @@ final class GamepadManager {
             gesturePreferenceSnapshots.removeAll(keepingCapacity: false)
             hidBatteryMonitor?.stop()
             stopBatteryPolling()
+            sessions.forEach { $0.reset() }
             state = GamepadSnapshot()
-            previousState = GamepadSnapshot()
-            lastGCSnapshotByID.removeAll()
-            lastHIDExtras = HIDExtraButtonsState()
             // `releaseControllerCallbacks()` also dropped the Home watcher; put it back if Steam owns the controller.
             isSteamHomeWatcherInstalled = false
             refreshSteamHomeWatcher()
@@ -973,9 +980,7 @@ final class GamepadManager {
     }
 
     private func restoreSystemInputStateForTermination() {
-        cancelConfirmHold()
-        cancelDirectionRepeat()
-        cancelBindingRepeat()
+        sessions.forEach { $0.reset() }
         wirelessDiscoveryStopTask?.cancel()
         wirelessDiscoveryStopTask = nil
         GCController.stopWirelessControllerDiscovery()
@@ -1005,7 +1010,6 @@ final class GamepadManager {
         guard !isControllerInputUnavailable else { return }
         configureSystemGestures(for: controller)
         let controllerID = Self.controllerIdentifier(for: controller)
-        let controllerName = controller.vendorName ?? tr("Generic Controller", "Mando genérico")
         let liveInput = controller.input
 
         controller.extendedGamepad?.valueChangedHandler = nil
@@ -1016,45 +1020,25 @@ final class GamepadManager {
             let description = Self.describe(element: element, in: physicalInput)
 
             Task { @MainActor [weak self] in
-                guard let self else { return }
-                let previousForThis = self.lastGCSnapshotByID[controllerID] ?? GamepadSnapshot()
-                self.lastGCSnapshotByID[controllerID] = snapshot
-                let shouldMergeHID = controllerName.localizedCaseInsensitiveContains("8bitdo") || self.connectedControllers.count <= 1
-                let merged = shouldMergeHID ? self.mergedSnapshot(gc: snapshot, hid: self.lastHIDExtras) : snapshot
-                self.handleSnapshot(
-                    merged,
-                    previousOverride: shouldMergeHID ? self.mergedSnapshot(gc: previousForThis, hid: self.lastHIDExtras) : previousForThis,
-                    controllerID: controllerID,
-                    controllerName: controllerName,
-                    description: description
-                )
+                guard let self, !self.isControllerInputUnavailable,
+                      let session = self.sessions.first(where: { $0.id == controllerID }) else { return }
+                let previous = session.snapshot
+                session.input = snapshot
+                self.handleInput(of: session, from: previous, description: description)
             }
         }
     }
 
-    private func handleSnapshot(
-        _ snapshot: GamepadSnapshot,
-        previousOverride: GamepadSnapshot? = nil,
-        controllerID: String,
-        controllerName: String,
-        description: String?
-    ) {
-        guard !isControllerInputUnavailable else { return }
-        let previous = previousOverride ?? previousState
-        if activeControllerID != controllerID && hasMeaningfulInput(from: previous, to: snapshot) {
-            activeControllerID = controllerID
-            activeControllerName = controllerName
-            activeControllerBattery = connectedControllers.first(where: { $0.id == controllerID })?.battery
-            onActiveControllerChanged?(controllerName)
-        } else if activeControllerID == nil {
-            activeControllerID = controllerID
-            activeControllerName = controllerName
+    private func handleInput(of session: ControllerSession, from previous: GamepadSnapshot, description: String?) {
+        let snapshot = session.snapshot
+        if activeControllerID != session.id && startsUsing(session, from: previous, to: snapshot) {
+            activeControllerID = session.id
+            onActiveProfileChanged?(session.profile.id)
         }
-        state = snapshot
-        previousState = snapshot
+        if activeControllerID == session.id { state = snapshot }
 
         if let description {
-            appendLog("\(controllerName): \(description)")
+            appendLog("\(session.name): \(description)")
         }
 
         // 1. "Record Macro" mode (captures a simultaneous combination in real time)
@@ -1082,16 +1066,16 @@ final class GamepadManager {
         // 2. Floating Quick Menu overlay over any external app or Slumber.
         // Keeps physical volume/brightness shortcuts (e.g. L4/R4/PL/PR) usable so the bars move in real time.
         if isQuickMenuActive {
-            let consumed = processQuickMenuLevelBindings(from: previous, to: snapshot)
-            emitButtonEdges(from: previous, to: snapshot, target: .quickMenu, skipping: consumed)
-            updateDirectionalNavigation(with: snapshot, target: .quickMenu)
+            let consumed = processQuickMenuLevelBindings(of: session, from: previous, to: snapshot)
+            emitButtonEdges(of: session, from: previous, to: snapshot, target: .quickMenu, skipping: consumed)
+            updateDirectionalNavigation(of: session, with: snapshot, target: .quickMenu)
             return
         }
 
         // 3. Automatically recover focus if macOS returned to Slumber's full-screen Space
         // after closing an external app but left `isActive == false` (e.g. nominal focus on Finder/Xcode).
         var isSlumberActive = NSApplication.shared.isActive
-        if !isSlumberActive && isSlumberFullscreenVisiblyOnScreen() && hasMeaningfulInput(from: previous, to: snapshot)
+        if !isSlumberActive && isSlumberFullscreenVisiblyOnScreen() && hasMeaningfulInput(of: session, from: previous, to: snapshot)
             && !isOwnControllerAppFrontmost && !isPointerAppFrontmost {
             isSlumberActive = true
             onRequestAutoActivateSlumber?()
@@ -1100,11 +1084,11 @@ final class GamepadManager {
         // Spontrol, Kodi, Moonlight and most emulators read the controller themselves. While one is in front, Slumber only
         // listens to Home (and to the Quick Menu button in Kodi, see `KodiKeymap`), so nothing else fires on top of their own controls.
         if !isSlumberActive && isOwnControllerAppFrontmost {
-            cancelBindingRepeat()
-            cancelDirectionRepeat()
+            session.cancelBindingRepeat()
+            session.cancelDirectionRepeat()
             if captureHomeButton && !previous.buttonHome && snapshot.buttonHome {
                 onRequestAutoActivateSlumber?()
-            } else if isKodiFrontmost && wasQuickMenuButtonPressed(from: previous, to: snapshot) {
+            } else if isKodiFrontmost && wasQuickMenuButtonPressed(of: session, from: previous, to: snapshot) {
                 onSystemAction?(.openQuickMenu)
             }
             return
@@ -1112,20 +1096,21 @@ final class GamepadManager {
 
         // In melonDS every button belongs to the game, so shortcuts stay off: only Home.
         if !isSlumberActive && isPointerAppFrontmost {
-            cancelBindingRepeat()
+            session.cancelBindingRepeat()
             if captureHomeButton && !previous.buttonHome && snapshot.buttonHome {
-                cancelDirectionRepeat()
+                session.cancelDirectionRepeat()
                 onRequestAutoActivateSlumber?()
                 return
             }
-            onBackgroundSnapshot?(snapshot)
-            emitButtonEdges(from: previous, to: snapshot, target: .background, skipping: [])
-            updateDirectionalNavigation(with: snapshot, target: .background)
+            onBackgroundSnapshot?(combinedSnapshot)
+            emitButtonEdges(of: session, from: previous, to: snapshot, target: .background, skipping: [])
+            updateDirectionalNavigation(of: session, with: snapshot, target: .background)
             return
         }
 
         // 4. Remapped global / per-app actions (return which buttons were consumed to prevent double triggering).
         let (consumedByCombo, consumedButtons) = processCustomBindings(
+            of: session,
             from: previous,
             to: snapshot,
             isSlumberActive: isSlumberActive
@@ -1133,25 +1118,30 @@ final class GamepadManager {
 
         if !isSlumberActive {
             if isBackgroundForwardingEnabled {
-                onBackgroundSnapshot?(snapshot)
+                onBackgroundSnapshot?(combinedSnapshot)
                 if !consumedByCombo {
-                    emitButtonEdges(from: previous, to: snapshot, target: .background, skipping: consumedButtons)
-                    updateDirectionalNavigation(with: snapshot, target: .background)
+                    emitButtonEdges(of: session, from: previous, to: snapshot, target: .background, skipping: consumedButtons)
+                    updateDirectionalNavigation(of: session, with: snapshot, target: .background)
                 } else {
-                    cancelDirectionRepeat()
+                    session.cancelDirectionRepeat()
                 }
             } else {
-                cancelDirectionRepeat()
+                session.cancelDirectionRepeat()
             }
             return
         }
 
-        emitButtonEdges(from: previous, to: snapshot, target: .foreground, skipping: consumedButtons)
+        emitButtonEdges(of: session, from: previous, to: snapshot, target: .foreground, skipping: consumedButtons)
         if !consumedByCombo {
-            updateDirectionalNavigation(with: snapshot, target: .foreground)
+            updateDirectionalNavigation(of: session, with: snapshot, target: .foreground)
         } else {
-            cancelDirectionRepeat()
+            session.cancelDirectionRepeat()
         }
+    }
+
+    /// The pointer and the keys of an emulator are the same for everyone, so all the controllers count as one there.
+    private var combinedSnapshot: GamepadSnapshot {
+        sessions.reduce(GamepadSnapshot()) { $0.combined(with: $1.snapshot) }
     }
 
     private func isSlumberFullscreenVisiblyOnScreen() -> Bool {
@@ -1190,7 +1180,7 @@ final class GamepadManager {
 
     /// Tells `ControllerLayoutStore` which labels the controller in use has (Automatic layout follows it live).
     private func syncControllerLayout() {
-        let style = connectedControllers.first(where: { $0.id == activeControllerID })?.glyphStyle
+        let style = activeController?.glyphStyle
             ?? connectedControllers.first?.glyphStyle
             ?? .xbox
         ControllerLayoutStore.shared.setDetectedStyle(style)
@@ -1220,7 +1210,17 @@ final class GamepadManager {
         return "Mando"
     }
 
-    private func hasMeaningfulInput(from previous: GamepadSnapshot, to current: GamepadSnapshot) -> Bool {
+    /// Something that was at rest is now pressed or pushed, so this is the controller in use. Holding it does not count: with a stick
+    /// held on each controller, they would take turns.
+    private func startsUsing(_ session: ControllerSession, from previous: GamepadSnapshot, to current: GamepadSnapshot) -> Bool {
+        MappableControllerButton.allCases.contains {
+            !isPhysicalButtonPressed($0, in: previous, ignoreHomeGate: true) && isPhysicalButtonPressed($0, in: current, ignoreHomeGate: true)
+        }
+            || (resolveDirection(of: session, from: previous) == nil && resolveDirection(of: session, from: current) != nil)
+            || (hypot(previous.rightX, previous.rightY) < 0.5 && hypot(current.rightX, current.rightY) >= 0.5)
+    }
+
+    private func hasMeaningfulInput(of session: ControllerSession, from previous: GamepadSnapshot, to current: GamepadSnapshot) -> Bool {
         if (!previous.buttonA && current.buttonA)
             || (!previous.buttonB && current.buttonB)
             || (!previous.buttonX && current.buttonX)
@@ -1238,7 +1238,7 @@ final class GamepadManager {
             || (!previous.buttonPR && current.buttonPR) {
             return true
         }
-        return resolveDirection(from: current) != nil
+        return resolveDirection(of: session, from: current) != nil
     }
 
     private func isPhysicalButtonPressed(
@@ -1286,11 +1286,12 @@ final class GamepadManager {
     }
 
     private func processQuickMenuLevelBindings(
+        of session: ControllerSession,
         from previous: GamepadSnapshot,
         to current: GamepadSnapshot
     ) -> Set<MappableControllerButton> {
         let scopeKey = activeBindingScopeProvider?() ?? ControllerBindingScope.globalKey
-        let effectiveBindings = currentProfile.effectiveBindings(forScopeKey: scopeKey)
+        let effectiveBindings = session.profile.effectiveBindings(forScopeKey: scopeKey)
         var consumed: Set<MappableControllerButton> = []
         let reserved: Set<MappableControllerButton> = [.a, .b, .view, .menu]
 
@@ -1304,34 +1305,35 @@ final class GamepadManager {
             if !wasPressed && isPressed {
                 onSystemAction?(action)
                 if action.supportsHoldRepeat {
-                    startBindingRepeat(for: button, action: action)
+                    startBindingRepeat(of: session, for: button, action: action)
                 }
-            } else if wasPressed && !isPressed && repeatingBindingButton == button {
-                cancelBindingRepeat()
+            } else if wasPressed && !isPressed && session.repeatingButton == button {
+                session.cancelBindingRepeat()
             }
         }
         return consumed
     }
 
     private func processCustomBindings(
+        of session: ControllerSession,
         from previous: GamepadSnapshot,
         to current: GamepadSnapshot,
         isSlumberActive: Bool
     ) -> (consumedDirection: Bool, consumedButtons: Set<MappableControllerButton>) {
         guard areShortcutsEnabled, !isControllerTesterActive else {
-            cancelBindingRepeat()
+            session.cancelBindingRepeat()
             return (false, [])
         }
 
         let scopeKey = activeBindingScopeProvider?() ?? ControllerBindingScope.globalKey
-        let effectiveBindings = currentProfile.effectiveBindings(forScopeKey: scopeKey)
+        let effectiveBindings = session.profile.effectiveBindings(forScopeKey: scopeKey)
         let inSlumberMenus = isSlumberActive && isInSlumberNavigationMenu
 
         var consumedDirection = false
         var consumedButtons: Set<MappableControllerButton> = []
 
         // 1. Evaluate custom macros first (2–3 button combos) so they take priority over individual buttons.
-        let macros = currentProfile.activeMacros(forScopeKey: scopeKey)
+        let macros = session.profile.activeMacros(forScopeKey: scopeKey)
             .sorted { $0.keys.count > $1.keys.count }
         for macro in macros {
             guard !macro.keys.isEmpty, macro.action != .none else { continue }
@@ -1354,16 +1356,16 @@ final class GamepadManager {
 
             if !wasAllPressed && isAllPressed {
                 if macro.requiresHold {
-                    startMacroHold(macro)
+                    startMacroHold(macro, of: session)
                 } else {
                     onSystemAction?(macro.action)
                     if macro.action.supportsHoldRepeat {
-                        startMacroRepeat(macro)
+                        startMacroRepeat(macro, of: session)
                     }
                 }
             } else if wasAllPressed && !isAllPressed {
-                if holdingMacroID == macro.id { cancelMacroHold() }
-                if repeatingMacroID == macro.id { cancelMacroRepeat() }
+                if session.holdingMacroID == macro.id { session.cancelMacroHold() }
+                if session.repeatingMacroID == macro.id { session.cancelMacroRepeat() }
             }
         }
 
@@ -1380,7 +1382,7 @@ final class GamepadManager {
             // (other than A/B), consume it so it does not trigger that app's default behavior either.
             if scopeKey != ControllerBindingScope.globalKey,
                button != .a && button != .b,
-               currentProfile.perAppBindings[scopeKey]?[button.rawValue] == SystemControlAction.none {
+               session.profile.perAppBindings[scopeKey]?[button.rawValue] == SystemControlAction.none {
                 if isPhysicalButtonPressed(button, in: current) {
                     consumedButtons.insert(button)
                 }
@@ -1413,46 +1415,46 @@ final class GamepadManager {
             if !wasPressed && isPressed {
                 onSystemAction?(action)
                 if action.supportsHoldRepeat {
-                    startBindingRepeat(for: button, action: action)
+                    startBindingRepeat(of: session, for: button, action: action)
                 }
-            } else if wasPressed && !isPressed && repeatingBindingButton == button {
-                cancelBindingRepeat()
+            } else if wasPressed && !isPressed && session.repeatingButton == button {
+                session.cancelBindingRepeat()
             }
         }
 
         return (consumedDirection, consumedButtons)
     }
 
-    private func startMacroHold(_ macro: ControllerMacro) {
-        cancelMacroHold()
-        holdingMacroID = macro.id
-        macroHoldTask = Task { @MainActor [weak self] in
+    private func startMacroHold(_ macro: ControllerMacro, of session: ControllerSession) {
+        session.cancelMacroHold()
+        session.holdingMacroID = macro.id
+        session.macroHoldTask = Task { @MainActor [weak self, weak session] in
             try? await Task.sleep(for: .milliseconds(500))
-            guard let self,
+            guard let self, let session,
                   !Task.isCancelled,
                   self.areShortcutsEnabled,
                   !self.isControllerTesterActive,
-                  self.holdingMacroID == macro.id,
-                  macro.keys.allSatisfy({ self.isMacroKeyPressed($0, in: self.state) }) else {
+                  session.holdingMacroID == macro.id,
+                  macro.keys.allSatisfy({ self.isMacroKeyPressed($0, in: session.snapshot) }) else {
                 return
             }
-            self.macroHoldTask = nil
-            self.holdingMacroID = nil
+            session.macroHoldTask = nil
+            session.holdingMacroID = nil
             self.onSystemAction?(macro.action)
         }
     }
 
-    private func startMacroRepeat(_ macro: ControllerMacro) {
-        cancelMacroRepeat()
-        repeatingMacroID = macro.id
-        macroRepeatTask = Task { @MainActor [weak self] in
+    private func startMacroRepeat(_ macro: ControllerMacro, of session: ControllerSession) {
+        session.cancelMacroRepeat()
+        session.repeatingMacroID = macro.id
+        session.macroRepeatTask = Task { @MainActor [weak self, weak session] in
             try? await Task.sleep(for: .milliseconds(320))
             while !Task.isCancelled {
-                guard let self,
+                guard let self, let session,
                       self.areShortcutsEnabled,
                       !self.isControllerTesterActive,
-                      self.repeatingMacroID == macro.id,
-                      macro.keys.allSatisfy({ self.isMacroKeyPressed($0, in: self.state) }) else {
+                      session.repeatingMacroID == macro.id,
+                      macro.keys.allSatisfy({ self.isMacroKeyPressed($0, in: session.snapshot) }) else {
                     break
                 }
                 self.onSystemAction?(macro.action)
@@ -1461,29 +1463,17 @@ final class GamepadManager {
         }
     }
 
-    private func cancelMacroHold() {
-        macroHoldTask?.cancel()
-        macroHoldTask = nil
-        holdingMacroID = nil
-    }
-
-    private func cancelMacroRepeat() {
-        macroRepeatTask?.cancel()
-        macroRepeatTask = nil
-        repeatingMacroID = nil
-    }
-
-    private func startBindingRepeat(for button: MappableControllerButton, action: SystemControlAction) {
-        cancelBindingRepeat()
-        repeatingBindingButton = button
-        bindingRepeatTask = Task { @MainActor [weak self] in
+    private func startBindingRepeat(of session: ControllerSession, for button: MappableControllerButton, action: SystemControlAction) {
+        session.cancelBindingRepeat()
+        session.repeatingButton = button
+        session.bindingRepeatTask = Task { @MainActor [weak self, weak session] in
             try? await Task.sleep(for: .milliseconds(320))
             while !Task.isCancelled {
-                guard let self,
+                guard let self, let session,
                       self.areShortcutsEnabled,
                       !self.isControllerTesterActive,
-                      self.repeatingBindingButton == button,
-                      self.isPhysicalButtonPressed(button, in: self.state) else {
+                      session.repeatingButton == button,
+                      self.isPhysicalButtonPressed(button, in: session.snapshot) else {
                     break
                 }
                 self.onSystemAction?(action)
@@ -1492,51 +1482,41 @@ final class GamepadManager {
         }
     }
 
-    private func cancelBindingRepeat() {
-        bindingRepeatTask?.cancel()
-        bindingRepeatTask = nil
-        repeatingBindingButton = nil
-        cancelMacroHold()
-        cancelMacroRepeat()
-    }
-
     private enum EmitTarget {
         case foreground
         case background
         case quickMenu
     }
 
-    private func startConfirmHold() {
-        cancelConfirmHold()
-        confirmLongPressFired = false
-        isConfirmHoldArmed = true
-        confirmHoldTask = Task { @MainActor [weak self] in
+    private func startConfirmHold(of session: ControllerSession) {
+        session.cancelConfirmHold()
+        session.confirmLongPressFired = false
+        session.isConfirmHoldArmed = true
+        session.confirmHoldTask = Task { @MainActor [weak self, weak session] in
             try? await Task.sleep(for: .milliseconds(450))
-            guard let self,
+            guard let self, let session,
                   !Task.isCancelled,
                   self.isHubConfirmLongPressEnabled,
-                  self.state.buttonA else {
+                  session.snapshot.buttonA else {
                 return
             }
-            self.confirmHoldTask = nil
-            self.confirmLongPressFired = true
+            session.confirmHoldTask = nil
+            session.confirmLongPressFired = true
             self.onConfirmLongPress?()
         }
-    }
-
-    private func cancelConfirmHold() {
-        confirmHoldTask?.cancel()
-        confirmHoldTask = nil
-        isConfirmHoldArmed = false
     }
 
     private var isKodiFrontmost: Bool {
         NSWorkspace.shared.frontmostApplication?.bundleIdentifier == HubAppItem.kodiBundleID
     }
 
-    private func wasQuickMenuButtonPressed(from previous: GamepadSnapshot, to current: GamepadSnapshot) -> Bool {
+    private func wasQuickMenuButtonPressed(
+        of session: ControllerSession,
+        from previous: GamepadSnapshot,
+        to current: GamepadSnapshot
+    ) -> Bool {
         guard areShortcutsEnabled else { return false }
-        let bindings = currentProfile.effectiveBindings(forScopeKey: ControllerBindingScope.globalKey)
+        let bindings = session.profile.effectiveBindings(forScopeKey: ControllerBindingScope.globalKey)
         return MappableControllerButton.allCases.contains { button in
             bindings[button.rawValue] == .openQuickMenu
                 && !isPhysicalButtonPressed(button, in: previous)
@@ -1553,6 +1533,7 @@ final class GamepadManager {
     }
 
     private func emitButtonEdges(
+        of session: ControllerSession,
         from previous: GamepadSnapshot,
         to current: GamepadSnapshot,
         target: EmitTarget,
@@ -1561,12 +1542,12 @@ final class GamepadManager {
         if !consumed.contains(.a) {
             if target == .foreground && isHubConfirmLongPressEnabled {
                 if !previous.buttonA && current.buttonA {
-                    startConfirmHold()
+                    startConfirmHold(of: session)
                 } else if previous.buttonA && !current.buttonA {
-                    let wasArmed = isConfirmHoldArmed
-                    let wasLongPress = confirmLongPressFired
-                    cancelConfirmHold()
-                    confirmLongPressFired = false
+                    let wasArmed = session.isConfirmHoldArmed
+                    let wasLongPress = session.confirmLongPressFired
+                    session.cancelConfirmHold()
+                    session.confirmLongPressFired = false
                     if wasArmed && !wasLongPress {
                         emit(.confirm, target: target)
                     }
@@ -1594,21 +1575,20 @@ final class GamepadManager {
         if !consumed.contains(.pr) && !previous.buttonPR && current.buttonPR { emit(.pr, target: target) }
     }
 
-    private func updateDirectionalNavigation(with snapshot: GamepadSnapshot, target: EmitTarget) {
-        let nextDirection = resolveDirection(from: snapshot)
-        guard nextDirection != activeDirection else { return }
+    private func updateDirectionalNavigation(of session: ControllerSession, with snapshot: GamepadSnapshot, target: EmitTarget) {
+        let nextDirection = resolveDirection(of: session, from: snapshot)
+        guard nextDirection != session.direction else { return }
 
-        cancelDirectionRepeat()
-        activeDirection = nextDirection
+        session.cancelDirectionRepeat()
+        session.direction = nextDirection
 
         guard let nextDirection else { return }
         emit(nextDirection.action, target: target)
 
-        directionRepeatTask = Task { @MainActor [weak self] in
+        session.directionRepeatTask = Task { @MainActor [weak self, weak session] in
             try? await Task.sleep(for: .milliseconds(340))
             while !Task.isCancelled {
-                guard let self,
-                      self.activeDirection == nextDirection else {
+                guard let self, let session, session.direction == nextDirection else {
                     break
                 }
                 switch target {
@@ -1620,18 +1600,19 @@ final class GamepadManager {
                     guard !self.isQuickMenuActive, (NSApplication.shared.isActive || self.isSlumberFullscreenVisiblyOnScreen()) else { return }
                 }
                 self.emit(nextDirection.action, target: target)
-                try? await Task.sleep(for: .milliseconds(self.repeatIntervalMs))
+                try? await Task.sleep(for: .milliseconds(session.profile.repeatIntervalMs))
             }
         }
     }
 
-    private func resolveDirection(from snapshot: GamepadSnapshot) -> GamepadDirection? {
+    private func resolveDirection(of session: ControllerSession, from snapshot: GamepadSnapshot) -> GamepadDirection? {
         if snapshot.dpadUp { return .up }
         if snapshot.dpadDown { return .down }
         if snapshot.dpadLeft { return .left }
         if snapshot.dpadRight { return .right }
 
-        let threshold = activeDirection == nil ? stickEngageThreshold : stickReleaseThreshold
+        let deadzone = session.profile.deadzone
+        let threshold = session.direction == nil ? deadzone.engageThreshold : deadzone.releaseThreshold
         let absX = abs(snapshot.leftX)
         let absY = abs(snapshot.leftY)
 
@@ -1642,12 +1623,6 @@ final class GamepadManager {
         } else {
             return snapshot.leftY > 0 ? .up : .down
         }
-    }
-
-    private func cancelDirectionRepeat() {
-        directionRepeatTask?.cancel()
-        directionRepeatTask = nil
-        activeDirection = nil
     }
 
     private func emit(_ action: GamepadAction, target: EmitTarget) {
@@ -1671,66 +1646,20 @@ final class GamepadManager {
 
     // MARK: - Live Physical Input Extraction
 
-    private static func inspectExtraInputs(on controller: GCController) -> [String] {
-        var extras: [String] = []
-        let buttons = controller.input.buttons
+    /// The names GameController gives each button, depending on the controller.
+    nonisolated private static let elementNames: [MappableControllerButton: [GCButtonElementName]] = [
+        .a: [.a], .b: [.b], .x: [.x], .y: [.y],
+        .lb: [.leftShoulder], .rb: [.rightShoulder], .lt: [.leftTrigger], .rt: [.rightTrigger],
+        .l3: [.leftThumbstickButton], .r3: [.rightThumbstickButton],
+        .view: [.options], .menu: [.menu], .home: [.home], .square: [.share],
+        .l4: [.leftBumper, .backLeftButton(position: 1), GCButtonElementName(rawValue: GCInputXboxPaddleThree)],
+        .r4: [.rightBumper, .backRightButton(position: 1), GCButtonElementName(rawValue: GCInputXboxPaddleOne)],
+        .pl: [.backLeftButton(position: 0), .leftPaddle, GCButtonElementName(rawValue: GCInputXboxPaddleFour)],
+        .pr: [.backRightButton(position: 0), .rightPaddle, GCButtonElementName(rawValue: GCInputXboxPaddleTwo)],
+    ]
 
-        if buttons[.share] != nil || controller.physicalInputProfile.buttons[GCInputButtonShare] != nil {
-            extras.append("Square (Share)")
-        }
-        if buttons[.leftBumper] != nil || buttons[GCButtonElementName(rawValue: GCInputXboxPaddleThree)] != nil {
-            extras.append("L4")
-        }
-        if buttons[.rightBumper] != nil || buttons[GCButtonElementName(rawValue: GCInputXboxPaddleOne)] != nil {
-            extras.append("R4")
-        }
-        if buttons[.backLeftButton(position: 0)] != nil
-            || buttons[.leftPaddle] != nil
-            || buttons[GCButtonElementName(rawValue: GCInputXboxPaddleFour)] != nil {
-            extras.append("PL")
-        }
-        if buttons[.backRightButton(position: 0)] != nil
-            || buttons[.rightPaddle] != nil
-            || buttons[GCButtonElementName(rawValue: GCInputXboxPaddleTwo)] != nil {
-            extras.append("PR")
-        }
-
-        let knownAliases: Set<String> = [
-            GCInputButtonA, GCInputButtonB, GCInputButtonX, GCInputButtonY,
-            GCInputLeftShoulder, GCInputRightShoulder, GCInputLeftTrigger, GCInputRightTrigger,
-            GCInputLeftThumbstickButton, GCInputRightThumbstickButton,
-            GCInputButtonMenu, GCInputButtonOptions, GCInputButtonHome, GCInputButtonShare,
-            GCButtonElementName.leftBumper.rawValue, GCButtonElementName.rightBumper.rawValue,
-            GCInputLeftPaddle, GCInputRightPaddle,
-            GCInputXboxPaddleOne, GCInputXboxPaddleTwo, GCInputXboxPaddleThree, GCInputXboxPaddleFour,
-            GCButtonElementName.backLeftButton(position: 0).rawValue,
-            GCButtonElementName.backRightButton(position: 0).rawValue,
-            GCButtonElementName.backLeftButton(position: 1).rawValue,
-            GCButtonElementName.backRightButton(position: 1).rawValue,
-        ]
-
-        for button in buttons {
-            if button.aliases.isDisjoint(with: knownAliases) {
-                let label = button.localizedName ?? button.aliases.sorted().first ?? tr("Extra button", "Botón extra")
-                if !extras.contains(label) {
-                    extras.append(label)
-                }
-            }
-        }
-
-        return extras
-    }
-
-    nonisolated private static func isPressed(
-        _ input: any GCDevicePhysicalInputState,
-        names: [GCButtonElementName]
-    ) -> Bool {
-        for name in names {
-            if input.buttons[name]?.pressedInput.isPressed == true {
-                return true
-            }
-        }
-        return false
+    nonisolated private static func isPressed(_ button: MappableControllerButton, in input: any GCDevicePhysicalInputState) -> Bool {
+        elementNames[button, default: []].contains { input.buttons[$0]?.pressedInput.isPressed == true }
     }
 
     nonisolated private static func makeSnapshot(from input: any GCDevicePhysicalInputState) -> GamepadSnapshot {
@@ -1747,41 +1676,25 @@ final class GamepadManager {
             dpadDown: dpad?.down.isPressed ?? false,
             dpadLeft: dpad?.left.isPressed ?? false,
             dpadRight: dpad?.right.isPressed ?? false,
-            buttonA: input.buttons[.a]?.pressedInput.isPressed ?? false,
-            buttonB: input.buttons[.b]?.pressedInput.isPressed ?? false,
-            buttonX: input.buttons[.x]?.pressedInput.isPressed ?? false,
-            buttonY: input.buttons[.y]?.pressedInput.isPressed ?? false,
-            leftShoulder: input.buttons[.leftShoulder]?.pressedInput.isPressed ?? false,
-            rightShoulder: input.buttons[.rightShoulder]?.pressedInput.isPressed ?? false,
+            buttonA: isPressed(.a, in: input),
+            buttonB: isPressed(.b, in: input),
+            buttonX: isPressed(.x, in: input),
+            buttonY: isPressed(.y, in: input),
+            leftShoulder: isPressed(.lb, in: input),
+            rightShoulder: isPressed(.rb, in: input),
             leftTrigger: input.buttons[.leftTrigger]?.pressedInput.value ?? 0,
             rightTrigger: input.buttons[.rightTrigger]?.pressedInput.value ?? 0,
-            leftStickClick: input.buttons[.leftThumbstickButton]?.pressedInput.isPressed ?? false,
-            rightStickClick: input.buttons[.rightThumbstickButton]?.pressedInput.isPressed ?? false,
-            buttonMenu: input.buttons[.menu]?.pressedInput.isPressed ?? false,
-            buttonOptions: input.buttons[.options]?.pressedInput.isPressed ?? false,
-            buttonHome: input.buttons[.home]?.pressedInput.isPressed ?? false,
-            buttonShare: isPressed(input, names: [.share]),
+            leftStickClick: isPressed(.l3, in: input),
+            rightStickClick: isPressed(.r3, in: input),
+            buttonMenu: isPressed(.menu, in: input),
+            buttonOptions: isPressed(.view, in: input),
+            buttonHome: isPressed(.home, in: input),
+            buttonShare: isPressed(.square, in: input),
             buttonProfile: false,
-            buttonL4: isPressed(input, names: [
-                .leftBumper,
-                .backLeftButton(position: 1),
-                GCButtonElementName(rawValue: GCInputXboxPaddleThree),
-            ]),
-            buttonR4: isPressed(input, names: [
-                .rightBumper,
-                .backRightButton(position: 1),
-                GCButtonElementName(rawValue: GCInputXboxPaddleOne),
-            ]),
-            buttonPL: isPressed(input, names: [
-                .backLeftButton(position: 0),
-                .leftPaddle,
-                GCButtonElementName(rawValue: GCInputXboxPaddleFour),
-            ]),
-            buttonPR: isPressed(input, names: [
-                .backRightButton(position: 0),
-                .rightPaddle,
-                GCButtonElementName(rawValue: GCInputXboxPaddleTwo),
-            ])
+            buttonL4: isPressed(.l4, in: input),
+            buttonR4: isPressed(.r4, in: input),
+            buttonPL: isPressed(.pl, in: input),
+            buttonPR: isPressed(.pr, in: input)
         )
     }
 

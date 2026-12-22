@@ -5,6 +5,7 @@ import SwiftUI
 extension ContentView {
     func openSettings() {
         appOptionsItem = nil
+        controllerDetails.close()
         settingsFocusedItem = SettingsFocusItem.paletteItem(for: settings.selectedPalette)
         withAnimation(.easeInOut(duration: 0.24)) {
             route = .settings
@@ -15,6 +16,11 @@ extension ContentView {
         appOptionsItem = nil
         mapperPickerButton = nil
         isMapperCapturingButton = false
+        if case .gamepadRadar = route {} else {
+            // It opens with the settings of the controller in use.
+            profileStore.editedProfileID = profileStore.activeProfileID
+            mapperFocusedArea = .buttons
+        }
         withAnimation(.easeInOut(duration: 0.24)) {
             route = .controllerSettings(returnToSettings: returnToSettings)
         }
@@ -39,6 +45,7 @@ extension ContentView {
         appOptionsItem = nil
         isQuitButtonFocused = false
         hideQuickMenuPanel()
+        controllerDetails.close()
         mapperPickerButton = nil
         isMapperCapturingButton = false
         packageManager.cancelPendingInstall()
@@ -50,6 +57,7 @@ extension ContentView {
 
     func requestQuitSlumber() {
         appOptionsItem = nil
+        controllerDetails.close()
         quitConfirmSelectedQuit = false
         withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
             isShowingQuitConfirmation = true

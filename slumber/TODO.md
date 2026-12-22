@@ -8,6 +8,11 @@
 ## Immediate Priority — v1.0 Wrap-up & Validations
 - **Later idea (Spontrol + Slumber):** a shortcut compatible with **Steam Big Picture** (passthrough) to open the music widget mid-game without colliding with `Start`.
 - **Moonlight / RetroArch, if Home ever gets in the way:** it may also reach the streamed PC or RetroArch's menu; use a hold like *Home Button in Steam*. The Quick Menu is off in both on purpose (View is Select in games).
+- [ ] **Validate on Mac — settings for each controller, what is left:** the user validated the rest on 2026-12-22 with the 8BitDo by Bluetooth (MAC) and the Xbox by USB (serial number). With its cable plugged in, the 8BitDo was still connected by Bluetooth, so it kept the same MAC. Only when there is hardware for it:
+  - **8BitDo by its 2.4G receiver, or by USB as a wired controller:** see whether it is recognized or has to be linked in *Which controller is it?*.
+  - **Two identical ones:** turned on one after the other, and both already on when Slumber opens (**?** in the row).
+  - **One without an ID:** change USB ports and check that it keeps its settings.
+  - **DualSense or DualShock 4:** the same MAC by cable and by Bluetooth.
 - [ ] **Validate on Mac — reorganized code (2026-12-22):** nothing should look or behave differently. With the controller, go through every row of Settings (↑ ↓, and ← → on the ones with a value) and of Packages, then open and close the Quick Menu, App Options and the button map.
 - [ ] **Validate on Mac — closed apps, logo (2026-12-22):** open Infuse from the Hub and close it (L3, and Y in its options): the light goes off and Quit disappears from its options. The logo looks sharp in the Hub, the splash, the guide and app detection, on the MacBook and the TV.
 - [ ] **Validate on Mac — Remove from Hub (2026-12-22):** remove PCSX2 and YouTube from their options, then bring one back with Add a Mac App and the other from its row in Packages, with the controller.
@@ -43,7 +48,7 @@
 ### Advanced Package Manager (Speed, Formats & QoL)
 - **Updaters inside other apps:** Slumber never installs or upgrades anything on its own, but Brave, Spotify, Steam and Plex keep their own updaters. Turning those off would change each app's settings; only if the user asks.
 - [ ] **Homebrew-only setups:** command-line casks, and Brave profiles with preinstalled uBlock Origin.
-- [ ] **Google account sign-in and cloud sync:** today settings move between Macs only with the manual JSON export/import (`schema v4`). Add sign-in with a Google account and design multi-Mac sync on top of it. iCloud Drive backup was removed on 2026-12-21.
+- [ ] **Google account sign-in and cloud sync:** today settings move between Macs only with the manual JSON export/import (`schema v5`). Add sign-in with a Google account and design multi-Mac sync on top of it. iCloud Drive backup was removed on 2026-12-21.
 - [ ] **Expand initial detection list:** currently covers Kodi, Moonlight, RetroArch, PCSX2, ARMSX2, melonDS, YouTube (VacuumTube, Built-in), Music (Spontrol, Spotifast, official Spotify), Infuse, Plex HTPC, and Steam; add more apps later.
 - [ ] Automatic update detection for more catalog apps without full-disk scanning, plus new living-room packages (Jellyfin Media Player, EmulationStation) with source and size preview.
 
@@ -96,5 +101,5 @@
 - [ ] **Expand future remappable actions:** add any new user-requested actions (e.g., launch a specific app, mute microphone, night mode, screenshot).
 - [ ] **3D controller database and catalog by brand and colorway (flagship future idea):**
   - Brands: **DualSense (PS5)**, **DualShock 4**, **Xbox Series S/X**, **8BitDo**, and **GameSir**, including each model, official colorways, and an **advanced 3D model (`.usdz` from Blender/RealityKit)** with named per-button meshes and tintable shell.
-  - **First-pairing wizard:** the first time Slumber detects a new controller, offer to customize it (pick model + official color) and bind it to its **unique Bluetooth hardware ID (`DeviceAddress` / `PhysicalDeviceUniqueID`, already verified in IOKit)** so that exact controller is always recognized with its color and 3D model.
+  - **First-pairing wizard:** the first time Slumber detects a new controller, offer to customize it (pick model + official color). Each controller already has its own saved profile and ID (`ControllerDevice`), so its color and 3D model can be saved there.
 - [ ] **8BitDo Ultimate 2 `Square`/`Star`/`Profile` buttons:** check whether `Square` (`data[9] & 0x80`) is emitted by current firmware over BLE; `Star` (LEDs) and `Profile` remain hardware-internal.

@@ -57,6 +57,8 @@ struct ContentView: View {
     @State var reorderBackupPinned: [String] = []
 
     // State for the Yuzu-style editor (Controller Settings)
+    @State var controllerDetails = ControllerDetailsController()
+    @State var mapperFocusedArea: ControllerSettingsArea = .buttons
     @State var mapperScopeKey: String = ControllerBindingScope.globalKey
     @State var mapperFocusedButton: MappableControllerButton = .l3
     @State var mapperPickerButton: MappableControllerButton?
@@ -177,7 +179,9 @@ struct ContentView: View {
                     settings: settings,
                     gamepadManager: gamepadManager,
                     profileStore: profileStore,
+                    details: controllerDetails,
                     customApps: packageManager.customApps,
+                    focusedArea: $mapperFocusedArea,
                     selectedScopeKey: $mapperScopeKey,
                     focusedButton: $mapperFocusedButton,
                     pickerButton: $mapperPickerButton,
@@ -401,6 +405,9 @@ struct ContentView: View {
                 syncHubLongPressState()
             }
         }
+        .onChange(of: controllerDetails.isNaming) { _, isNaming in
+            if !isNaming { isRootFocused = true }
+        }
         .onChange(of: quickMenuState.isVisible) { _, visible in
             gamepadManager.isQuickMenuActive = visible
             gamepadManager.isInSlumberNavigationMenu = (route != .youtubeTV) || visible
@@ -446,7 +453,7 @@ struct ContentView: View {
                 launcher.refreshInstalledApps()
                 packageManager.refreshLocalStatus()
             }
-            if route != .youtubeTV || quickMenuState.isVisible {
+            if (route != .youtubeTV || quickMenuState.isVisible) && !controllerDetails.isNaming {
                 isRootFocused = true
             }
             if route == .hub {
@@ -460,44 +467,24 @@ struct ContentView: View {
             networkMonitor.isHubVisibleAndActive = false
             audioOutput.stopPeriodicRefresh()
         }
-        .onKeyPress(.upArrow) {
-            handleDirection(.up)
-            return .handled
-        }
-        .onKeyPress(.downArrow) {
-            handleDirection(.down)
-            return .handled
-        }
-        .onKeyPress(.leftArrow) {
-            handleDirection(.left)
-            return .handled
-        }
-        .onKeyPress(.rightArrow) {
-            handleDirection(.right)
-            return .handled
-        }
-        .onKeyPress(.return) {
-            handleConfirm()
-            return .handled
-        }
-        .onKeyPress(.space) {
-            handleConfirm()
-            return .handled
-        }
+        .onKeyPress(.upArrow) { handleKey { handleDirection(.up) } }
+        .onKeyPress(.downArrow) { handleKey { handleDirection(.down) } }
+        .onKeyPress(.leftArrow) { handleKey { handleDirection(.left) } }
+        .onKeyPress(.rightArrow) { handleKey { handleDirection(.right) } }
+        .onKeyPress(.return) { handleKey { handleConfirm() } }
+        .onKeyPress(.space) { handleKey { handleConfirm() } }
         .onKeyPress(.delete) {
             guard route == .packages, !onboarding.isPresented else { return .ignored }
             removeFocusedPackage()
             return .handled
         }
-        .onKeyPress(.escape) {
-            handleEscape()
-            return .handled
-        }
+        .onKeyPress(.escape) { handleKey { handleEscape() } }
         .onKeyPress(characters: CharacterSet(charactersIn: "fFxXyYsSpPoO")) { press in
             guard route != .youtubeTV,
                   !isShowingQuitConfirmation,
                   !packageManager.isShowingDetectionModal,
-                  !onboarding.isPresented else { return .ignored }
+                  !onboarding.isPresented,
+                  !controllerDetails.isNaming else { return .ignored }
             let char = press.characters.lowercased()
             switch char {
             case "f":
@@ -539,6 +526,13 @@ struct ContentView: View {
                 return .ignored
             }
         }
+    }
+
+    /// While the user types a controller's name, the keys belong to the text field.
+    private func handleKey(_ action: () -> Void) -> KeyPress.Result {
+        guard !controllerDetails.isNaming else { return .ignored }
+        action()
+        return .handled
     }
 }
 

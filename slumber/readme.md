@@ -27,9 +27,9 @@
 ## Key Features
 
 ### Controller Engine & Interactive 3D Remapper
-- **Multi-controller support** with live per-controller battery indicators (native `GameController` battery for DualSense, DualShock 4, and Xbox, plus passive `IOHIDManager` polling for real battery level and extra paddles `L4`/`R4`/`PL`/`PR` on the **8BitDo Ultimate 2 Wireless** over BLE).
+- **Multi-controller support:** two or more at once, each with its own name and button settings, recognized by its Bluetooth address or serial number even next to an identical one, with live per-controller battery indicators (native `GameController` battery for DualSense, DualShock 4, and Xbox, plus passive `IOHIDManager` polling for real battery level and extra paddles `L4`/`R4`/`PL`/`PR` on the **8BitDo Ultimate 2 Wireless** over BLE).
 - **Interactive 3D Controller Viewer (SceneKit)** with animated triggers, thumbsticks, buttons, PBR finishes matching the active theme, and automatic focus zoom when pressing any input.
-- **Visual Yuzu-style Remapper & Macros:** Global and per-app button profiles, 2–3 button custom combos (tap or 0.5s hold), and direct macOS actions (volume, mute, audio output switching, brightness, sleep, fullscreen toggle, hide cursor, quick app close).
+- **Visual Yuzu-style Remapper & Macros:** Hub and per-app button profiles for each controller, 2–3 button custom combos (tap or 0.5s hold), and direct macOS actions (volume, mute, audio output switching, brightness, sleep, fullscreen toggle, hide cursor, quick app close).
 - **Zero-interference Steam Passthrough:** Launches Steam Big Picture cleanly via Launch Services with a sanitized environment, fully pausing `GameController` callbacks, HID listeners, and battery polling until Steam exits—then automatically bringing Slumber back to fullscreen.
 
 ### Native 10-Foot UI & Themes

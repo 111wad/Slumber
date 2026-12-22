@@ -694,7 +694,7 @@ struct ControllerBindingScope: Identifiable, Equatable, Hashable, Sendable {
 
     static func allScopes(customApps: [CustomHubApp]) -> [ControllerBindingScope] {
         var list: [ControllerBindingScope] = [
-            ControllerBindingScope(key: globalKey, displayName: tr("Global (default)", "Global (por defecto)"), systemImage: "globe"),
+            ControllerBindingScope(key: globalKey, displayName: tr("Hub (Global)", "Hub (global)"), systemImage: "globe"),
             ControllerBindingScope(key: youtubeKey, displayName: "YouTube TV", systemImage: "play.rectangle.fill"),
             ControllerBindingScope(key: infuseKey, displayName: "Infuse", systemImage: "film.fill"),
             ControllerBindingScope(key: plexHTPCKey, displayName: "Plex HTPC", systemImage: "tv.fill"),
@@ -744,6 +744,15 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
     var perAppBindings: [String: [String: SystemControlAction]]
     /// Custom macros / combos created by the user (2–3 simultaneous buttons).
     var customMacros: [ControllerMacro]
+    /// The physical controller these settings belong to. Without it they are the ones of a model: each new controller of that model
+    /// starts with a copy.
+    var device: ControllerDevice?
+
+    /// The name the user gave the controller, or its model's.
+    var displayName: String {
+        guard let device else { return modelName }
+        return device.customName ?? (device.number > 1 ? "\(modelName) (\(device.number))" : modelName)
+    }
 
     init(
         id: String,
@@ -755,7 +764,8 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
         bindingsVersion: Int = ControllerProfile.currentBindingsVersion,
         buttonBindings: [String: SystemControlAction]? = nil,
         perAppBindings: [String: [String: SystemControlAction]] = [:],
-        customMacros: [ControllerMacro] = []
+        customMacros: [ControllerMacro] = [],
+        device: ControllerDevice? = nil
     ) {
         self.id = id
         self.modelName = modelName
@@ -767,6 +777,29 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
         self.buttonBindings = buttonBindings ?? Self.defaultBindings(for: modelName)
         self.perAppBindings = perAppBindings
         self.customMacros = customMacros
+        self.device = device
+    }
+
+    /// The same settings for another controller.
+    func copy(id: String, modelName: String, device: ControllerDevice?) -> ControllerProfile {
+        ControllerProfile(
+            id: id,
+            modelName: modelName,
+            deadzone: deadzone,
+            rescueCursorSpeed: rescueCursorSpeed,
+            repeatIntervalMs: repeatIntervalMs,
+            notes: notes,
+            buttonBindings: buttonBindings,
+            perAppBindings: perAppBindings,
+            customMacros: customMacros,
+            device: device
+        )
+    }
+
+    func hasSameSettings(as other: ControllerProfile) -> Bool {
+        var other = other.copy(id: id, modelName: modelName, device: device)
+        other.notes = notes
+        return self == other
     }
 
     init(from decoder: Decoder) throws {
@@ -831,6 +864,7 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
             loadedMacros.append(contentsOf: InfuseTrackComboSlot.defaultMacros.filter { !existingMacroIDs.contains($0.id) })
         }
         self.customMacros = loadedMacros
+        self.device = try container.decodeIfPresent(ControllerDevice.self, forKey: .device)
     }
 
     func action(for button: MappableControllerButton, scopeKey: String = ControllerBindingScope.globalKey) -> SystemControlAction {
@@ -954,7 +988,7 @@ struct ControllerProfile: Identifiable, Codable, Equatable, Sendable {
 }
 
 struct SlumberCloudConfigDocument: Codable, Sendable {
-    var schemaVersion: Int = 4
+    var schemaVersion: Int = 5
     var exportedByAppVersion: String? = nil
     var updatedAt: Date
     var selectedPalette: String
@@ -981,7 +1015,7 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
     var customCovers: [String: HubCoverBackupRecord]? = nil
 
     init(
-        schemaVersion: Int = 4,
+        schemaVersion: Int = 5,
         exportedByAppVersion: String? = nil,
         updatedAt: Date,
         selectedPalette: String,
@@ -1067,48 +1101,175 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
 @MainActor
 @Observable
 final class ControllerProfileStore {
-    private static let profilesKey = "slumber.controllerProfiles.v1"
+    /// Settings per controller model, from before each controller had its own. They are read once and never changed.
+    private static let modelProfilesKey = "slumber.controllerProfiles.v1"
+    private static let profilesKey = "slumber.controllerProfiles.v2"
 
-    var profiles: [ControllerProfile] = []
-    var activeProfileID: String = ControllerProfile.fallbackProfile.id
-    @ObservationIgnored var onActiveProfileChanged: ((ControllerProfile) -> Void)?
+    /// The settings of each controller, and the ones of each model that new controllers start with (`device` is `nil`).
+    private(set) var profiles: [ControllerProfile] = []
+    /// The controller in use, or the last one if none is connected.
+    private(set) var activeProfileID: String = ControllerProfile.fallbackProfile.id
+    /// The controller chosen in the editor.
+    var editedProfileID: String?
+    @ObservationIgnored var onProfileChanged: ((ControllerProfile) -> Void)?
+    /// A new controller could be a saved one of the same model connected in another way.
+    @ObservationIgnored var onPossibleDuplicate: ((ControllerProfile) -> Void)?
+    /// The connected controllers may have other settings after importing a backup.
+    @ObservationIgnored var onProfilesImported: (() -> Void)?
 
     var activeProfile: ControllerProfile {
-        profiles.first(where: { $0.id == activeProfileID }) ?? ControllerProfile.fallbackProfile
+        profile(activeProfileID) ?? profiles.first ?? ControllerProfile.fallbackProfile
+    }
+
+    var editedProfile: ControllerProfile {
+        editedProfileID.flatMap(profile) ?? activeProfile
     }
 
     init() {
         loadProfiles()
     }
 
-    /// Selects (or automatically creates) the profile for the connected controller.
-    func selectProfile(forControllerName name: String) {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed != "Ninguno", trimmed != "No controller" else {
-            activeProfileID = profiles.first?.id ?? ControllerProfile.fallbackProfile.id
-            onActiveProfileChanged?(activeProfile)
-            return
-        }
-
-        let id = ControllerProfile.normalizeID(trimmed)
-        if !profiles.contains(where: { $0.id == id }) {
-            let newProfile = ControllerProfile.defaultTemplate(for: trimmed)
-            profiles.append(newProfile)
-            saveProfiles()
-        }
-
-        activeProfileID = id
-        onActiveProfileChanged?(activeProfile)
+    func profile(_ id: String) -> ControllerProfile? {
+        profiles.first { $0.id == id }
     }
 
-    func cycleActiveDeadzone() {
-        updateActiveProfile { profile in
+    // MARK: - Settings of each controller
+
+    /// The controller in use changed. With `nil` (none connected) the last one stays.
+    func activate(_ profileID: String?) {
+        if let profileID, activeProfileID != profileID { activeProfileID = profileID }
+    }
+
+    /// The settings of each connected controller, in the same order. One never seen before starts with the settings of its model.
+    func resolveProfiles(for identities: [ControllerIdentity]) -> [ControllerProfile] {
+        let before = profiles
+        var ids = identities.map { identity in
+            identity.recognition == .pending ? nil : ownerIndex(of: identity.id).map { profiles[$0].id }
+        }
+        for (index, identity) in identities.enumerated() where !ControllerIdentity.isPermanent(identity.id) {
+            // It connects like a saved one that is already connected in another way, so it is a different controller.
+            guard let id = ids[index], ids.filter({ $0 == id }).count > 1, let owner = ownerIndex(of: identity.id) else { continue }
+            profiles[owner].device?.temporaryID = nil
+            ids[index] = nil
+        }
+        for (index, identity) in identities.enumerated() where identity.recognition != .pending {
+            let connected = Set(ids.compactMap { $0 })
+            if let owner = ownerIndex(of: identity.id) {
+                update(at: owner, with: identity)
+            } else {
+                ids[index] = adoptSavedController(for: identity, connected: connected) ?? addController(identity, connected: connected)
+            }
+        }
+        if profiles != before { saveProfiles() }
+        return zip(identities, ids).map { identity, id in id.flatMap(profile) ?? startingProfile(for: identity.names) }
+    }
+
+    private func ownerIndex(of id: String) -> Int? {
+        profiles.firstIndex { $0.device?.ids.contains(id) == true }
+    }
+
+    private func update(at index: Int, with identity: ControllerIdentity) {
+        guard var device = profiles[index].device else { return }
+        (device.brand, device.model, device.buttons) = (identity.brand, identity.model, identity.buttons)
+        if profiles[index].device != device { profiles[index].device = device }
+    }
+
+    /// A controller without a permanent ID changed USB ports: it is the saved one of its model, if there is only one it can be.
+    private func adoptSavedController(for identity: ControllerIdentity, connected: Set<String>) -> String? {
+        let isPermanent = ControllerIdentity.isPermanent(identity.id)
+        let candidates = profiles.indices.filter { index in
+            guard let device = profiles[index].device, !connected.contains(profiles[index].id) else { return false }
+            return device.brand == identity.brand && device.model == identity.model
+                && device.temporaryID != nil && !(isPermanent && device.hasPermanentID)
+        }
+        guard candidates.count == 1 else { return nil }
+        if !isPermanent { profiles[candidates[0]].device?.temporaryID = nil }
+        profiles[candidates[0]].device?.ids.append(identity.id)
+        update(at: candidates[0], with: identity)
+        return profiles[candidates[0]].id
+    }
+
+    private func addController(_ identity: ControllerIdentity, connected: Set<String>) -> String {
+        let name = identity.names[0]
+        let added = startingProfile(for: identity.names).copy(
+            id: UUID().uuidString,
+            modelName: name,
+            device: ControllerDevice(
+                ids: [identity.id],
+                number: nextNumber(for: name),
+                brand: identity.brand,
+                model: identity.model,
+                buttons: identity.buttons
+            )
+        )
+        let hasSavedTwin = profiles.contains {
+            $0.device?.brand == identity.brand && $0.device?.model == identity.model && !connected.contains($0.id)
+        }
+        profiles.append(added)
+        if hasSavedTwin { onPossibleDuplicate?(added) }
+        return added.id
+    }
+
+    /// The settings of its model, or the default ones.
+    private func startingProfile(for names: [String]) -> ControllerProfile {
+        let models = names.compactMap { name in
+            profiles.first { $0.device == nil && $0.id == ControllerProfile.normalizeID(name) }
+        }
+        return models.first { !$0.hasSameSettings(as: .defaultTemplate(for: $0.modelName)) }
+            ?? models.first
+            ?? .defaultTemplate(for: names[0])
+    }
+
+    /// 1, or 2, 3… when there are already others with the same name.
+    private func nextNumber(for modelName: String) -> Int {
+        let used = profiles.filter { $0.modelName == modelName && $0.device?.customName == nil }.compactMap(\.device?.number)
+        return (1...).first { !used.contains($0) } ?? 1
+    }
+
+    /// An empty name goes back to its model's.
+    func rename(_ profileID: String, to name: String) {
+        guard let index = profiles.firstIndex(where: { $0.id == profileID }), var device = profiles[index].device else { return }
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard name != device.customName ?? "" else { return }
+        if name.isEmpty { device.number = nextNumber(for: profiles[index].modelName) }
+        device.customName = name.isEmpty ? nil : name
+        profiles[index].device = device
+        saveProfiles()
+    }
+
+    /// The user says which saved controller a connected one is. `nil`: it is a new one.
+    func assign(_ identity: ControllerIdentity, to profileID: String?) {
+        guard let current = ownerIndex(of: identity.id), profiles[current].id != profileID else { return }
+        profiles[current].device?.ids.removeAll { $0 == identity.id }
+
+        let target = profiles.firstIndex { $0.id == profileID && $0.device != nil }
+        if let target {
+            if !ControllerIdentity.isPermanent(identity.id) {
+                // Two controllers without a permanent ID were plugged in the other way round.
+                let port = profiles[target].device?.temporaryID
+                profiles[target].device?.temporaryID = nil
+                profiles[current].device?.temporaryID = port
+            }
+            profiles[target].device?.ids.append(identity.id)
+            update(at: target, with: identity)
+        }
+        // The other one was only created to connect this controller. If it was never changed, it is not needed.
+        let previous = profiles[current]
+        if previous.device?.customName == nil, previous.hasSameSettings(as: startingProfile(for: [previous.modelName])) {
+            profiles.remove(at: current)
+        }
+        if target == nil { _ = addController(identity, connected: Set(profiles.map(\.id))) }
+        saveProfiles()
+    }
+
+    func cycleDeadzone() {
+        updateEditedProfile { profile in
             profile.deadzone = profile.deadzone.next
         }
     }
 
-    func cycleActiveRescueCursorSpeed() {
-        updateActiveProfile { profile in
+    func cycleRescueCursorSpeed() {
+        updateEditedProfile { profile in
             profile.rescueCursorSpeed = profile.rescueCursorSpeed.next
         }
     }
@@ -1118,7 +1279,7 @@ final class ControllerProfileStore {
         for button: MappableControllerButton,
         scopeKey: String
     ) {
-        updateActiveProfile { profile in
+        updateEditedProfile { profile in
             if scopeKey == ControllerBindingScope.globalKey {
                 if action == .none {
                     profile.buttonBindings.removeValue(forKey: button.rawValue)
@@ -1135,7 +1296,7 @@ final class ControllerProfileStore {
 
     func clearOverride(for button: MappableControllerButton, scopeKey: String) {
         guard scopeKey != ControllerBindingScope.globalKey else { return }
-        updateActiveProfile { profile in
+        updateEditedProfile { profile in
             guard var overrides = profile.perAppBindings[scopeKey] else { return }
             overrides.removeValue(forKey: button.rawValue)
             if overrides.isEmpty {
@@ -1148,7 +1309,7 @@ final class ControllerProfileStore {
 
     func addOrUpdateMacro(_ macro: ControllerMacro) {
         guard !macro.keys.isEmpty, macro.action != .none else { return }
-        updateActiveProfile { profile in
+        updateEditedProfile { profile in
             if let idx = profile.customMacros.firstIndex(where: { $0.id == macro.id }) {
                 profile.customMacros[idx] = macro
             } else {
@@ -1158,13 +1319,13 @@ final class ControllerProfileStore {
     }
 
     func removeMacro(id: UUID) {
-        updateActiveProfile { profile in
+        updateEditedProfile { profile in
             profile.customMacros.removeAll { $0.id == id }
         }
     }
 
     func resetBindings(forScopeKey scopeKey: String) {
-        updateActiveProfile { profile in
+        updateEditedProfile { profile in
             if scopeKey == ControllerBindingScope.globalKey {
                 profile.buttonBindings = ControllerProfile.defaultBindings(for: profile.modelName)
                 profile.customMacros.removeAll { $0.scopeKey == ControllerBindingScope.globalKey }
@@ -1182,17 +1343,12 @@ final class ControllerProfileStore {
         }
     }
 
-    private func updateActiveProfile(_ mutate: (inout ControllerProfile) -> Void) {
-        if let idx = profiles.firstIndex(where: { $0.id == activeProfileID }) {
-            mutate(&profiles[idx])
-        } else {
-            var created = activeProfile
-            mutate(&created)
-            profiles.append(created)
-            activeProfileID = created.id
-        }
+    private func updateEditedProfile(_ mutate: (inout ControllerProfile) -> Void) {
+        let id = editedProfile.id
+        guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
+        mutate(&profiles[index])
         saveProfiles()
-        onActiveProfileChanged?(activeProfile)
+        onProfileChanged?(profiles[index])
     }
 
     // MARK: - JSON Export / Import
@@ -1239,7 +1395,7 @@ final class ControllerProfileStore {
     ) throws -> Data {
         let exportedCovers = HubCoverStore.shared.exportBackup()
         let doc = SlumberCloudConfigDocument(
-            schemaVersion: 4,
+            schemaVersion: 5,
             exportedByAppVersion: PackageManagerService.currentAppVersionIdentifier,
             updatedAt: Date(),
             selectedPalette: settings.selectedPalette.rawValue,
@@ -1338,17 +1494,7 @@ final class ControllerProfileStore {
                 packageManager.customInstallDirectoryPath = settings.customPackageInstallDirectoryPath
             }
 
-            if !doc.controllerProfiles.isEmpty {
-                profiles = doc.controllerProfiles
-                if let savedActiveID = doc.activeProfileID,
-                   profiles.contains(where: { $0.id == savedActiveID }) {
-                    activeProfileID = savedActiveID
-                } else if !profiles.contains(where: { $0.id == activeProfileID }), let first = profiles.first {
-                    activeProfileID = first.id
-                }
-                saveProfiles()
-                onActiveProfileChanged?(activeProfile)
-            }
+            importProfiles(doc.controllerProfiles, schemaVersion: doc.schemaVersion)
 
             let customResult = packageManager.replaceCustomApps(doc.customApps)
             let importedCoversCount = doc.customCovers.map { HubCoverStore.shared.importBackup($0) } ?? 0
@@ -1362,18 +1508,49 @@ final class ControllerProfileStore {
         }
     }
 
-    private func loadProfiles() {
-        if let data = UserDefaults.standard.data(forKey: Self.profilesKey),
-           let decoded = try? JSONDecoder().decode([ControllerProfile].self, from: data),
-           !decoded.isEmpty {
-            profiles = decoded
-            activeProfileID = decoded.first?.id ?? ControllerProfile.fallbackProfile.id
-        } else {
-            let ultimate2 = ControllerProfile.defaultTemplate(for: "8BitDo Ultimate 2")
-            profiles = [ultimate2]
-            activeProfileID = ultimate2.id
-            saveProfiles()
+    /// Controllers that are not in the backup stay as they are.
+    func importProfiles(_ imported: [ControllerProfile], schemaVersion: Int) {
+        guard !imported.isEmpty else { return }
+        for profile in imported {
+            let ids = Set(profile.device?.ids ?? [])
+            profiles.removeAll { $0.id == profile.id || !ids.isDisjoint(with: $0.device?.ids ?? []) }
+            var profile = profile
+            if let device = profile.device, device.customName == nil,
+               profiles.contains(where: { $0.displayName == profile.displayName && $0.device != nil }) {
+                profile.device?.number = nextNumber(for: profile.modelName)
+            }
+            profiles.append(profile)
         }
+        // Backups from before version 5 only have settings per model: they are for every controller of that model.
+        if schemaVersion < 5 {
+            for index in profiles.indices {
+                guard let device = profiles[index].device,
+                      let model = imported.first(where: { $0.id == ControllerProfile.normalizeID(profiles[index].modelName) }) else { continue }
+                profiles[index] = model.copy(id: profiles[index].id, modelName: profiles[index].modelName, device: device)
+            }
+        }
+        if profile(activeProfileID) == nil { activateLastController() }
+        saveProfiles()
+        onProfilesImported?()
+    }
+
+    private func activateLastController() {
+        activeProfileID = (profiles.last { $0.device != nil } ?? profiles[0]).id
+    }
+
+    private func loadProfiles() {
+        let saved = Self.savedProfiles(Self.profilesKey)
+        // The first launch starts with a template, and the first one with settings per controller, with the ones per model.
+        profiles = saved ?? Self.savedProfiles(Self.modelProfilesKey) ?? [.defaultTemplate(for: "8BitDo Ultimate 2")]
+        activateLastController()
+        if saved == nil { saveProfiles() }
+    }
+
+    private static func savedProfiles(_ key: String) -> [ControllerProfile]? {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let decoded = try? JSONDecoder().decode([ControllerProfile].self, from: data),
+              !decoded.isEmpty else { return nil }
+        return decoded
     }
 
     private func saveProfiles() {

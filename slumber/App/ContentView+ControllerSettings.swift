@@ -8,6 +8,10 @@ extension ContentView {
             handleMapperPickerAction(direction.action, for: pickerBtn)
             return
         }
+        guard mapperFocusedArea == .buttons else {
+            moveControllerSettingsStrip(direction)
+            return
+        }
 
         let leftCol: [MappableControllerButton] = [.lb, .lt, .l4, .l3, .pl]
         let centerRow: [MappableControllerButton] = [.view, .home, .menu, .square]
@@ -16,7 +20,7 @@ extension ContentView {
         var next = mapperFocusedButton
         if let i = leftCol.firstIndex(of: mapperFocusedButton) {
             switch direction {
-            case .up: if i > 0 { next = leftCol[i - 1] }
+            case .up: if i > 0 { next = leftCol[i - 1] } else { mapperFocusedArea = .scopes }
             case .down: if i + 1 < leftCol.count { next = leftCol[i + 1] }
             case .right: next = (i < 2) ? .view : rightCol[min(i, rightCol.count - 1)]
             case .left: break
@@ -26,11 +30,11 @@ extension ContentView {
             case .left: next = (i > 0) ? centerRow[i - 1] : .lb
             case .right: next = (i + 1 < centerRow.count) ? centerRow[i + 1] : .rb
             case .down: next = (i < 2) ? .l3 : .r3
-            case .up: break
+            case .up: mapperFocusedArea = .scopes
             }
         } else if let i = rightCol.firstIndex(of: mapperFocusedButton) {
             switch direction {
-            case .up: if i > 0 { next = rightCol[i - 1] }
+            case .up: if i > 0 { next = rightCol[i - 1] } else { mapperFocusedArea = .scopes }
             case .down: if i + 1 < rightCol.count { next = rightCol[i + 1] }
             case .left: next = (i < 2) ? .square : leftCol[min(i, leftCol.count - 1)]
             case .right: break
@@ -44,12 +48,49 @@ extension ContentView {
         }
     }
 
+    /// The two rows above the buttons: ← → chooses the controller or the app being edited.
+    private func moveControllerSettingsStrip(_ direction: GamepadDirection) {
+        func neighbor(of current: String, in ids: [String]) -> String? {
+            guard let index = ids.firstIndex(of: current) else { return ids.first }
+            return ids[max(0, min(ids.count - 1, index + (direction == .left ? -1 : 1)))]
+        }
+
+        withAnimation(.easeOut(duration: 0.14)) {
+            switch (direction, mapperFocusedArea) {
+            case (.up, _):
+                if !gamepadManager.connectedControllers.isEmpty { mapperFocusedArea = .controllers }
+            case (.down, .controllers):
+                mapperFocusedArea = .scopes
+            case (.down, _):
+                mapperFocusedArea = .buttons
+            case (_, .controllers):
+                let connected = gamepadManager.connectedControllers.map(\.profileID)
+                if let id = neighbor(of: profileStore.editedProfile.id, in: connected) { profileStore.editedProfileID = id }
+            default:
+                let scopes = ControllerBindingScope.allScopes(customApps: packageManager.customApps).map(\.key)
+                if let key = neighbor(of: mapperScopeKey, in: scopes) { mapperScopeKey = key }
+            }
+        }
+    }
+
     func activateFocusedControllerSetting(returnToSettings: Bool) {
         if let pickerBtn = mapperPickerButton {
             handleMapperPickerAction(.confirm, for: pickerBtn)
             return
         }
-        let resolved = profileStore.activeProfile.resolvedAction(for: mapperFocusedButton, scopeKey: mapperScopeKey)
+        switch mapperFocusedArea {
+        case .controllers:
+            if let controller = gamepadManager.connectedControllers.first(where: { $0.profileID == profileStore.editedProfile.id }) {
+                withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) { controllerDetails.open(controller) }
+            }
+            return
+        case .scopes:
+            mapperFocusedArea = .buttons
+            return
+        case .buttons:
+            break
+        }
+        let resolved = profileStore.editedProfile.resolvedAction(for: mapperFocusedButton, scopeKey: mapperScopeKey)
         if mapperScopeKey != ControllerBindingScope.globalKey && resolved.isInherited {
             mapperPickerSelection = .inheritGlobal
         } else {

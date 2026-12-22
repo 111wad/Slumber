@@ -14,6 +14,12 @@ extension ContentView {
             return
         }
 
+        // Name and details of a controller
+        if controllerDetails.isPresented {
+            controllerDetails.handle(action)
+            return
+        }
+
         // Action dropdown inside the Yuzu-style editor
         if let pickerBtn = mapperPickerButton, case .controllerSettings = route {
             handleMapperPickerAction(action, for: pickerBtn)
@@ -165,6 +171,11 @@ extension ContentView {
             return
         }
 
+        if controllerDetails.isPresented {
+            controllerDetails.handle(direction.action)
+            return
+        }
+
         if isShowingQuitConfirmation {
             if direction == .left { quitConfirmSelectedQuit = false }
             if direction == .right { quitConfirmSelectedQuit = true }
@@ -216,6 +227,11 @@ extension ContentView {
     func handleConfirm() {
         if quickMenuState.isVisible {
             handleQuickMenuAction(.confirm)
+            return
+        }
+
+        if controllerDetails.isPresented {
+            controllerDetails.handle(.confirm)
             return
         }
 
@@ -284,6 +300,11 @@ extension ContentView {
             } else {
                 dismissQuickMenu()
             }
+            return
+        }
+
+        if controllerDetails.isPresented {
+            controllerDetails.handle(.back)
             return
         }
 

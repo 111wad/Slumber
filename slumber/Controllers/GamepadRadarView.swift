@@ -183,20 +183,21 @@ struct GamepadRadarView: View {
                     .font(.system(size: 26, weight: .bold, design: .default))
                     .foregroundStyle(theme.textPrimary)
 
-                if manager.connectedControllers.isEmpty {
+                if let controller = manager.activeController {
+                    let count = controller.identity.buttons.count
+                    Text(tr("Connected: \(controller.name) · \(count) buttons detected", "Conectado: \(controller.name) · \(count) botones detectados"))
+                        .font(.system(size: 13, weight: .semibold, design: .default))
+                        .foregroundStyle(theme.connectedIndicator)
+                } else {
                     Text(tr("No controller connected · Turn on your controller via Bluetooth or 2.4G", "Ningún mando conectado · Enciende tu mando en Bluetooth o 2.4G"))
                         .font(.system(size: 13, weight: .medium, design: .default))
                         .foregroundStyle(theme.textSecondary)
-                } else {
-                    Text(tr("Connected: \(manager.activeControllerName) · \(manager.activeProfileSummary)", "Conectado: \(manager.activeControllerName) · \(manager.activeProfileSummary)"))
-                        .font(.system(size: 13, weight: .semibold, design: .default))
-                        .foregroundStyle(theme.connectedIndicator)
                 }
             }
 
             Spacer()
 
-            if let battery = manager.activeControllerBattery, !manager.connectedControllers.isEmpty {
+            if let battery = manager.activeController?.battery {
                 HStack(spacing: 6) {
                     Image(systemName: battery.symbolName)
                         .font(.system(size: 13, weight: .semibold))
@@ -234,7 +235,7 @@ struct GamepadRadarView: View {
                     .tracking(1.2)
                     .foregroundStyle(theme.textMuted)
                 Spacer()
-                Text(profile.modelName)
+                Text(profile.displayName)
                     .font(.system(size: 12, weight: .bold, design: .default))
                     .foregroundStyle(theme.accentPrimary)
             }

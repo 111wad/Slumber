@@ -25,9 +25,10 @@ Swift 5 mode with `MainActor` by default, SwiftUI + AppKit, macOS 27, not sandbo
   - `+Navigation`: opening screens and toasts. `+Services`: connects the services at launch, plus the first-launch guide.
 - `App/WindowConfigurator.swift`: edge-to-edge window, cursor hiding.
 - `Views/`: what each screen draws. `HubView` also has the covers store (`HubCoverStore`).
-- `Controllers/`: `GamepadManager` (input, repeat, who gets each press), `HIDBatteryMonitor` (8BitDo raw reports),
-  `ControllerProfileStore` (profiles, macros, JSON backup), `ControllerSettingsView` (button map), `Gamepad3DView` (SceneKit model),
-  `GamepadRadarView` (full-screen 3D viewer), `ControllerLayout` (Xbox/PlayStation names).
+- `Controllers/`: `GamepadManager` (input, repeat, who gets each press), `ControllerSession` (what each connected controller is holding),
+  `ControllerIdentity` (brand, model and ID of each one), `HIDBatteryMonitor` (8BitDo raw reports), `ControllerProfileStore` (the settings
+  of each controller, macros, JSON backup), `ControllerSettingsView` (button map), `ControllerDetailsView` (ID, name, which one it is),
+  `Gamepad3DView` (SceneKit model), `GamepadRadarView` (full-screen 3D viewer), `ControllerLayout` (Xbox/PlayStation names).
 - `Launchers/`: opening apps. `AppLauncherService` (also which app is in front), Steam, Kodi keymap, melonDS settings.
 - `Services/`: `PackageManagerService` (catalog, updates, installs, removals), `AccessibilityControlService` (keys, pointer and
   windows of other apps), `DisplayModeManager` (TV/MacBook, Slumber Screen, mirroring), audio, network, battery, notifications, updates.

@@ -93,7 +93,11 @@ extension ContentView {
             openSpotify()
         case .launchCustomApp(let customApp):
             if customApp.bundleIdentifier == HubAppItem.kodiBundleID {
-                KodiKeymap.sync(viewOpensQuickMenu: profileStore.activeProfile.action(for: .view) == .openQuickMenu)
+                // Kodi has one keymap for all the controllers.
+                let connected = gamepadManager.connectedControllers.compactMap { profileStore.profile($0.profileID) }
+                KodiKeymap.sync(viewOpensQuickMenu: (connected.isEmpty ? [profileStore.activeProfile] : connected).contains {
+                    $0.action(for: .view) == .openQuickMenu
+                })
             }
             if customApp.bundleIdentifier == HubPackageApp.melonDSBundleID {
                 openGames(for: customApp)

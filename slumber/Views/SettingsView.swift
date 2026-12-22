@@ -574,8 +574,8 @@ struct SettingsView: View {
         let controllerSubtitle: String
         if connected.isEmpty {
             controllerSubtitle = tr(
-                "3D viewer, per-model profiles, deadzone, rescue cursor, and Home button · No controller connected",
-                "Visor 3D, perfiles por modelo, zona muerta, puntero y botón Home · Sin mando conectado"
+                "3D viewer, settings for each controller, deadzone, rescue cursor, and Home button · No controller connected",
+                "Visor 3D, ajustes de cada mando, zona muerta, puntero y botón Home · Sin mando conectado"
             )
         } else {
             let wiredWord = tr("wired", "cable")
@@ -584,10 +584,7 @@ struct SettingsView: View {
                 if c.isWired { return "\(c.shortName) (\(wiredWord))" }
                 return c.shortName
             }.joined(separator: " · ")
-            controllerSubtitle = tr(
-                "Connected (\(connected.count)): \(summary) · Deadzone \(profileStore.activeProfile.deadzone.displayName)",
-                "Conectados (\(connected.count)): \(summary) · Perfil \(profileStore.activeProfile.deadzone.displayName)"
-            )
+            controllerSubtitle = tr("Connected (\(connected.count)): \(summary)", "Conectados (\(connected.count)): \(summary)")
         }
 
         let accessibilitySubtitle = accessibilityControl.isAccessibilityGranted

@@ -23,14 +23,16 @@ nonisolated struct HIDGyroMotionSample: Equatable, Sendable {
 ///
 /// Runs on its own low-priority thread with a `CFRunLoop` so reports do not wake the main thread:
 /// gyro data is delivered at up to 60 Hz, while battery/buttons are delivered on change.
+///
+/// Every callback says which device it is about with its `ControllerHardware.registryID`.
 nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
-    private static let vendorID8BitDo = 0x2DC8
     private static let reportBufferSize = 64
 
-    private let onBatteryUpdate: @Sendable (String, ControllerBatteryStatus?) -> Void
-    private let onTransportUpdate: @Sendable (String, Bool?) -> Void
-    private let onExtraButtonsUpdate: @Sendable (String, HIDExtraButtonsState) -> Void
-    private let onGyroUpdate: @Sendable (String, HIDGyroMotionSample?) -> Void
+    private let onBatteryUpdate: @Sendable (UInt64, ControllerBatteryStatus?) -> Void
+    private let onExtraButtonsUpdate: @Sendable (UInt64, HIDExtraButtonsState) -> Void
+    private let onGyroUpdate: @Sendable (UInt64, HIDGyroMotionSample?) -> Void
+    private let onAddressRead: (@Sendable (UInt64, String?) -> Void)?
+    private let onDevicesChanged: @Sendable () -> Void
     private let stateLock = NSLock()
 
     private var workerThread: Thread?
@@ -53,7 +55,7 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
     }
 
     private final class TrackedDevice {
-        let productName: String
+        let registryID: UInt64
         let productID: Int
         let buffer: UnsafeMutablePointer<UInt8>
         var lastRawBattery: UInt8?
@@ -61,8 +63,8 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
         var lastExtras = HIDExtraButtonsState()
         var lastGyroUpdateUptime: TimeInterval = 0
 
-        init(productName: String, productID: Int) {
-            self.productName = productName
+        init(registryID: UInt64, productID: Int) {
+            self.registryID = registryID
             self.productID = productID
             self.buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: HIDBatteryMonitor.reportBufferSize)
             self.buffer.initialize(repeating: 0, count: HIDBatteryMonitor.reportBufferSize)
@@ -73,16 +75,19 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
         }
     }
 
+    /// `onAddressRead`: the answer to `ControllerHardware.addressReportID`. Without it nothing is asked, so the reader stays passive.
     init(
-        onBatteryUpdate: @escaping @Sendable (String, ControllerBatteryStatus?) -> Void,
-        onTransportUpdate: @escaping @Sendable (String, Bool?) -> Void = { _, _ in },
-        onExtraButtonsUpdate: @escaping @Sendable (String, HIDExtraButtonsState) -> Void = { _, _ in },
-        onGyroUpdate: @escaping @Sendable (String, HIDGyroMotionSample?) -> Void = { _, _ in }
+        onBatteryUpdate: @escaping @Sendable (UInt64, ControllerBatteryStatus?) -> Void = { _, _ in },
+        onExtraButtonsUpdate: @escaping @Sendable (UInt64, HIDExtraButtonsState) -> Void = { _, _ in },
+        onGyroUpdate: @escaping @Sendable (UInt64, HIDGyroMotionSample?) -> Void = { _, _ in },
+        onAddressRead: (@Sendable (UInt64, String?) -> Void)? = nil,
+        onDevicesChanged: @escaping @Sendable () -> Void = {}
     ) {
         self.onBatteryUpdate = onBatteryUpdate
-        self.onTransportUpdate = onTransportUpdate
         self.onExtraButtonsUpdate = onExtraButtonsUpdate
         self.onGyroUpdate = onGyroUpdate
+        self.onAddressRead = onAddressRead
+        self.onDevicesChanged = onDevicesChanged
     }
 
     func start() {
@@ -208,13 +213,10 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
     }
 
     private func handleDeviceMatched(_ device: IOHIDDevice) {
-        let vendorID = intProperty(device, key: kIOHIDVendorIDKey) ?? 0
-        let rawProduct = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String
-        let productName = rawProduct?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Gamepad"
-        if let transport = (IOHIDDeviceGetProperty(device, kIOHIDTransportKey as CFString) as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !transport.isEmpty {
-            let isWired = transport.localizedCaseInsensitiveContains("usb")
-            onTransportUpdate(productName, isWired)
+        guard let hardware = ControllerHardware(service: IOHIDDeviceGetService(device)) else { return }
+        onDevicesChanged()
+        if let onAddressRead, let reportID = hardware.addressReportID {
+            onAddressRead(hardware.registryID, readAddress(from: device, reportID: reportID))
         }
 
         // 1. Standard BatteryPercent property in IORegistry (e.g. generic BLE/GameSir controllers)
@@ -224,20 +226,16 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
                 isCharging: false,
                 isFull: percent >= 100
             )
-            onBatteryUpdate(productName, status)
+            onBatteryUpdate(hardware.registryID, status)
         }
 
         // 2. 8BitDo controllers (VID 0x2DC8): passive subscription to the extended report (>= 34 bytes)
-        guard vendorID == Self.vendorID8BitDo else { return }
+        guard !hardware.rawReportButtons.isEmpty else { return }
 
-        let maxInput = intProperty(device, key: kIOHIDMaxInputReportSizeKey) ?? 0
-        guard maxInput >= 34 else { return }
-
-        let productID = intProperty(device, key: kIOHIDProductIDKey) ?? 0
         let key = Unmanaged.passUnretained(device).toOpaque()
         guard trackedDevices[key] == nil else { return }
 
-        let tracked = TrackedDevice(productName: productName, productID: productID)
+        let tracked = TrackedDevice(registryID: hardware.registryID, productID: hardware.productID)
         trackedDevices[key] = tracked
 
         let context = Unmanaged.passUnretained(self).toOpaque()
@@ -255,20 +253,25 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
     }
 
     private func handleDeviceRemoved(_ device: IOHIDDevice) {
-        let key = Unmanaged.passUnretained(device).toOpaque()
-        if let tracked = trackedDevices.removeValue(forKey: key) {
-            onBatteryUpdate(tracked.productName, nil)
-            onTransportUpdate(tracked.productName, nil)
-            onExtraButtonsUpdate(tracked.productName, HIDExtraButtonsState())
-            if tracked.productID == 0x6012, isGyroReportingEnabled {
-                onGyroUpdate(tracked.productName, nil)
+        let tracked = trackedDevices.removeValue(forKey: Unmanaged.passUnretained(device).toOpaque())
+        if let registryID = tracked?.registryID ?? ControllerHardware.registryID(of: IOHIDDeviceGetService(device)) {
+            onBatteryUpdate(registryID, nil)
+            onExtraButtonsUpdate(registryID, HIDExtraButtonsState())
+            if tracked?.productID == 0x6012, isGyroReportingEnabled {
+                onGyroUpdate(registryID, nil)
             }
-        } else if let productName = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String {
-            let trimmed = productName.trimmingCharacters(in: .whitespacesAndNewlines)
-            onBatteryUpdate(trimmed, nil)
-            onTransportUpdate(trimmed, nil)
-            onExtraButtonsUpdate(trimmed, HIDExtraButtonsState())
         }
+        onDevicesChanged()
+    }
+
+    /// Bytes 1–6 of the answer are the address, last byte first.
+    private func readAddress(from device: IOHIDDevice, reportID: Int) -> String? {
+        var report = [UInt8](repeating: 0, count: Self.reportBufferSize)
+        var length = report.count
+        guard IOHIDDeviceGetReport(device, kIOHIDReportTypeFeature, reportID, &report, &length) == kIOReturnSuccess, length >= 7 else {
+            return nil
+        }
+        return ControllerHardware.address(from: report[1...6].reversed().map { String(format: "%02x", $0) }.joined())
     }
 
     private func handle8BitDoReport(deviceKey: UnsafeMutableRawPointer, report: UnsafeMutablePointer<UInt8>, length: CFIndex) {
@@ -291,7 +294,7 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
                     return Int16(bitPattern: raw)
                 }
                 onGyroUpdate(
-                    tracked.productName,
+                    tracked.registryID,
                     HIDGyroMotionSample(
                         gyroXDegreesPerSecond: Double(signedLE16(21)) / 16.384,
                         gyroYDegreesPerSecond: Double(signedLE16(23)) / 16.384,
@@ -306,9 +309,8 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
         let b8 = report[8]
         let b9 = report[9]
         let b10 = report[10]
-        let isUltimate2C = tracked.productID == 0x301B || tracked.productID == 0x301C || tracked.productID == 0x310A
         let extras: HIDExtraButtonsState
-        if isUltimate2C {
+        if ControllerHardware.isUltimate2C(tracked.productID) {
             extras = HIDExtraButtonsState(
                 l4: (b8 & 0x04) != 0,
                 r4: (b8 & 0x20) != 0,
@@ -330,7 +332,7 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
 
         if tracked.lastExtras != extras {
             tracked.lastExtras = extras
-            onExtraButtonsUpdate(tracked.productName, extras)
+            onExtraButtonsUpdate(tracked.registryID, extras)
         }
 
         // 2. Battery (byte 14: bit 7 = charging, bits 0..6 = percentage 0..100)
@@ -348,14 +350,10 @@ nonisolated final class HIDBatteryMonitor: @unchecked Sendable {
                 )
                 if tracked.lastStatus != status {
                     tracked.lastStatus = status
-                    onBatteryUpdate(tracked.productName, status)
+                    onBatteryUpdate(tracked.registryID, status)
                 }
             }
         }
-    }
-
-    private func intProperty(_ device: IOHIDDevice, key: String) -> Int? {
-        (IOHIDDeviceGetProperty(device, key as CFString) as? NSNumber)?.intValue
     }
 
     private func readIORegistryBatteryPercent(for device: IOHIDDevice) -> Int? {

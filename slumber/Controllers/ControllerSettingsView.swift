@@ -19,6 +19,11 @@ enum ControllerPickerChoice: Equatable, Hashable, Sendable {
     }
 }
 
+/// The parts of the controller editor that a controller or the arrow keys can move between, top to bottom.
+enum ControllerSettingsArea: Sendable {
+    case controllers, scopes, buttons
+}
+
 /// Visual controller editor inspired by Yuzu: the interactive 3D controller sits in the center with
 /// all buttons arranged around it. Clicking any box (with a mouse or controller) or using
 /// "Detect Button" highlights and focuses the button in 3D and opens the action dropdown.
@@ -26,8 +31,10 @@ struct ControllerSettingsView: View {
     @Bindable var settings: AppSettingsStore
     let gamepadManager: GamepadManager
     let profileStore: ControllerProfileStore
+    let details: ControllerDetailsController
     let customApps: [CustomHubApp]
 
+    @Binding var focusedArea: ControllerSettingsArea
     @Binding var selectedScopeKey: String
     @Binding var focusedButton: MappableControllerButton
     @Binding var pickerButton: MappableControllerButton?
@@ -52,6 +59,8 @@ struct ControllerSettingsView: View {
     @Environment(\.slumberTopSafeInset) private var topSafeInset
 
     private var theme: SlumberTheme { settings.theme }
+    /// The settings on screen: the ones of the controller chosen in the first row.
+    private var profile: ControllerProfile { profileStore.editedProfile }
     private var scopes: [ControllerBindingScope] { ControllerBindingScope.allScopes(customApps: customApps) }
     private var resetBindingsLabel: String {
         switch selectedScopeKey {
@@ -66,7 +75,7 @@ struct ControllerSettingsView: View {
         scopes.first(where: { $0.key == selectedScopeKey }) ?? scopes[0]
     }
     private var highlightedButton: MappableControllerButton? {
-        pickerButton ?? hoveredButton ?? (isCapturingButton ? nil : focusedButton)
+        pickerButton ?? hoveredButton ?? (isCapturingButton || focusedArea != .buttons ? nil : focusedButton)
     }
 
     var body: some View {
@@ -75,6 +84,7 @@ struct ControllerSettingsView: View {
 
             VStack(spacing: 12) {
                 topHeader
+                controllerStrip
                 scopeStrip
                 fixedNavigationHintStrip
                 yuzuCanvas
@@ -94,12 +104,24 @@ struct ControllerSettingsView: View {
                 macroEditorOverlay
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
+
+            if details.isPresented {
+                ControllerDetailsView(details: details, theme: theme)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
         }
         .onAppear {
             gamepadManager.refreshActiveBattery()
             if !scopes.contains(where: { $0.key == selectedScopeKey }) {
                 selectedScopeKey = ControllerBindingScope.globalKey
             }
+        }
+        .onChange(of: gamepadManager.connectedControllers.map(\.profileID), initial: true) { _, connected in
+            // The controller on screen was turned off: show the one in use.
+            guard !connected.isEmpty, !connected.contains(profile.id) else { return }
+            pickerButton = nil
+            closeMacroEditor()
+            profileStore.editedProfileID = profileStore.activeProfileID
         }
         .onChange(of: selectedScopeKey) { _, newScope in
             if !draftMacroAction.isAvailable(inScopeKey: newScope) {
@@ -144,8 +166,7 @@ struct ControllerSettingsView: View {
     // MARK: - Header & Scope Selector
 
     private var topHeader: some View {
-        let isConnected = !gamepadManager.connectedControllers.isEmpty
-        return HStack(spacing: 14) {
+        HStack(spacing: 14) {
             Button(action: onBack) {
                 HStack(spacing: 7) {
                     Image(systemName: "chevron.left")
@@ -162,23 +183,9 @@ struct ControllerSettingsView: View {
             .buttonStyle(.plain)
 
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
-                    Text(tr("Controller Settings", "Configuración de Mandos"))
-                        .font(.system(size: 24, weight: .bold, design: .default))
-                        .foregroundStyle(theme.textPrimary)
-
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(isConnected ? theme.connectedIndicator : theme.disconnectedIndicator)
-                            .frame(width: 7, height: 7)
-                        Text(isConnected ? gamepadManager.activeControllerName : tr("No controller", "Sin mando"))
-                            .font(.system(size: 12, weight: .semibold, design: .default))
-                            .foregroundStyle(theme.textSecondary)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(theme.surfacePill, in: Capsule())
-                }
+                Text(tr("Controller Settings", "Configuración de Mandos"))
+                    .font(.system(size: 24, weight: .bold, design: .default))
+                    .foregroundStyle(theme.textPrimary)
 
                 Text(tr(
                     "Click any button or press \(buttonName(.a)) to assign an action · Choose Detect Button and press it on your controller",
@@ -189,25 +196,6 @@ struct ControllerSettingsView: View {
             }
 
             Spacer()
-
-            if isConnected, let battery = gamepadManager.activeControllerBattery {
-                HStack(spacing: 6) {
-                    Image(systemName: battery.symbolName)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(
-                            battery.isLow
-                                ? theme.disconnectedIndicator
-                                : (battery.isCharging ? theme.connectedIndicator : theme.accentPrimary)
-                        )
-                    Text("\(battery.percentage)%")
-                        .font(.system(size: 12, weight: .bold, design: .monospaced))
-                        .foregroundStyle(theme.textPrimary)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(theme.surfacePill, in: Capsule())
-                .overlay(Capsule().strokeBorder(theme.borderSubtle, lineWidth: 1))
-            }
 
             Button {
                 isCapturingButton.toggle()
@@ -248,28 +236,79 @@ struct ControllerSettingsView: View {
         }
     }
 
-    private var scopeStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                Text(tr("PROFILE:", "PERFIL:"))
-                    .font(.system(size: 10.5, weight: .heavy, design: .default))
-                    .tracking(1.1)
-                    .foregroundStyle(theme.textMuted)
-                    .padding(.trailing, 2)
+    /// Which controller is being edited. Each one has its own settings.
+    private var controllerStrip: some View {
+        let controllers = gamepadManager.connectedControllers
+        return HStack(spacing: 8) {
+            stripTitle(tr("CONTROLLER:", "MANDO:"))
 
-                ForEach(scopes) { scope in
-                    let isSelected = scope.key == selectedScopeKey
-                    let overrideCount = scope.isGlobal ? 0 : (profileStore.activeProfile.perAppBindings[scope.key]?.count ?? 0)
-                    Button {
-                        withAnimation(.easeOut(duration: 0.18)) {
-                            selectedScopeKey = scope.key
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
+            if controllers.isEmpty {
+                stripChip(isSelected: true, isFocused: focusedArea == .controllers, action: {}) {
+                    Image(systemName: "gamecontroller")
+                        .font(.system(size: 11.5, weight: .bold))
+                    Text(tr("\(profile.displayName) (not connected)", "\(profile.displayName) (sin conectar)"))
+                }
+            }
+
+            ForEach(controllers) { controller in
+                let isSelected = controller.profileID == profile.id
+                stripChip(isSelected: isSelected, isFocused: focusedArea == .controllers && isSelected) {
+                    if isSelected { details.open(controller) } else { profileStore.editedProfileID = controller.profileID }
+                } label: {
+                    // On the chosen chip, only its text color can be read in every theme.
+                    Circle()
+                        .fill(isSelected ? theme.activeBadgeForeground : theme.connectedIndicator)
+                        .opacity(controller.id == gamepadManager.activeControllerID ? 1 : 0.35)
+                        .frame(width: 7, height: 7)
+                    Text(controller.name)
+                    if let battery = controller.battery {
+                        Image(systemName: battery.symbolName)
+                            .foregroundStyle(
+                                isSelected ? theme.activeBadgeForeground : (battery.isLow ? theme.disconnectedIndicator : theme.accentPrimary)
+                            )
+                        Text("\(battery.percentage)%")
+                            .monospacedDigit()
+                    } else if controller.isWired {
+                        Image(systemName: "cable.connector")
+                    }
+                    if [.model, .ambiguous].contains(controller.identity.recognition) {
+                        Image(systemName: "questionmark.circle")
+                    }
+                }
+            }
+
+            if let selected = controllers.first(where: { $0.profileID == profile.id }) {
+                Button { details.open(selected) } label: {
+                    Label(tr("Name and details", "Nombre y detalles"), systemImage: "info.circle")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(theme.textSecondary)
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 4)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(2)
+    }
+
+    private var scopeStrip: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    stripTitle("APP:")
+
+                    ForEach(scopes) { scope in
+                        let isSelected = scope.key == selectedScopeKey
+                        let overrideCount = scope.isGlobal ? 0 : (profile.perAppBindings[scope.key]?.count ?? 0)
+                        stripChip(isSelected: isSelected, isFocused: focusedArea == .scopes && isSelected) {
+                            withAnimation(.easeOut(duration: 0.18)) {
+                                selectedScopeKey = scope.key
+                            }
+                        } label: {
                             Image(systemName: scope.systemImage)
                                 .font(.system(size: 11.5, weight: .bold))
                             Text(scope.displayName)
-                                .font(.system(size: 12, weight: .bold, design: .default))
                             if overrideCount > 0 {
                                 Text("\(overrideCount)")
                                     .font(.system(size: 10, weight: .heavy, design: .monospaced))
@@ -282,24 +321,52 @@ struct ControllerSettingsView: View {
                                     )
                             }
                         }
-                        .foregroundStyle(isSelected ? theme.activeBadgeForeground : theme.textPrimary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(isSelected ? theme.activeBadgeBackground : theme.surfacePanel, in: Capsule())
-                        .overlay(Capsule().strokeBorder(isSelected ? Color.clear : theme.borderSubtle, lineWidth: 1))
+                        .id(scope.key)
                     }
-                    .buttonStyle(.plain)
-                }
 
-                Spacer(minLength: 12)
+                    Spacer(minLength: 12)
 
-                if !activeScope.isGlobal {
-                    Text(tr("Dimmed buttons inherit Global settings", "Las casillas tenues heredan los ajustes Globales"))
-                        .font(.system(size: 11.5, weight: .medium, design: .default))
-                        .foregroundStyle(theme.textMuted)
+                    if !activeScope.isGlobal {
+                        Text(tr("Dimmed buttons inherit Global settings", "Las casillas tenues heredan los ajustes Globales"))
+                            .font(.system(size: 11.5, weight: .medium, design: .default))
+                            .foregroundStyle(theme.textMuted)
+                    }
                 }
+                .padding(2)
+            }
+            .onChange(of: selectedScopeKey) { _, scopeKey in
+                withAnimation(.easeOut(duration: 0.18)) { proxy.scrollTo(scopeKey) }
             }
         }
+    }
+
+    private func stripTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 10.5, weight: .heavy, design: .default))
+            .tracking(1.1)
+            .foregroundStyle(theme.textMuted)
+            .padding(.trailing, 2)
+    }
+
+    private func stripChip<Content: View>(
+        isSelected: Bool,
+        isFocused: Bool,
+        action: @escaping () -> Void,
+        @ViewBuilder label: () -> Content
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) { label() }
+                .font(.system(size: 12, weight: .bold, design: .default))
+                .lineLimit(1)
+                .foregroundStyle(isSelected ? theme.activeBadgeForeground : theme.textPrimary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(isSelected ? theme.activeBadgeBackground : theme.surfacePanel, in: Capsule())
+                .overlay(Capsule().strokeBorder(isSelected ? Color.clear : theme.borderSubtle, lineWidth: 1))
+                .padding(3)
+                .overlay(Capsule().strokeBorder(isFocused ? theme.accentPrimary : .clear, lineWidth: 2))
+        }
+        .buttonStyle(.plain)
     }
 
     private var fixedNavigationHintStrip: some View {
@@ -511,7 +578,7 @@ struct ControllerSettingsView: View {
     // MARK: - Macros Card & Creator Modal
 
     private var macrosCard: some View {
-        let scopeMacros = profileStore.activeProfile.customMacros.filter { $0.scopeKey == selectedScopeKey }
+        let scopeMacros = profile.customMacros.filter { $0.scopeKey == selectedScopeKey }
         return VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text(tr("Macros / Combos", "Macros / Combos"))
@@ -605,7 +672,7 @@ struct ControllerSettingsView: View {
     }
 
     private var infuseTrackCombosCard: some View {
-        let scopeMacros = profileStore.activeProfile.customMacros.filter { $0.scopeKey == selectedScopeKey }
+        let scopeMacros = profile.customMacros.filter { $0.scopeKey == selectedScopeKey }
         let otherMacros = scopeMacros.filter { !InfuseTrackComboSlot.isSlotMacro($0) }
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -703,7 +770,7 @@ struct ControllerSettingsView: View {
     }
 
     private func infuseTrackComboRow(_ slot: InfuseTrackComboSlot) -> some View {
-        let macro = profileStore.activeProfile.customMacros.first(where: { $0.id == slot.macroID })
+        let macro = profile.customMacros.first(where: { $0.id == slot.macroID })
         let displayMacro = macro ?? slot.defaultMacro
         let action = macro?.action ?? slot.defaultAction
         return HStack(spacing: 4) {
@@ -748,7 +815,7 @@ struct ControllerSettingsView: View {
     }
 
     private func openInfuseComboEditor(for slot: InfuseTrackComboSlot) {
-        let macro = profileStore.activeProfile.customMacros.first(where: { $0.id == slot.macroID }) ?? slot.defaultMacro
+        let macro = profile.customMacros.first(where: { $0.id == slot.macroID }) ?? slot.defaultMacro
         openEditMacroEditor(macro)
     }
 
@@ -802,7 +869,7 @@ struct ControllerSettingsView: View {
                         Text(editingMacroID == nil ? tr("New Macro / Combo", "Nueva macro / combo") : tr("Edit Macro / Combo", "Editar macro / combo"))
                             .font(.system(size: 20, weight: .bold, design: .default))
                             .foregroundStyle(theme.textPrimary)
-                        Text(tr("Profile: \(activeScope.displayName) · Choose 2 or 3 buttons to press together", "Ámbito: \(activeScope.displayName) · Elige 2 o 3 botones simultáneos"))
+                        Text(tr("\(profile.displayName) · \(activeScope.displayName) · Choose 2 or 3 buttons to press together", "\(profile.displayName) · \(activeScope.displayName) · Elige 2 o 3 botones simultáneos"))
                             .font(.system(size: 12, weight: .medium, design: .default))
                             .foregroundStyle(theme.textSecondary)
                     }
@@ -975,9 +1042,11 @@ struct ControllerSettingsView: View {
     }
 
     private func bindingBox(_ button: MappableControllerButton, compact: Bool = false) -> some View {
-        let resolved = profileStore.activeProfile.resolvedAction(for: button, scopeKey: selectedScopeKey)
-        let isFocused = focusedButton == button || hoveredButton == button
-        let isAssigned = resolved.action != .none
+        let resolved = profile.resolvedAction(for: button, scopeKey: selectedScopeKey)
+        let isFocused = (focusedArea == .buttons && focusedButton == button) || hoveredButton == button
+        let isDetected = profile.device?.buttons.contains(button) ?? true
+        let isAssigned = isDetected && resolved.action != .none
+        let label = isDetected ? resolved.action.shortLabel : tr("Not detected", "No detectado")
         let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
 
         return Button {
@@ -991,7 +1060,7 @@ struct ControllerSettingsView: View {
                             .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
                             .lineLimit(1)
 
-                        Text(resolved.action.shortLabel)
+                        Text(label)
                             .font(.system(size: 10, weight: .semibold, design: .default))
                             .foregroundStyle(
                                 isFocused
@@ -1017,7 +1086,7 @@ struct ControllerSettingsView: View {
                                 Image(systemName: resolved.action.systemImage)
                                     .font(.system(size: 10.5, weight: .bold))
                             }
-                            Text(resolved.action.shortLabel)
+                            Text(label)
                                 .font(.system(size: 11, weight: .bold, design: .default))
                                 .lineLimit(1)
                             Image(systemName: "chevron.up.chevron.down")
@@ -1048,11 +1117,13 @@ struct ControllerSettingsView: View {
                     lineWidth: isFocused ? 1.8 : 1
                 )
             )
+            .opacity(isDetected || isFocused ? 1 : 0.5)
         }
         .buttonStyle(.plain)
         .onHover { hovering in
             if hovering {
                 hoveredButton = button
+                focusedArea = .buttons
                 focusedButton = button
             } else if hoveredButton == button {
                 hoveredButton = nil
@@ -1077,20 +1148,19 @@ struct ControllerSettingsView: View {
     // MARK: - Bottom Bar (Deadzone, Rescue Cursor, Home Capture, Reset, Hints)
 
     private var bottomControlsBar: some View {
-        let profile = profileStore.activeProfile
-        return HStack(spacing: 12) {
+        HStack(spacing: 12) {
             miniSettingPill(
                 icon: "dial.medium.fill",
                 label: tr("Deadzone: \(profile.deadzone.displayName)", "Zona muerta: \(profile.deadzone.displayName)")
             ) {
-                profileStore.cycleActiveDeadzone()
+                profileStore.cycleDeadzone()
             }
 
             miniSettingPill(
                 icon: "cursorarrow.motionlines",
                 label: tr("Pointer: \(profile.rescueCursorSpeed.displayName)", "Puntero: \(profile.rescueCursorSpeed.displayName)")
             ) {
-                profileStore.cycleActiveRescueCursorSpeed()
+                profileStore.cycleRescueCursorSpeed()
             }
 
             miniSettingPill(
@@ -1110,7 +1180,13 @@ struct ControllerSettingsView: View {
             Spacer()
 
             HStack(spacing: 14) {
-                ConsoleKeycapHint(button: .a, label: tr("Assign", "Asignar"), theme: theme, emphasized: true)
+                if focusedArea != .buttons {
+                    ConsoleKeycapHint(key: "← →", label: focusedArea == .scopes ? "App" : tr("Controller", "Mando"), theme: theme)
+                }
+                if focusedArea != .scopes {
+                    let label = focusedArea == .controllers ? tr("Name and details", "Nombre y detalles") : tr("Assign", "Asignar")
+                    ConsoleKeycapHint(button: .a, label: label, theme: theme, emphasized: true)
+                }
                 ConsoleKeycapHint(button: .y, label: tr("Detect", "Detectar"), theme: theme)
                 ConsoleKeycapHint(button: .b, label: tr("Back", "Volver"), theme: theme)
             }
@@ -1144,8 +1220,9 @@ struct ControllerSettingsView: View {
 
     private func openPicker(for button: MappableControllerButton) {
         isCapturingButton = false
+        focusedArea = .buttons
         focusedButton = button
-        let resolved = profileStore.activeProfile.resolvedAction(for: button, scopeKey: selectedScopeKey)
+        let resolved = profile.resolvedAction(for: button, scopeKey: selectedScopeKey)
         if !activeScope.isGlobal && resolved.isInherited {
             pickerSelection = .inheritGlobal
         } else {
@@ -1169,8 +1246,8 @@ struct ControllerSettingsView: View {
     }
 
     private func actionDropdownOverlay(for button: MappableControllerButton) -> some View {
-        let resolved = profileStore.activeProfile.resolvedAction(for: button, scopeKey: selectedScopeKey)
-        let globalAction = profileStore.activeProfile.action(for: button, scopeKey: ControllerBindingScope.globalKey)
+        let resolved = profile.resolvedAction(for: button, scopeKey: selectedScopeKey)
+        let globalAction = profile.action(for: button, scopeKey: ControllerBindingScope.globalKey)
 
         return ZStack {
             Color.black.opacity(0.58)
@@ -1194,7 +1271,7 @@ struct ControllerSettingsView: View {
                         Text(button.displayName)
                             .font(.system(size: 18, weight: .bold, design: .default))
                             .foregroundStyle(theme.textPrimary)
-                        Text(tr("Profile: \(activeScope.displayName)", "Ámbito: \(activeScope.displayName)"))
+                        Text("\(profile.displayName) · \(activeScope.displayName)")
                             .font(.system(size: 12, weight: .medium, design: .default))
                             .foregroundStyle(theme.textSecondary)
                     }

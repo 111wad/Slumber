@@ -129,14 +129,7 @@ extension ContentView {
             }
         }
 
-        profileStore.onActiveProfileChanged = { profile in
-            gamepadManager.applyProfile(profile)
-            accessibilityControl.rescueCursorSpeed = profile.rescueCursorSpeed.pixelsPerTick
-        }
-        gamepadManager.onActiveControllerChanged = { controllerName in
-            profileStore.selectProfile(forControllerName: controllerName)
-        }
-        profileStore.selectProfile(forControllerName: gamepadManager.activeControllerName)
+        configureControllerProfiles()
         accessibilityControl.refreshPermissionStatus()
         launcher.refreshVacuumTubeStatus(accessibilityGranted: accessibilityControl.isAccessibilityGranted)
         macBatteryMonitor.refresh()
@@ -150,6 +143,32 @@ extension ContentView {
         } else if let trigger = packageManager.pendingStartupDetectionTrigger {
             presentDetection(trigger)
         }
+    }
+
+    /// Each controller uses its own settings.
+    private func configureControllerProfiles() {
+        controllerDetails.configure(gamepadManager: gamepadManager, profileStore: profileStore)
+        func applyPointerSpeed() {
+            accessibilityControl.rescueCursorSpeed = profileStore.activeProfile.rescueCursorSpeed.pixelsPerTick
+        }
+        gamepadManager.profilesProvider = { profileStore.resolveProfiles(for: $0) }
+        gamepadManager.onActiveProfileChanged = { profileID in
+            profileStore.activate(profileID)
+            applyPointerSpeed()
+        }
+        profileStore.onProfileChanged = { profile in
+            gamepadManager.applyProfile(profile)
+            applyPointerSpeed()
+        }
+        profileStore.onProfilesImported = { gamepadManager.refreshControllers() }
+        profileStore.onPossibleDuplicate = { profile in
+            showToast(tr(
+                "New controller: \(profile.displayName) · If you already used it, choose which one it is in Controller Settings",
+                "Mando nuevo: \(profile.displayName) · Si ya lo usabas, elige cuál es en Ajustes de Mandos"
+            ))
+        }
+        gamepadManager.refreshControllers()
+        applyPointerSpeed()
     }
 
     /// GitHub release checks: toast when an automatic check finds a new version, and the result of an install restart.
