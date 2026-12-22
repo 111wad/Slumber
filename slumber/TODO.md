@@ -13,6 +13,17 @@
   - **Two identical ones:** turned on one after the other, and both already on when Slumber opens (**?** in the row).
   - **One without an ID:** change USB ports and check that it keeps its settings.
   - **DualSense or DualShock 4:** the same MAC by cable and by Bluetooth.
+- [ ] **Validate on Mac — optional 3D models (2026-12-22):** first push `controller-models/` to `main`, or every download gives a 404. Then, in **Settings → 3D Controller Models**, with the controller and with the keyboard:
+  - Mark two, download them, and cancel halfway once. Without internet, the row says why it failed.
+  - Change colors with ← →: the preview, the button map and the 3D viewer show them, also after opening Slumber again.
+  - Delete one (X or ⌫): the controller drawn in code comes back.
+- [ ] **Validate on Mac — 3D model of the DualSense (2026-12-22):** download it first.
+  - **Without a DualSense:** set **Settings → Button Layout** to PlayStation, with the Xbox or with nothing connected. In the button map and in the 3D viewer, each button gets closer and lights up, in dark and light themes. The 8BitDo keeps the controller drawn in code, because a DualSense has no L4, R4, PL or PR.
+  - **With a DualSense:** it shows up without changing any setting, and pressing the touchpad also gets closer and lights up. The mute button does not: macOS does not report it.
+- [ ] **Validate on Mac — 3D models of the DualShock 4 and the Xbox One (2026-12-22):** download them first.
+  - **With one of them:** it shows up by itself in the button map and in the 3D viewer. Each button gets closer and lights up, in dark and light themes; on the DualShock 4, also the touchpad; on the Xbox One, the D-pad tilts.
+  - **Without them:** with an Xbox Series X|S and **Button Layout** on Automatic, write `"controllers": ["Xbox One", "Xbox Series"]` in `ControllerModels/xbox-one.controller.json` (or `["DualShock 4", "Xbox Series"]` in the other one), run the app, and undo it afterwards.
+  - The Xbox Series X|S and the 8BitDo keep the controller drawn in code, with the same zoom as always.
 - [ ] **Validate on Mac — reorganized code (2026-12-22):** nothing should look or behave differently. With the controller, go through every row of Settings (↑ ↓, and ← → on the ones with a value) and of Packages, then open and close the Quick Menu, App Options and the button map.
 - [ ] **Validate on Mac — closed apps, logo (2026-12-22):** open Infuse from the Hub and close it (L3, and Y in its options): the light goes off and Quit disappears from its options. The logo looks sharp in the Hub, the splash, the guide and app detection, on the MacBook and the TV.
 - [ ] **Validate on Mac — Remove from Hub (2026-12-22):** remove PCSX2 and YouTube from their options, then bring one back with Add a Mac App and the other from its row in Packages, with the controller.
@@ -95,11 +106,13 @@
 - [ ] **Next steps for the guide:** theme selection, pack import, optional menu bar resident mode (`MenuBarExtra`), and an optional "Steam Home behavior" step if users ask for it.
 
 ### Controller Type Detection (Xbox / PlayStation)
-- [ ] **Follow-ups:** the 3D viewer's face-button labels are still drawn as A/B/X/Y on the Xbox-style model (it belongs to the future 3D controller catalog); a **Nintendo** layout (B/A swapped labels, −/+) for Switch Pro-style controllers if users ask for it.
+- [ ] **Follow-ups:** the controller drawn in code still has A/B/X/Y on its buttons, also for a DualSense Edge, whose paddles no 3D model has; a **Nintendo** layout (B/A swapped labels, −/+) for Switch Pro-style controllers if users ask for it.
 
 ### Global System Controls, Remapping & 3D Controller Catalog
 - [ ] **Expand future remappable actions:** add any new user-requested actions (e.g., launch a specific app, mute microphone, night mode, screenshot).
 - [ ] **3D controller database and catalog by brand and colorway (flagship future idea):**
-  - Brands: **DualSense (PS5)**, **DualShock 4**, **Xbox Series S/X**, **8BitDo**, and **GameSir**, including each model, official colorways, and an **advanced 3D model (`.usdz` from Blender/RealityKit)** with named per-button meshes and tintable shell.
+  - Brands: **Xbox Series S/X**, **8BitDo**, and **GameSir**, including each model, official colorways, and an advanced 3D model with named per-button meshes and tintable shell. The DualSense, the DualShock 4 and the Xbox One already have one, with several colors.
+  - **8BitDo Ultimate 2C:** download [the model by isshanmarwah](https://sketchfab.com/3d-models/8bitdo-ultimate-2c-controller-low-poly-ae49e071dc174f008940ed59d1eebb9c) (CC BY 4.0, 29.8 MB) with a Sketchfab account, make its pictures smaller (10 MB at most), name its buttons and write its manifest.
+  - **Xbox Series X|S:** no model may be redistributed so far. Ask an author for permission, or make one.
   - **First-pairing wizard:** the first time Slumber detects a new controller, offer to customize it (pick model + official color). Each controller already has its own saved profile and ID (`ControllerDevice`), so its color and 3D model can be saved there.
 - [ ] **8BitDo Ultimate 2 `Square`/`Star`/`Profile` buttons:** check whether `Square` (`data[9] & 0x80`) is emitted by current firmware over BLE; `Star` (LEDs) and `Profile` remain hardware-internal.

@@ -100,6 +100,6 @@ extension GamepadSnapshot {
     private static let buttons: [WritableKeyPath<GamepadSnapshot, Bool>] = [
         \.dpadUp, \.dpadDown, \.dpadLeft, \.dpadRight, \.buttonA, \.buttonB, \.buttonX, \.buttonY, \.leftShoulder, \.rightShoulder,
         \.leftStickClick, \.rightStickClick, \.buttonMenu, \.buttonOptions, \.buttonHome, \.buttonShare, \.buttonProfile,
-        \.buttonL4, \.buttonR4, \.buttonPL, \.buttonPR,
+        \.buttonL4, \.buttonR4, \.buttonPL, \.buttonPR, \.buttonTouchpad,
     ]
 }

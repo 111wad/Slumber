@@ -1,0 +1,93 @@
+{
+  "id": "xbox-one",
+  "name": "Xbox One",
+  "file": "xbox-one.glb",
+  "version": "1.0.0",
+  "license": "CC BY 4.0",
+  "author": "BatonyRobson",
+  "source": "https://sketchfab.com/3d-models/xbox-one-s-controllergamepad-animated-a62cf7475b7d4ead9fbf1a86e5a2b6a4",
+  "download": "https://raw.githubusercontent.com/111wad/slumber/main/controller-models/xbox-one-1.0.0.glb",
+  "size": 2209420,
+  "sha256": "f77dd3c48c87581b7b1e53eb1df90c10445ae5b1100b25ef12a5cf3ab0ac0bde",
+  "controllers": ["Xbox One"],
+  "buttons": {
+    "a": "button_a",
+    "b": "button_b",
+    "x": "button_x",
+    "y": "button_y",
+    "lb": "button_lb",
+    "rb": "button_rb",
+    "lt": "trigger_left",
+    "rt": "trigger_right",
+    "l3": "stick_left",
+    "r3": "stick_right",
+    "view": "button_view",
+    "menu": "button_menu",
+    "home": "button_xbox",
+    "connect": "button_connect",
+    "dpad": "dpad",
+    "dpadUp": "button_up",
+    "dpadDown": "button_down",
+    "dpadLeft": "button_left",
+    "dpadRight": "button_right"
+  },
+  "colors": [
+    {
+      "id": "white",
+      "name": { "en": "White", "es": "Blanco" },
+      "swatch": "#E8E8E8"
+    },
+    {
+      "id": "black",
+      "name": { "en": "Black", "es": "Negro" },
+      "swatch": "#222326",
+      "materials": {
+        "white": "#222326"
+      },
+      "tints": {
+        "view": "#8A8B8F",
+        "menu": "#8A8B8F"
+      },
+      "light": 2.2
+    },
+    {
+      "id": "red",
+      "name": { "en": "Red", "es": "Rojo" },
+      "swatch": "#B3202C",
+      "materials": {
+        "white": "#B3202C"
+      },
+      "tints": {
+        "view": "#B3202C",
+        "menu": "#B3202C"
+      },
+      "light": 1.5
+    },
+    {
+      "id": "blue",
+      "name": { "en": "Blue", "es": "Azul" },
+      "swatch": "#1F5FB8",
+      "materials": {
+        "white": "#1F5FB8"
+      },
+      "tints": {
+        "view": "#1F5FB8",
+        "menu": "#1F5FB8"
+      },
+      "light": 1.5
+    },
+    {
+      "id": "green",
+      "name": { "en": "Green", "es": "Verde" },
+      "swatch": "#4F7F3A",
+      "materials": {
+        "white": "#4F7F3A"
+      },
+      "tints": {
+        "view": "#4F7F3A",
+        "menu": "#4F7F3A"
+      },
+      "light": 1.5
+    }
+  ]
+}

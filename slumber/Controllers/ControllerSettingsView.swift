@@ -494,6 +494,10 @@ struct ControllerSettingsView: View {
                         theme: theme,
                         cameraPreset: cameraPreset,
                         highlightedButton: highlightedButton,
+                        subject: Gamepad3DSubject(
+                            model: profile.device?.model ?? profile.modelName,
+                            buttons: profile.device?.buttons ?? []
+                        ),
                         onAutoFocusLabelChanged: { label in
                             autoFocusLabel = label
                         }

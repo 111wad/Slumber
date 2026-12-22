@@ -1,0 +1,118 @@
+{
+  "id": "dualsense",
+  "name": "DualSense",
+  "file": "dualsense.glb",
+  "version": "1.0.0",
+  "license": "CC BY 4.0",
+  "author": "Taohid Animation",
+  "source": "https://sketchfab.com/3d-models/ps5-controller-b7bb9c5102a04cb0b1966c6d02bad7d6",
+  "download": "https://raw.githubusercontent.com/111wad/slumber/main/controller-models/dualsense-1.0.0.glb",
+  "size": 5777768,
+  "sha256": "c6c9cacde9fc05863ede44c715027c82a0d8f19303ed183790119e0648443d4b",
+  "controllers": ["DualSense"],
+  "buttons": {
+    "a": "button_cross",
+    "b": "button_circle",
+    "x": "button_square",
+    "y": "button_triangle",
+    "lb": "button_l1",
+    "rb": "button_r1",
+    "lt": "trigger_left",
+    "rt": "trigger_right",
+    "l3": "stick_left",
+    "r3": "stick_right",
+    "view": "button_create",
+    "menu": "button_options",
+    "home": "button_ps",
+    "touchpad": "button_touchpad",
+    "mute": "button_mute",
+    "dpadUp": "button_up",
+    "dpadDown": "button_down",
+    "dpadLeft": "button_left",
+    "dpadRight": "button_right"
+  },
+  "colors": [
+    {
+      "id": "white",
+      "name": { "en": "White", "es": "Blanco" },
+      "swatch": "#F2F2F2"
+    },
+    {
+      "id": "black",
+      "name": { "en": "Black", "es": "Negro" },
+      "swatch": "#1D1E21",
+      "materials": {
+        "front_body": "#1D1E21",
+        "shell_left__front_body": "#1D1E21",
+        "shell_right__front_body": "#1D1E21",
+        "button_touchpad__front_body": "#1D1E21",
+        "shell_back__VRayMtl55": "#17181A",
+        "button_up__Material.002": "#77787D",
+        "button_up__Material.009": "#77787D",
+        "button_up__material_0": "#77787D",
+        "button_down__Material.002": "#77787D",
+        "button_down__Material.009": "#77787D",
+        "button_down__material_0": "#77787D",
+        "button_left__Material.002": "#77787D",
+        "button_left__Material.009": "#77787D",
+        "button_left__material_0": "#77787D",
+        "button_right__Material.002": "#77787D",
+        "button_right__Material.009": "#77787D",
+        "button_right__material_0": "#77787D"
+      },
+      "light": 2.2
+    },
+    {
+      "id": "red",
+      "name": { "en": "Red", "es": "Rojo" },
+      "swatch": "#A5142B",
+      "materials": {
+        "front_body": "#A5142B",
+        "shell_left__front_body": "#A5142B",
+        "shell_right__front_body": "#A5142B",
+        "button_touchpad__front_body": "#A5142B",
+        "shell_back__VRayMtl55": "#7E1022"
+      },
+      "light": 1.5
+    },
+    {
+      "id": "blue",
+      "name": { "en": "Blue", "es": "Azul" },
+      "swatch": "#4F9BD9",
+      "materials": {
+        "front_body": "#4F9BD9",
+        "shell_left__front_body": "#4F9BD9",
+        "shell_right__front_body": "#4F9BD9",
+        "button_touchpad__front_body": "#4F9BD9",
+        "shell_back__VRayMtl55": "#3C7FB8"
+      },
+      "light": 1.2
+    },
+    {
+      "id": "purple",
+      "name": { "en": "Purple", "es": "Morado" },
+      "swatch": "#6A4FB3",
+      "materials": {
+        "front_body": "#6A4FB3",
+        "shell_left__front_body": "#6A4FB3",
+        "shell_right__front_body": "#6A4FB3",
+        "button_touchpad__front_body": "#6A4FB3",
+        "shell_back__VRayMtl55": "#513B8E"
+      },
+      "light": 1.5
+    },
+    {
+      "id": "pink",
+      "name": { "en": "Pink", "es": "Rosa" },
+      "swatch": "#E0447F",
+      "materials": {
+        "front_body": "#E0447F",
+        "shell_left__front_body": "#E0447F",
+        "shell_right__front_body": "#E0447F",
+        "button_touchpad__front_body": "#E0447F",
+        "shell_back__VRayMtl55": "#B93568"
+      },
+      "light": 1.2
+    }
+  ]
+}

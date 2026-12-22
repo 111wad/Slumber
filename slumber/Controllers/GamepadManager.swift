@@ -38,6 +38,8 @@ var buttonProfile = false // Profile (usually hardware on 8BitDo; captured if ex
     var buttonR4 = false
     var buttonPL = false
     var buttonPR = false
+    /// DualSense and DualShock 4. Only the 3D viewer uses it.
+    var buttonTouchpad = false
 }
 
 nonisolated struct ControllerBatteryStatus: Equatable, Sendable {
@@ -1694,7 +1696,8 @@ final class GamepadManager {
             buttonL4: isPressed(.l4, in: input),
             buttonR4: isPressed(.r4, in: input),
             buttonPL: isPressed(.pl, in: input),
-            buttonPR: isPressed(.pr, in: input)
+            buttonPR: isPressed(.pr, in: input),
+            buttonTouchpad: input.buttons[GCButtonElementName(rawValue: GCInputDualShockTouchpadButton)]?.pressedInput.isPressed == true
         )
     }
 

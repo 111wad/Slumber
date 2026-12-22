@@ -7,6 +7,7 @@ extension ContentView {
         appOptionsItem = nil
         controllerDetails.close()
         controllerCopy.close()
+        controllerModels.close()
         settingsFocusedItem = SettingsFocusItem.paletteItem(for: settings.selectedPalette)
         withAnimation(.easeInOut(duration: 0.24)) {
             route = .settings
@@ -25,6 +26,11 @@ extension ContentView {
         withAnimation(.easeInOut(duration: 0.24)) {
             route = .controllerSettings(returnToSettings: returnToSettings)
         }
+    }
+
+    /// The panel of 3D models, over Settings.
+    func openControllerModels() {
+        withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) { controllerModels.open() }
     }
 
     func openPackages(initialFocus: PackagesFocusItem) {
@@ -48,6 +54,7 @@ extension ContentView {
         hideQuickMenuPanel()
         controllerDetails.close()
         controllerCopy.close()
+        controllerModels.close()
         mapperPickerButton = nil
         isMapperCapturingButton = false
         packageManager.cancelPendingInstall()
@@ -61,6 +68,7 @@ extension ContentView {
         appOptionsItem = nil
         controllerDetails.close()
         controllerCopy.close()
+        controllerModels.close()
         quitConfirmSelectedQuit = false
         withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
             isShowingQuitConfirmation = true

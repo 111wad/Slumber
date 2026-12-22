@@ -29,7 +29,11 @@ Swift 5 mode with `MainActor` by default, SwiftUI + AppKit, macOS 27, not sandbo
   `ControllerIdentity` (brand, model and ID of each one), `HIDBatteryMonitor` (8BitDo raw reports), `ControllerProfileStore` (the settings
   of each controller, macros, JSON backup), `ControllerSettingsView` (button map), `ControllerDetailsView` (ID, name, which one it is),
   `ControllerCopy` and `ControllerCopyView` (copy settings from one to another, and its warning),
-  `Gamepad3DView` (SceneKit model), `GamepadRadarView` (full-screen 3D viewer), `ControllerLayout` (Xbox/PlayStation names).
+  `Gamepad3DView` (SceneKit viewer, and the controller drawn in code), `Gamepad3DModelRig` (presses, lights up and frames the buttons
+  of a 3D model), `GamepadRadarView` (full-screen 3D viewer), `ControllerModelStore` and `ControllerModelsView` (downloads, colors and
+  deletion of 3D models), `ControllerLayout` (Xbox/PlayStation names).
+- `ControllerModels/`: the manifests of the 3D models of controllers and the module that reads the models. It uses nothing from the rest. The
+  GLBs are in `controller-models/`, at the root of the repository: the app does not include them, the user downloads them.
 - `Launchers/`: opening apps. `AppLauncherService` (also which app is in front), Steam, Kodi keymap, melonDS settings.
 - `Services/`: `PackageManagerService` (catalog, updates, installs, removals), `AccessibilityControlService` (keys, pointer and
   windows of other apps), `DisplayModeManager` (TV/MacBook, Slumber Screen, mirroring), audio, network, battery, notifications, updates.
@@ -43,6 +47,9 @@ Swift 5 mode with `MainActor` by default, SwiftUI + AppKit, macOS 27, not sandbo
 - **New saved setting:** `AppSettingsStore`, plus the JSON export and import in `ControllerProfileStore`.
 - **New app in Packages:** `ManagedPackageID`, `HubPackageApp`, then in `PackagesView.swift` its `PackagesFocusItem` case, its `packageID`, its
   place in `rows` and its row. A bundled icon also needs `CreditedProject` and `CREDITS.md`.
+- **New 3D model of a controller:** its GLB in `controller-models/` as `<id>-<version>.glb` (a new version is a new file: older copies of Slumber
+  still download the old one), its `<id>.controller.json` in `ControllerModels/` (what goes in it, colors included: `ControllerModelManifest`),
+  and its author in `CREDITS.md`. Settings › Credits reads the manifest.
 
 ## Rules
 

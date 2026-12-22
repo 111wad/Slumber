@@ -117,6 +117,8 @@ extension ContentView {
             withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                 settings.controllerLayout = settings.controllerLayout.next
             }
+        case .openControllerModels:
+            openControllerModels()
         case .restartControllerDetection:
             Task {
                 let restarted = await gamepadManager.restartControllerDetection()

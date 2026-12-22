@@ -12,6 +12,7 @@ enum SettingsFocusItem: Equatable, Hashable, Sendable {
     case requestAccessibility
     case openControllerSettings
     case cycleControllerLayout
+    case openControllerModels
     case restartControllerDetection
     case toggleNotifications
     case chooseInstallDirectory
@@ -40,6 +41,7 @@ enum SettingsFocusItem: Equatable, Hashable, Sendable {
             .requestAccessibility,
             .openControllerSettings,
             .cycleControllerLayout,
+            .openControllerModels,
             .restartControllerDetection,
             .toggleNotifications,
             .chooseInstallDirectory,
@@ -61,11 +63,13 @@ struct SettingsView: View {
     let profileStore: ControllerProfileStore
     let packageManager: PackageManagerService
     let updateService: SlumberUpdateService
+    let models: ControllerModelsController
     let isFullScreen: Bool
     let toastMessage: String?
     @Binding var focusedItem: SettingsFocusItem
     let onToggleFullScreen: () -> Void
     let onOpenControllerSettings: () -> Void
+    let onOpenControllerModels: () -> Void
     let onShowToast: (String) -> Void
     let onBack: () -> Void
     @Environment(\.slumberTopSafeInset) private var topSafeInset
@@ -123,6 +127,12 @@ struct SettingsView: View {
                 footerBar
                     .padding(.horizontal, 52)
                     .padding(.bottom, 24)
+            }
+
+            if models.isPresented {
+                ControllerModelsView(models: models, theme: theme)
+                    .zIndex(20)
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
             }
         }
         .onAppear {
@@ -652,6 +662,19 @@ struct SettingsView: View {
                 SlumberHairlineDivider(theme: theme)
 
                 settingsRow(
+                    title: tr("3D Controller Models", "Modelos 3D de mandos"),
+                    subtitle: controllerModelsSubtitle,
+                    systemImage: "rotate.3d",
+                    focusTarget: .openControllerModels,
+                    action: onOpenControllerModels
+                ) {
+                    actionCapsule(title: tr("Choose", "Elegir"), isFocused: focusedItem == .openControllerModels)
+                }
+                .id(SettingsFocusItem.openControllerModels)
+
+                SlumberHairlineDivider(theme: theme)
+
+                settingsRow(
                     title: tr("Restart Controller Detection", "Reiniciar detección del mando"),
                     subtitle: tr(
                         "Restarts Slumber's GameController callbacks, HID monitor, and a short wireless discovery.",
@@ -699,6 +722,15 @@ struct SettingsView: View {
             .padding(6)
             .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)
         }
+    }
+
+    private var controllerModelsSubtitle: String {
+        let store = models.store
+        if store.isDownloading { return tr("Downloading…", "Descargando…") }
+        let names = store.catalog.map(\.name).joined(separator: ", ")
+        guard !store.downloadedIDs.isEmpty else { return tr("Optional downloads: \(names)", "Descargas opcionales: \(names)") }
+        let (count, total, size) = (store.downloadedIDs.count, store.catalog.count, ControllerModelStore.sizeText(store.downloadedSize))
+        return tr("\(count) of \(total) downloaded · \(size)", "\(count) de \(total) descargados · \(size)")
     }
 
     /// "Automatic · DualSense detected: ✕ ○ □ △, L1/R1…" — shows the labels in use right in the row.
@@ -950,14 +982,14 @@ struct SettingsView: View {
                 ForEach(CreditedProject.all) { project in
                     let focusTarget = SettingsFocusItem.credit(project.id)
                     settingsRow(
-                        title: project.name,
+                        title: project.title,
                         subtitle: "\(project.author) · \(project.license)",
-                        systemImage: "shippingbox.fill",
-                        iconImage: project.packageID.bundledIcon,
+                        systemImage: project.systemImage,
+                        iconImage: project.packageID?.bundledIcon,
                         focusTarget: focusTarget,
                         action: { NSWorkspace.shared.open(project.url) }
                     ) {
-                        actionCapsule(title: "GitHub", isFocused: focusedItem == focusTarget)
+                        actionCapsule(title: project.site, isFocused: focusedItem == focusTarget)
                     }
                     .id(focusTarget)
                 }
@@ -967,8 +999,8 @@ struct SettingsView: View {
 
             Text(
                 tr(
-                    "Thanks to everyone behind these projects. All names and logos belong to their owners, and are used only to identify each app. Slumber is not affiliated with any of them.",
-                    "Gracias a quienes hacen estos proyectos. Todos los nombres y logos son de sus dueños y solo se usan para identificar cada app. Slumber no está afiliado a ninguno."
+                    "Thanks to everyone behind these projects. All names and logos belong to their owners, and are used only to identify each app and controller. Slumber is not affiliated with any of them.",
+                    "Gracias a quienes hacen estos proyectos. Todos los nombres y logos son de sus dueños y solo se usan para identificar cada app y cada mando. Slumber no está afiliado a ninguno."
                 )
             )
             .font(.system(size: 12.5, weight: .medium))

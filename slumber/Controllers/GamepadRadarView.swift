@@ -38,6 +38,10 @@ struct GamepadRadarView: View {
                         snapshot: manager.state,
                         theme: theme,
                         cameraPreset: cameraPreset,
+                        subject: Gamepad3DSubject(
+                            model: manager.activeController?.identity.model,
+                            buttons: manager.activeController?.identity.buttons ?? []
+                        ),
                         onAutoFocusLabelChanged: { label in
                             withAnimation(.easeOut(duration: 0.18)) {
                                 autoFocusLabel = label

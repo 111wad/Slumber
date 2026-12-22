@@ -149,6 +149,10 @@ extension ContentView {
     private func configureControllerProfiles() {
         controllerDetails.configure(gamepadManager: gamepadManager, profileStore: profileStore)
         controllerCopy.configure(gamepadManager: gamepadManager, profileStore: profileStore, onCopied: showToast)
+        controllerModels.store.onDownloaded = { models in
+            let names = models.map(\.name).joined(separator: ", ")
+            showToast(tr("3D models downloaded: \(names)", "Modelos 3D descargados: \(names)"))
+        }
         func applyPointerSpeed() {
             accessibilityControl.rescueCursorSpeed = profileStore.activeProfile.rescueCursorSpeed.pixelsPerTick
         }

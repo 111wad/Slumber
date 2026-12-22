@@ -1013,6 +1013,8 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
     var customApps: [CustomHubApp]
     var controllerProfiles: [ControllerProfile]
     var customCovers: [String: HubCoverBackupRecord]? = nil
+    /// `nil` in backups from before the 3D models had colors.
+    var controllerModelColors: [String: String]? = nil
 
     init(
         schemaVersion: Int = 5,
@@ -1039,7 +1041,8 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         activeProfileID: String? = nil,
         customApps: [CustomHubApp],
         controllerProfiles: [ControllerProfile],
-        customCovers: [String: HubCoverBackupRecord]? = nil
+        customCovers: [String: HubCoverBackupRecord]? = nil,
+        controllerModelColors: [String: String]? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.exportedByAppVersion = exportedByAppVersion
@@ -1066,6 +1069,7 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.customApps = customApps
         self.controllerProfiles = controllerProfiles
         self.customCovers = customCovers
+        self.controllerModelColors = controllerModelColors
     }
 
     init(from decoder: Decoder) throws {
@@ -1095,6 +1099,7 @@ struct SlumberCloudConfigDocument: Codable, Sendable {
         self.customApps = try c.decodeIfPresent([CustomHubApp].self, forKey: .customApps) ?? []
         self.controllerProfiles = try c.decodeIfPresent([ControllerProfile].self, forKey: .controllerProfiles) ?? []
         self.customCovers = try c.decodeIfPresent([String: HubCoverBackupRecord].self, forKey: .customCovers)
+        self.controllerModelColors = try c.decodeIfPresent([String: String].self, forKey: .controllerModelColors)
     }
 }
 
@@ -1432,7 +1437,8 @@ final class ControllerProfileStore {
             activeProfileID: activeProfileID,
             customApps: customApps,
             controllerProfiles: profiles,
-            customCovers: exportedCovers.isEmpty ? nil : exportedCovers
+            customCovers: exportedCovers.isEmpty ? nil : exportedCovers,
+            controllerModelColors: ControllerModelStore.shared.colorIDs
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -1506,6 +1512,8 @@ final class ControllerProfileStore {
                 settings.customPackageInstallDirectoryPath = installDir
                 packageManager.customInstallDirectoryPath = settings.customPackageInstallDirectoryPath
             }
+
+            if let colors = doc.controllerModelColors { ControllerModelStore.shared.importColors(colors) }
 
             importProfiles(doc.controllerProfiles, schemaVersion: doc.schemaVersion)
 

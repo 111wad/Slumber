@@ -59,6 +59,7 @@ struct ContentView: View {
     // State for the Yuzu-style editor (Controller Settings)
     @State var controllerDetails = ControllerDetailsController()
     @State var controllerCopy = ControllerCopyController()
+    @State var controllerModels = ControllerModelsController()
     @State var mapperFocusedArea: ControllerSettingsArea = .buttons
     @State var mapperScopeKey: String = ControllerBindingScope.globalKey
     @State var mapperFocusedButton: MappableControllerButton = .l3
@@ -165,11 +166,13 @@ struct ContentView: View {
                     profileStore: profileStore,
                     packageManager: packageManager,
                     updateService: updateService,
+                    models: controllerModels,
                     isFullScreen: windowController.isFullScreen,
                     toastMessage: toastMessage,
                     focusedItem: $settingsFocusedItem,
                     onToggleFullScreen: { windowController.toggleFullScreen() },
                     onOpenControllerSettings: { openControllerSettings(returnToSettings: true) },
+                    onOpenControllerModels: openControllerModels,
                     onShowToast: showToast,
                     onBack: returnToHub
                 )
@@ -478,6 +481,10 @@ struct ContentView: View {
         .onKeyPress(.return) { handleKey { handleConfirm() } }
         .onKeyPress(.space) { handleKey { handleConfirm() } }
         .onKeyPress(.delete) {
+            if controllerModels.isPresented {
+                controllerModels.handle(.secondary)
+                return .handled
+            }
             guard route == .packages, !onboarding.isPresented else { return .ignored }
             removeFocusedPackage()
             return .handled
@@ -495,6 +502,10 @@ struct ContentView: View {
                 windowController.toggleFullScreen()
                 return .handled
             case "x":
+                if controllerModels.isPresented {
+                    controllerModels.handle(.secondary)
+                    return .handled
+                }
                 if route == .hub && appOptionsItem == nil {
                     quickSwitchPalette()
                     return .handled

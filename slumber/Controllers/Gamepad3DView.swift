@@ -48,6 +48,8 @@ struct Gamepad3DSceneView: NSViewRepresentable {
     let theme: SlumberTheme
     let cameraPreset: Gamepad3DCameraPreset
     var highlightedButton: MappableControllerButton? = nil
+    /// To show its own 3D model, if there is one.
+    let subject: Gamepad3DSubject?
     let onAutoFocusLabelChanged: (String?) -> Void
 
     func makeCoordinator() -> Gamepad3DCoordinator {
@@ -64,6 +66,7 @@ struct Gamepad3DSceneView: NSViewRepresentable {
         view.pointOfView = context.coordinator.cameraNode
         view.allowsCameraControl = (cameraPreset == .freeOrbit)
 
+        context.coordinator.show(subject)
         context.coordinator.applyTheme(theme)
         context.coordinator.applyCameraPreset(cameraPreset, animated: false)
         context.coordinator.update(snapshot: snapshot, theme: theme)
@@ -80,6 +83,7 @@ struct Gamepad3DSceneView: NSViewRepresentable {
         }
 
         context.coordinator.onAutoFocusLabelChanged = onAutoFocusLabelChanged
+        context.coordinator.showIfNeeded(subject)
         context.coordinator.applyThemeIfNeeded(theme)
         context.coordinator.applyCameraPresetIfNeeded(cameraPreset)
         context.coordinator.update(snapshot: snapshot, theme: theme, highlightedButton: highlightedButton)
@@ -87,6 +91,7 @@ struct Gamepad3DSceneView: NSViewRepresentable {
 }
 
 private struct CameraFocusPose: Equatable {
+    let part: Gamepad3DPart
     let cameraPosition: SCNVector3
     let presetAngles: SCNVector3
     let label: String?
@@ -112,12 +117,19 @@ final class Gamepad3DCoordinator {
     private let floatNode = SCNNode()
     private let presetNode = SCNNode()
     private let rigNode = SCNNode()
+    /// The controller drawn in code, for the ones without a model.
+    private let builtInNode = SCNNode()
+    private var modelRig: Gamepad3DModelRig?
+    private var modelTask: Task<Void, Never>?
+    private var subject: Gamepad3DSubject?
 
     private var appliedPalette: SlumberPalette?
     private var appliedPreset: Gamepad3DCameraPreset?
     private var currentAutoFocusPose: CameraFocusPose?
     private var resetFocusTask: Task<Void, Never>?
     private var reportedFocusLabel: String?
+    /// What is on screen: the controller as it is now, plus the button chosen in the map.
+    private var shownSnapshot = GamepadSnapshot()
 
     // PBR materials updated to match the active palette
     private let shellMaterial = SCNMaterial()
@@ -148,11 +160,14 @@ final class Gamepad3DCoordinator {
 
     private let rimLight = SCNLight()
     private let keyLight = SCNLight()
+    private let fillLight = SCNLight()
+    private let ambientLight = SCNLight()
 
     private var activeEmitColor = NSColor(srgbRed: 0.78, green: 0.76, blue: 0.64, alpha: 1)
     private var secondaryEmitColor = NSColor(srgbRed: 0.58, green: 0.59, blue: 0.48, alpha: 1)
 
     private static let neutralCameraPosition = SCNVector3(0, 0.04, 5.75)
+    private static let neutralAngles = SCNVector3(-0.15, 0.0, 0.0)
 
     init(onAutoFocusLabelChanged: @escaping (String?) -> Void) {
         self.onAutoFocusLabelChanged = onAutoFocusLabelChanged
@@ -199,7 +214,6 @@ final class Gamepad3DCoordinator {
 
         // Soft main studio light (upper-left)
         keyLight.type = .directional
-        keyLight.intensity = 1080
         keyLight.color = NSColor(srgbRed: 1.0, green: 0.98, blue: 0.96, alpha: 1)
         let keyNode = SCNNode()
         keyNode.light = keyLight
@@ -208,16 +222,13 @@ final class Gamepad3DCoordinator {
 
         // Rear rim light (active palette tint)
         rimLight.type = .omni
-        rimLight.intensity = 820
         let rimNode = SCNNode()
         rimNode.light = rimLight
         rimNode.position = SCNVector3(3.2, 2.3, -2.8)
         scene.rootNode.addChildNode(rimNode)
 
         // Lower-left fill light to define the grips
-        let fillLight = SCNLight()
         fillLight.type = .omni
-        fillLight.intensity = 420
         fillLight.color = NSColor(srgbRed: 0.88, green: 0.92, blue: 1.0, alpha: 1)
         let fillNode = SCNNode()
         fillNode.light = fillLight
@@ -225,17 +236,67 @@ final class Gamepad3DCoordinator {
         scene.rootNode.addChildNode(fillNode)
 
         // Balanced ambient light to keep the back easy to see when rotating
-        let ambient = SCNLight()
-        ambient.type = .ambient
-        ambient.intensity = 310
-        ambient.color = NSColor(white: 0.88, alpha: 1)
+        ambientLight.type = .ambient
+        ambientLight.color = NSColor(white: 0.88, alpha: 1)
         let ambientNode = SCNNode()
-        ambientNode.light = ambient
+        ambientNode.light = ambientLight
         scene.rootNode.addChildNode(ambientNode)
 
         scene.rootNode.addChildNode(floatNode)
         floatNode.addChildNode(presetNode)
         presetNode.addChildNode(rigNode)
+        rigNode.addChildNode(builtInNode)
+        // Until it is known whether the controller has a model.
+        builtInNode.isHidden = true
+        applyLights()
+    }
+
+    /// A model comes in its real colors. With the light the built-in controller needs, white plastic would have no shape, so a model says how
+    /// much it needs.
+    private func applyLights() {
+        let model = modelRig?.neededLight
+        keyLight.intensity = model.map { 310 * $0 } ?? 1080
+        rimLight.intensity = model.map { 300 * $0 } ?? 820
+        fillLight.intensity = model.map { 45 * $0 } ?? 420
+        ambientLight.intensity = model.map { 110 * $0 } ?? 310
+    }
+
+    // MARK: - Model of the Controller
+
+    func showIfNeeded(_ newSubject: Gamepad3DSubject?) {
+        guard subject != newSubject else { return }
+        show(newSubject)
+    }
+
+    /// Shows the model of a controller, or the built-in one if there is none or it cannot be used. Until that is known, what was on
+    /// screen stays.
+    func show(_ newSubject: Gamepad3DSubject?) {
+        subject = newSubject
+        modelTask?.cancel()
+        guard let newSubject else { return use(nil) }
+        modelTask = Task { [weak self] in
+            var model: ControllerModel?
+            do {
+                model = try await ControllerModelLibrary.shared.model(
+                    for: newSubject.name, with: newSubject.extraButtons, color: newSubject.color
+                )
+            } catch {
+                SlumberLog.write("Showing the built-in controller, without the 3D model of \(newSubject.name): \(error.localizedDescription)")
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.use(model.map(Gamepad3DModelRig.init))
+        }
+    }
+
+    private func use(_ rig: Gamepad3DModelRig?) {
+        modelRig?.node.removeFromParentNode()
+        modelRig = rig
+        builtInNode.isHidden = rig != nil
+        if let rig { rigNode.addChildNode(rig.node) }
+        applyLights()
+        // A button may already be pressed, and it is somewhere else now.
+        currentAutoFocusPose = nil
+        draw(shownSnapshot)
     }
 
     // MARK: - Sculpted Seamless Controller Silhouette
@@ -326,7 +387,7 @@ final class Gamepad3DCoordinator {
         frontShell.materials = [shellMaterial]
         let frontShellNode = SCNNode(geometry: frontShell)
         frontShellNode.position = SCNVector3(0, 0, 0.06)
-        rigNode.addChildNode(frontShellNode)
+        builtInNode.addChildNode(frontShellNode)
 
         // Slightly deeper two-tone rear shell (ergonomic grip)
         let backShell = SCNShape(path: silhouette, extrusionDepth: 0.34)
@@ -336,20 +397,20 @@ final class Gamepad3DCoordinator {
         let backShellNode = SCNNode(geometry: backShell)
         backShellNode.position = SCNVector3(0, -0.01, -0.14)
         backShellNode.scale = SCNVector3(0.985, 0.985, 1.0)
-        rigNode.addChildNode(backShellNode)
+        builtInNode.addChildNode(backShellNode)
 
         // Metallic top detail / centered USB-C port
         let topStrip = SCNBox(width: 0.92, height: 0.06, length: 0.18, chamferRadius: 0.025)
         topStrip.materials = [accentTrimMaterial]
         let topStripNode = SCNNode(geometry: topStrip)
         topStripNode.position = SCNVector3(0, 0.91, -0.02)
-        rigNode.addChildNode(topStripNode)
+        builtInNode.addChildNode(topStripNode)
 
         let usbPort = SCNBox(width: 0.22, height: 0.045, length: 0.08, chamferRadius: 0.02)
         usbPort.materials = [stickWellMaterial]
         let usbNode = SCNNode(geometry: usbPort)
         usbNode.position = SCNVector3(0, 0.93, -0.02)
-        rigNode.addChildNode(usbNode)
+        builtInNode.addChildNode(usbNode)
 
         // 3 profile micro-LEDs at the lower center (as on the 8BitDo Ultimate 2)
         for index in 0..<3 {
@@ -357,7 +418,7 @@ final class Gamepad3DCoordinator {
             dot.materials = [index == 0 ? ledDotMaterial : stickWellMaterial]
             let dotNode = SCNNode(geometry: dot)
             dotNode.position = SCNVector3(0, -0.15 - CGFloat(index) * 0.085, 0.21)
-            rigNode.addChildNode(dotNode)
+            builtInNode.addChildNode(dotNode)
         }
 
         // 2. Asymmetrical sticks with dark wells and luminous Fire Rings
@@ -459,7 +520,7 @@ final class Gamepad3DCoordinator {
         let wellNode = SCNNode(geometry: well)
         wellNode.position = SCNVector3(position.x, position.y, position.z - 0.01)
         wellNode.eulerAngles = SCNVector3(CGFloat.pi / 2, 0, 0)
-        rigNode.addChildNode(wellNode)
+        builtInNode.addChildNode(wellNode)
 
         // Luminous Fire Ring around the edge
         let ring = SCNTorus(ringRadius: 0.265, pipeRadius: 0.024)
@@ -467,10 +528,10 @@ final class Gamepad3DCoordinator {
         let ringNode = SCNNode(geometry: ring)
         ringNode.position = SCNVector3(position.x, position.y, position.z + 0.005)
         ringNode.eulerAngles = SCNVector3(CGFloat.pi / 2, 0, 0)
-        rigNode.addChildNode(ringNode)
+        builtInNode.addChildNode(ringNode)
 
         pivot.position = position
-        rigNode.addChildNode(pivot)
+        builtInNode.addChildNode(pivot)
 
         let stem = SCNCylinder(radius: 0.088, height: 0.20)
         stem.materials = [backShellMaterial]
@@ -500,10 +561,10 @@ final class Gamepad3DCoordinator {
         let basePlateNode = SCNNode(geometry: basePlate)
         basePlateNode.position = SCNVector3(position.x, position.y, position.z - 0.01)
         basePlateNode.eulerAngles = SCNVector3(CGFloat.pi / 2, 0, 0)
-        rigNode.addChildNode(basePlateNode)
+        builtInNode.addChildNode(basePlateNode)
 
         dpadPivot.position = position
-        rigNode.addChildNode(dpadPivot)
+        builtInNode.addChildNode(dpadPivot)
 
         let centerHub = SCNCylinder(radius: 0.115, height: 0.09)
         centerHub.materials = [idleButtonMaterial]
@@ -536,7 +597,7 @@ final class Gamepad3DCoordinator {
         material.metalness.contents = 0.22
 
         pivot.position = SCNVector3(x, 0.80, -0.26)
-        rigNode.addChildNode(pivot)
+        builtInNode.addChildNode(pivot)
 
         let blade = SCNBox(width: 0.54, height: 0.38, length: 0.16, chamferRadius: 0.065)
         blade.materials = [material]
@@ -570,7 +631,7 @@ final class Gamepad3DCoordinator {
         textNode.eulerAngles = SCNVector3(-CGFloat.pi / 2, 0, 0)
         node.addChildNode(textNode)
 
-        rigNode.addChildNode(node)
+        builtInNode.addChildNode(node)
         buttonNodes[key] = (node: node, basePos: position, pressDelta: SCNVector3(0, 0, -0.05), material: mat)
     }
 
@@ -587,7 +648,7 @@ final class Gamepad3DCoordinator {
         let node = SCNNode(geometry: box)
         node.position = position
         node.eulerAngles = eulerAngles
-        rigNode.addChildNode(node)
+        builtInNode.addChildNode(node)
         buttonNodes[key] = (node: node, basePos: position, pressDelta: pressDelta, material: mat)
     }
 
@@ -693,7 +754,7 @@ final class Gamepad3DCoordinator {
 
         let targetAngles: SCNVector3 = switch preset {
         case .autoFocus, .front, .freeOrbit:
-            SCNVector3(-0.15, 0.0, 0.0)
+            Self.neutralAngles
         case .topShoulders:
             SCNVector3(0.92, 0.0, 0.0)
         case .rearPaddles:
@@ -709,8 +770,11 @@ final class Gamepad3DCoordinator {
     }
 
     func update(snapshot: GamepadSnapshot, theme: SlumberTheme, highlightedButton: MappableControllerButton? = nil) {
-        let visualSnapshot = Self.applyingHighlight(highlightedButton, to: snapshot)
+        shownSnapshot = Self.applyingHighlight(highlightedButton, to: snapshot)
+        draw(shownSnapshot)
+    }
 
+    private func draw(_ visualSnapshot: GamepadSnapshot) {
         // 1. Auto-zoom and dynamic focus without issuing commands when pressing any button or selecting it on the map
         if appliedPreset == .autoFocus {
             updateAutoFocusCamera(for: visualSnapshot)
@@ -728,6 +792,21 @@ final class Gamepad3DCoordinator {
             rigNode.eulerAngles = SCNVector3Zero
         }
 
+        if let modelRig {
+            modelRig.update(visualSnapshot, glow: modelGlowColor)
+        } else {
+            drawBuiltIn(visualSnapshot)
+        }
+        SCNTransaction.commit()
+    }
+
+    /// The color of the theme, strong enough to be told apart from white plastic: some themes have an almost white one.
+    private var modelGlowColor: NSColor {
+        guard let color = activeEmitColor.usingColorSpace(.sRGB) else { return activeEmitColor }
+        return NSColor(hue: color.hueComponent, saturation: max(0.72, color.saturationComponent), brightness: 1, alpha: 1)
+    }
+
+    private func drawBuiltIn(_ visualSnapshot: GamepadSnapshot) {
         // 3D sticks + Fire Rings
         updateStick(
             pivot: leftStickPivot,
@@ -777,8 +856,6 @@ final class Gamepad3DCoordinator {
         leftTriggerMaterial.emission.contents = activeEmitColor.withAlphaComponent(CGFloat(visualSnapshot.leftTrigger) * 0.95)
         rightTriggerPivot.eulerAngles = SCNVector3(CGFloat(visualSnapshot.rightTrigger) * 0.44, 0, 0)
         rightTriggerMaterial.emission.contents = activeEmitColor.withAlphaComponent(CGFloat(visualSnapshot.rightTrigger) * 0.95)
-
-        SCNTransaction.commit()
     }
 
     private static func applyingHighlight(_ button: MappableControllerButton?, to base: GamepadSnapshot) -> GamepadSnapshot {
@@ -808,7 +885,7 @@ final class Gamepad3DCoordinator {
     }
 
     private func updateAutoFocusCamera(for snapshot: GamepadSnapshot) {
-        if let target = resolveFocusPose(for: snapshot) {
+        if let target = focusPose(for: snapshot) {
             resetFocusTask?.cancel()
             resetFocusTask = nil
             if currentAutoFocusPose != target {
@@ -832,7 +909,7 @@ final class Gamepad3DCoordinator {
                 SCNTransaction.animationDuration = 0.52
                 SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                 self.cameraNode.position = Self.neutralCameraPosition
-                self.presetNode.eulerAngles = SCNVector3(-0.15, 0.0, 0.0)
+                self.presetNode.eulerAngles = Self.neutralAngles
                 SCNTransaction.commit()
             }
         }
@@ -847,10 +924,25 @@ final class Gamepad3DCoordinator {
         }
     }
 
+    /// `resolveFocusPose` knows where the buttons of the built-in controller are. A model gives the place of its own.
+    private func focusPose(for snapshot: GamepadSnapshot) -> CameraFocusPose? {
+        let pose = resolveFocusPose(for: snapshot)
+        guard let pose, let modelRig else { return pose }
+        let place = modelRig.closeUp(of: pose.part) ?? (Self.neutralCameraPosition, Self.neutralAngles)
+        return CameraFocusPose(part: pose.part, cameraPosition: place.camera, presetAngles: place.angles, label: pose.label)
+    }
+
+    /// The built-in controller has the Xbox letters drawn on it. A model has its own, so its buttons are called like in the rest of Slumber.
+    private func faceLabel(_ button: ControllerButton, _ letter: String) -> String {
+        let name = modelRig == nil ? letter : buttonName(button)
+        return tr("Button \(name)", "Botón \(name)")
+    }
+
     private func resolveFocusPose(for s: GamepadSnapshot) -> CameraFocusPose? {
         // Rear paddles -> automatically rotate to the back with a slight zoom
         if s.buttonPL {
             return CameraFocusPose(
+                part: .pl,
                 cameraPosition: SCNVector3(0.45, -0.20, 4.45),
                 presetAngles: SCNVector3(0.14, CGFloat.pi - 0.14, 0),
                 label: tr("Rear Paddle PL", "Palanca trasera PL")
@@ -858,6 +950,7 @@ final class Gamepad3DCoordinator {
         }
         if s.buttonPR {
             return CameraFocusPose(
+                part: .pr,
                 cameraPosition: SCNVector3(-0.45, -0.20, 4.45),
                 presetAngles: SCNVector3(0.14, CGFloat.pi + 0.14, 0),
                 label: tr("Rear Paddle PR", "Palanca trasera PR")
@@ -867,6 +960,7 @@ final class Gamepad3DCoordinator {
         // Top buttons and triggers -> tilt forward and focus on the top edge
         if s.buttonL4 {
             return CameraFocusPose(
+                part: .l4,
                 cameraPosition: SCNVector3(-0.34, 0.38, 4.35),
                 presetAngles: SCNVector3(0.84, 0.12, 0),
                 label: tr("Top Bumper L4", "Botón superior L4")
@@ -874,6 +968,7 @@ final class Gamepad3DCoordinator {
         }
         if s.buttonR4 {
             return CameraFocusPose(
+                part: .r4,
                 cameraPosition: SCNVector3(0.34, 0.38, 4.35),
                 presetAngles: SCNVector3(0.84, -0.12, 0),
                 label: tr("Top Bumper R4", "Botón superior R4")
@@ -881,6 +976,7 @@ final class Gamepad3DCoordinator {
         }
         if s.leftShoulder {
             return CameraFocusPose(
+                part: .lb,
                 cameraPosition: SCNVector3(-0.62, 0.38, 4.35),
                 presetAngles: SCNVector3(0.80, 0.18, 0),
                 label: tr("Button \(buttonName(.lb))", "Botón \(buttonName(.lb))")
@@ -888,6 +984,7 @@ final class Gamepad3DCoordinator {
         }
         if s.rightShoulder {
             return CameraFocusPose(
+                part: .rb,
                 cameraPosition: SCNVector3(0.62, 0.38, 4.35),
                 presetAngles: SCNVector3(0.80, -0.18, 0),
                 label: tr("Button \(buttonName(.rb))", "Botón \(buttonName(.rb))")
@@ -895,6 +992,7 @@ final class Gamepad3DCoordinator {
         }
         if s.leftTrigger > 0.14 {
             return CameraFocusPose(
+                part: .lt,
                 cameraPosition: SCNVector3(-0.62, 0.34, 4.45),
                 presetAngles: SCNVector3(1.05, 0.22, 0),
                 label: tr("Trigger \(buttonName(.lt)) (\(Int(s.leftTrigger * 100))%)", "Gatillo \(buttonName(.lt)) (\(Int(s.leftTrigger * 100))%)")
@@ -902,6 +1000,7 @@ final class Gamepad3DCoordinator {
         }
         if s.rightTrigger > 0.14 {
             return CameraFocusPose(
+                part: .rt,
                 cameraPosition: SCNVector3(0.62, 0.34, 4.45),
                 presetAngles: SCNVector3(1.05, -0.22, 0),
                 label: tr("Trigger \(buttonName(.rt)) (\(Int(s.rightTrigger * 100))%)", "Gatillo \(buttonName(.rt)) (\(Int(s.rightTrigger * 100))%)")
@@ -911,43 +1010,49 @@ final class Gamepad3DCoordinator {
         // Face buttons A / B / X / Y -> gentle zoom toward the right side
         if s.buttonY {
             return CameraFocusPose(
+                part: .y,
                 cameraPosition: SCNVector3(0.62, 0.32, 4.30),
                 presetAngles: SCNVector3(-0.14, -0.18, 0),
-                label: tr("Button Y", "Botón Y")
+                label: faceLabel(.y, "Y")
             )
         }
         if s.buttonB {
             return CameraFocusPose(
+                part: .b,
                 cameraPosition: SCNVector3(0.76, 0.18, 4.30),
                 presetAngles: SCNVector3(-0.14, -0.22, 0),
-                label: tr("Button B", "Botón B")
+                label: faceLabel(.b, "B")
             )
         }
         if s.buttonA {
             return CameraFocusPose(
+                part: .a,
                 cameraPosition: SCNVector3(0.62, 0.02, 4.30),
                 presetAngles: SCNVector3(-0.12, -0.18, 0),
-                label: tr("Button A", "Botón A")
+                label: faceLabel(.a, "A")
             )
         }
         if s.buttonX {
             return CameraFocusPose(
+                part: .x,
                 cameraPosition: SCNVector3(0.46, 0.18, 4.30),
                 presetAngles: SCNVector3(-0.14, -0.14, 0),
-                label: tr("Button X", "Botón X")
+                label: faceLabel(.x, "X")
             )
         }
 
         // Center cluster
         if s.buttonHome {
             return CameraFocusPose(
+                part: .home,
                 cameraPosition: SCNVector3(0.0, 0.34, 4.25),
                 presetAngles: SCNVector3(-0.14, 0.0, 0),
-                label: tr("Home Button", "Botón Home")
+                label: modelRig == nil ? tr("Home Button", "Botón Home") : faceLabel(.home, "Home")
             )
         }
         if s.buttonOptions {
             return CameraFocusPose(
+                part: .view,
                 cameraPosition: SCNVector3(-0.26, 0.34, 4.25),
                 presetAngles: SCNVector3(-0.14, 0.08, 0),
                 label: tr("\(buttonName(.view)) Button", "Botón \(buttonName(.view))")
@@ -955,6 +1060,7 @@ final class Gamepad3DCoordinator {
         }
         if s.buttonMenu {
             return CameraFocusPose(
+                part: .menu,
                 cameraPosition: SCNVector3(0.26, 0.34, 4.25),
                 presetAngles: SCNVector3(-0.14, -0.08, 0),
                 label: tr("\(buttonName(.menu)) Button", "Botón \(buttonName(.menu))")
@@ -962,6 +1068,7 @@ final class Gamepad3DCoordinator {
         }
         if s.buttonShare {
             return CameraFocusPose(
+                part: .square,
                 cameraPosition: SCNVector3(-0.18, 0.18, 4.25),
                 presetAngles: SCNVector3(-0.14, 0.06, 0),
                 label: tr("Square Button", "Botón Square")
@@ -969,9 +1076,20 @@ final class Gamepad3DCoordinator {
         }
         if s.buttonProfile {
             return CameraFocusPose(
+                part: .profile,
                 cameraPosition: SCNVector3(0.0, 0.04, 4.25),
                 presetAngles: SCNVector3(-0.12, 0.0, 0),
                 label: tr("Profile Button", "Botón Profile")
+            )
+        }
+
+        // Only some models have it, so there is nowhere to go in the built-in controller
+        if s.buttonTouchpad {
+            return CameraFocusPose(
+                part: .touchpad,
+                cameraPosition: Self.neutralCameraPosition,
+                presetAngles: Self.neutralAngles,
+                label: tr("Touchpad", "Panel táctil")
             )
         }
 
@@ -979,6 +1097,7 @@ final class Gamepad3DCoordinator {
         if s.dpadUp || s.dpadDown || s.dpadLeft || s.dpadRight {
             let dir = s.dpadUp ? "↑" : (s.dpadDown ? "↓" : (s.dpadLeft ? "←" : "→"))
             return CameraFocusPose(
+                part: s.dpadUp ? .dpadUp : (s.dpadDown ? .dpadDown : (s.dpadLeft ? .dpadLeft : .dpadRight)),
                 cameraPosition: SCNVector3(-0.42, -0.14, 4.40),
                 presetAngles: SCNVector3(-0.10, 0.14, 0),
                 label: tr("D-Pad \(dir)", "Cruceta \(dir)")
@@ -988,6 +1107,7 @@ final class Gamepad3DCoordinator {
         // Analog sticks / LSB & RSB clicks
         if s.leftStickClick || hypot(s.leftX, s.leftY) > 0.32 {
             return CameraFocusPose(
+                part: .l3,
                 cameraPosition: SCNVector3(-0.62, 0.20, 4.45),
                 presetAngles: SCNVector3(-0.14, 0.18, 0),
                 label: s.leftStickClick ? tr("Left Stick Click (LSB)", "Click Stick Izq. (LSB)") : tr("Left Stick", "Stick Izquierdo")
@@ -995,6 +1115,7 @@ final class Gamepad3DCoordinator {
         }
         if s.rightStickClick || hypot(s.rightX, s.rightY) > 0.32 {
             return CameraFocusPose(
+                part: .r3,
                 cameraPosition: SCNVector3(0.42, -0.14, 4.45),
                 presetAngles: SCNVector3(-0.10, -0.14, 0),
                 label: s.rightStickClick ? tr("Right Stick Click (RSB)", "Click Stick Der. (RSB)") : tr("Right Stick", "Stick Derecho")
