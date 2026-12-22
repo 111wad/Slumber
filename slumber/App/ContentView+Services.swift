@@ -148,6 +148,7 @@ extension ContentView {
     /// Each controller uses its own settings.
     private func configureControllerProfiles() {
         controllerDetails.configure(gamepadManager: gamepadManager, profileStore: profileStore)
+        controllerCopy.configure(gamepadManager: gamepadManager, profileStore: profileStore, onCopied: showToast)
         func applyPointerSpeed() {
             accessibilityControl.rescueCursorSpeed = profileStore.activeProfile.rescueCursorSpeed.pixelsPerTick
         }

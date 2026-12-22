@@ -116,7 +116,8 @@ final class ControllerDetailsController {
         return list.count > 1 ? list : []
     }
 
-    private static func summary(of profile: ControllerProfile) -> String {
+    /// Its model, if its name does not say it, and its IDs.
+    static func summary(of profile: ControllerProfile) -> String {
         let ids = profile.device?.ids.compactMap(idLabel) ?? []
         // A name given by the user does not say the model.
         let model = profile.device?.customName == nil ? [] : [profile.device?.brand, profile.device?.model].compactMap { $0 }

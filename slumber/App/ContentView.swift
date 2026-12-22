@@ -58,6 +58,7 @@ struct ContentView: View {
 
     // State for the Yuzu-style editor (Controller Settings)
     @State var controllerDetails = ControllerDetailsController()
+    @State var controllerCopy = ControllerCopyController()
     @State var mapperFocusedArea: ControllerSettingsArea = .buttons
     @State var mapperScopeKey: String = ControllerBindingScope.globalKey
     @State var mapperFocusedButton: MappableControllerButton = .l3
@@ -180,7 +181,9 @@ struct ContentView: View {
                     gamepadManager: gamepadManager,
                     profileStore: profileStore,
                     details: controllerDetails,
+                    copy: controllerCopy,
                     customApps: packageManager.customApps,
+                    toastMessage: toastMessage,
                     focusedArea: $mapperFocusedArea,
                     selectedScopeKey: $mapperScopeKey,
                     focusedButton: $mapperFocusedButton,
@@ -191,6 +194,7 @@ struct ContentView: View {
                         ? tr("Back to Settings", "Volver a Ajustes")
                         : tr("Back to Hub", "Volver al Hub"),
                     onOpenFullScreen3D: { openRadar(returnToSettings: returnToSettings) },
+                    onCopySettings: openControllerCopy,
                     onBack: {
                         if returnToSettings {
                             openSettings()
@@ -493,6 +497,10 @@ struct ContentView: View {
             case "x":
                 if route == .hub && appOptionsItem == nil {
                     quickSwitchPalette()
+                    return .handled
+                }
+                if case .controllerSettings = route, !controllerDetails.isPresented, mapperPickerButton == nil {
+                    openControllerCopy()
                     return .handled
                 }
                 return .ignored

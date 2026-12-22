@@ -101,6 +101,15 @@ extension ContentView {
         }
     }
 
+    /// Copies settings between two controllers, starting with the controller and the app on screen.
+    func openControllerCopy() {
+        guard profileStore.savedControllers.count > 1, !controllerCopy.isPresented else { return }
+        isMapperCapturingButton = false
+        withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
+            controllerCopy.open(scopeKey: mapperScopeKey, scopes: ControllerBindingScope.allScopes(customApps: packageManager.customApps))
+        }
+    }
+
     func handleMapperPickerAction(_ action: GamepadAction, for button: MappableControllerButton) {
         let choices = ControllerPickerChoice.allChoices(scopeKey: mapperScopeKey)
         guard let idx = choices.firstIndex(of: mapperPickerSelection) else {

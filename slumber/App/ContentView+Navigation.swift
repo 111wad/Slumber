@@ -6,6 +6,7 @@ extension ContentView {
     func openSettings() {
         appOptionsItem = nil
         controllerDetails.close()
+        controllerCopy.close()
         settingsFocusedItem = SettingsFocusItem.paletteItem(for: settings.selectedPalette)
         withAnimation(.easeInOut(duration: 0.24)) {
             route = .settings
@@ -46,6 +47,7 @@ extension ContentView {
         isQuitButtonFocused = false
         hideQuickMenuPanel()
         controllerDetails.close()
+        controllerCopy.close()
         mapperPickerButton = nil
         isMapperCapturingButton = false
         packageManager.cancelPendingInstall()
@@ -58,6 +60,7 @@ extension ContentView {
     func requestQuitSlumber() {
         appOptionsItem = nil
         controllerDetails.close()
+        controllerCopy.close()
         quitConfirmSelectedQuit = false
         withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
             isShowingQuitConfirmation = true

@@ -1133,6 +1133,11 @@ final class ControllerProfileStore {
         profiles.first { $0.id == id }
     }
 
+    /// Every controller Slumber knows, connected or not.
+    var savedControllers: [ControllerProfile] {
+        profiles.filter { $0.device != nil }
+    }
+
     // MARK: - Settings of each controller
 
     /// The controller in use changed. With `nil` (none connected) the last one stays.
@@ -1341,6 +1346,14 @@ final class ControllerProfileStore {
                 }
             }
         }
+    }
+
+    /// Copies the settings of a controller to another one.
+    func apply(_ plan: ControllerCopyPlan) {
+        guard let index = profiles.firstIndex(where: { $0.id == plan.result.id }) else { return }
+        profiles[index] = plan.result
+        saveProfiles()
+        onProfileChanged?(profiles[index])
     }
 
     private func updateEditedProfile(_ mutate: (inout ControllerProfile) -> Void) {

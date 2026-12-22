@@ -115,21 +115,9 @@ struct SettingsView: View {
                 Spacer(minLength: 10)
 
                 if let toastMessage {
-                    HStack(spacing: 10) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(theme.accentPrimary)
-                        Text(toastMessage)
-                            .font(.system(size: 13.5, weight: .semibold, design: .default))
-                            .foregroundStyle(theme.textPrimary)
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
-                    .background(theme.surfaceCardFocusedTop, in: Capsule())
-                    .overlay(Capsule().strokeBorder(theme.accentPrimary.opacity(0.55), lineWidth: 1))
-                    .shadow(color: Color.black.opacity(0.32), radius: 12, y: 4)
-                    .padding(.bottom, 10)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    SlumberToast(message: toastMessage, theme: theme)
+                        .padding(.bottom, 10)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
 
                 footerBar

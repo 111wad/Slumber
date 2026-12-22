@@ -354,6 +354,28 @@ extension View {
     }
 }
 
+/// Short message about something that was just done, in Settings and in the controller editor.
+struct SlumberToast: View {
+    let message: String
+    let theme: SlumberTheme
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(theme.accentPrimary)
+            Text(message)
+                .font(.system(size: 13.5, weight: .semibold, design: .default))
+                .foregroundStyle(theme.textPrimary)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+        .background(theme.surfaceCardFocusedTop, in: Capsule())
+        .overlay(Capsule().strokeBorder(theme.accentPrimary.opacity(0.55), lineWidth: 1))
+        .shadow(color: Color.black.opacity(0.32), radius: 12, y: 4)
+    }
+}
+
 struct SlumberHairlineDivider: View {
     let theme: SlumberTheme
     var horizontalInset: CGFloat = 14

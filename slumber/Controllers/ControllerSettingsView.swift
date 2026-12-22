@@ -32,7 +32,9 @@ struct ControllerSettingsView: View {
     let gamepadManager: GamepadManager
     let profileStore: ControllerProfileStore
     let details: ControllerDetailsController
+    let copy: ControllerCopyController
     let customApps: [CustomHubApp]
+    let toastMessage: String?
 
     @Binding var focusedArea: ControllerSettingsArea
     @Binding var selectedScopeKey: String
@@ -43,6 +45,7 @@ struct ControllerSettingsView: View {
 
     let backLabel: String
     let onOpenFullScreen3D: () -> Void
+    let onCopySettings: () -> Void
     let onBack: () -> Void
 
     @State private var hoveredButton: MappableControllerButton?
@@ -108,6 +111,18 @@ struct ControllerSettingsView: View {
             if details.isPresented {
                 ControllerDetailsView(details: details, theme: theme)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+
+            if copy.isPresented {
+                ControllerCopyView(copy: copy, theme: theme)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+
+            if let toastMessage {
+                SlumberToast(message: toastMessage, theme: theme)
+                    .padding(.bottom, 84)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .onAppear {
@@ -287,10 +302,22 @@ struct ControllerSettingsView: View {
                 .padding(.leading, 4)
             }
 
+            if canCopySettings {
+                Button(action: onCopySettings) {
+                    Label(tr("Copy settings", "Copiar ajustes"), systemImage: "doc.on.doc")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(theme.textSecondary)
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 4)
+            }
+
             Spacer(minLength: 0)
         }
         .padding(2)
     }
+
+    private var canCopySettings: Bool { profileStore.savedControllers.count > 1 }
 
     private var scopeStrip: some View {
         ScrollViewReader { proxy in
@@ -1186,6 +1213,9 @@ struct ControllerSettingsView: View {
                 if focusedArea != .scopes {
                     let label = focusedArea == .controllers ? tr("Name and details", "Nombre y detalles") : tr("Assign", "Asignar")
                     ConsoleKeycapHint(button: .a, label: label, theme: theme, emphasized: true)
+                }
+                if canCopySettings {
+                    ConsoleKeycapHint(button: .x, label: tr("Copy", "Copiar"), theme: theme)
                 }
                 ConsoleKeycapHint(button: .y, label: tr("Detect", "Detectar"), theme: theme)
                 ConsoleKeycapHint(button: .b, label: tr("Back", "Volver"), theme: theme)

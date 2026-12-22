@@ -28,6 +28,7 @@ Swift 5 mode with `MainActor` by default, SwiftUI + AppKit, macOS 27, not sandbo
 - `Controllers/`: `GamepadManager` (input, repeat, who gets each press), `ControllerSession` (what each connected controller is holding),
   `ControllerIdentity` (brand, model and ID of each one), `HIDBatteryMonitor` (8BitDo raw reports), `ControllerProfileStore` (the settings
   of each controller, macros, JSON backup), `ControllerSettingsView` (button map), `ControllerDetailsView` (ID, name, which one it is),
+  `ControllerCopy` and `ControllerCopyView` (copy settings from one to another, and its warning),
   `Gamepad3DView` (SceneKit model), `GamepadRadarView` (full-screen 3D viewer), `ControllerLayout` (Xbox/PlayStation names).
 - `Launchers/`: opening apps. `AppLauncherService` (also which app is in front), Steam, Kodi keymap, melonDS settings.
 - `Services/`: `PackageManagerService` (catalog, updates, installs, removals), `AccessibilityControlService` (keys, pointer and

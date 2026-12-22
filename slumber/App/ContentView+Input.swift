@@ -20,6 +20,11 @@ extension ContentView {
             return
         }
 
+        if controllerCopy.isPresented {
+            controllerCopy.handle(action)
+            return
+        }
+
         // Action dropdown inside the Yuzu-style editor
         if let pickerBtn = mapperPickerButton, case .controllerSettings = route {
             handleMapperPickerAction(action, for: pickerBtn)
@@ -121,9 +126,12 @@ extension ContentView {
             default:
                 break
             }
-        case .options, .secondary:
+        case .options:
         // Managed exclusively through editable assignments in the controller profile (no double triggering).
             break
+        case .secondary:
+            // The same, except in the controller editor, where assignments are paused.
+            if case .controllerSettings = route { openControllerCopy() }
         case .tertiary:
             if route == .hub && reorderingItemID != nil {
                 togglePinOfReorderingItem()
@@ -173,6 +181,11 @@ extension ContentView {
 
         if controllerDetails.isPresented {
             controllerDetails.handle(direction.action)
+            return
+        }
+
+        if controllerCopy.isPresented {
+            controllerCopy.handle(direction.action)
             return
         }
 
@@ -232,6 +245,11 @@ extension ContentView {
 
         if controllerDetails.isPresented {
             controllerDetails.handle(.confirm)
+            return
+        }
+
+        if controllerCopy.isPresented {
+            controllerCopy.handle(.confirm)
             return
         }
 
@@ -305,6 +323,11 @@ extension ContentView {
 
         if controllerDetails.isPresented {
             controllerDetails.handle(.back)
+            return
+        }
+
+        if controllerCopy.isPresented {
+            controllerCopy.handle(.back)
             return
         }
 
