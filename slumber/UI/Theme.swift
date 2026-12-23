@@ -101,8 +101,8 @@ enum SlumberPalette: String, CaseIterable, Identifiable, Sendable {
             )
         case .indigoSol:
             tr(
-                "Layered papercut lava topographic map · Native 60/120 Hz Metal shader",
-                "Mapa topográfico de lava papercut en capas · Shader Metal nativo 60/120 Hz"
+                "Layered papercut lava topographic map · Metal shader",
+                "Mapa topográfico de lava papercut en capas · Shader Metal"
             )
         case .clusterLabs:
             tr(

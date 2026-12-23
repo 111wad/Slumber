@@ -52,6 +52,8 @@ final class SlumberAppDelegate: NSObject, NSApplicationDelegate {
 
         let hosting = NSHostingView(rootView: ContentView())
         hosting.safeAreaRegions = []
+        // The window sets its own size: asking every screen for its smallest one would delay each change of screen.
+        hosting.sizingOptions = []
         window.contentView = hosting
         // Open on Slumber's screen (Settings → Slumber Screen, TV first in Automatic), not on the macOS main display.
         let screen = SlumberScreens.targetScreen()

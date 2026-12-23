@@ -655,13 +655,6 @@ struct HubView: View {
         displayMode.hubColumnCount
     }
 
-    private var focusedAccent: CardAccentStyle {
-        guard items.indices.contains(focusedIndex) else {
-            return theme.accent(for: 0)
-        }
-        return theme.accent(for: items[focusedIndex].accentIndex)
-    }
-
     var body: some View {
         GeometryReader { proxy in
             let isTV = displayMode == .tv
@@ -670,7 +663,8 @@ struct HubView: View {
             let tileAspect: CGFloat = 1.62
 
             ZStack {
-                SlumberBackdrop(theme: theme, focusedAccentGlow: focusedAccent.glow)
+                // Fills the window. The backdrop is in `ContentView`.
+                Color.clear
 
                 VStack(spacing: 0) {
                     topBar
@@ -685,7 +679,6 @@ struct HubView: View {
                         let topRowCount = min(columnCount, items.count)
                         let topItems = Array(items.prefix(topRowCount))
                         let remainingItems = Array(items.dropFirst(topRowCount))
-                        let gridCols = Array(repeating: GridItem(.flexible(), spacing: gridSpacing), count: columnCount)
 
                         ScrollView(.vertical, showsIndicators: false) {
                             VStack(spacing: isTV ? 38 : 30) {
@@ -704,7 +697,7 @@ struct HubView: View {
                                             .padding(.leading, 4)
                                         }
 
-                                        LazyVGrid(columns: gridCols, spacing: isTV ? 30 : 22) {
+                                        SlumberGrid(columns: columnCount, spacing: gridSpacing, rowSpacing: isTV ? 30 : 22) {
                                             ForEach(Array(topItems.enumerated()), id: \.element.id) { index, item in
                                                 hubTileView(item: item, index: index, tileAspect: tileAspect, isTV: isTV)
                                             }
@@ -729,7 +722,7 @@ struct HubView: View {
                                 }
 
                                 if !remainingItems.isEmpty {
-                                    LazyVGrid(columns: gridCols, spacing: isTV ? 38 : 30) {
+                                    SlumberGrid(columns: columnCount, spacing: gridSpacing, rowSpacing: isTV ? 38 : 30) {
                                         ForEach(Array(remainingItems.enumerated()), id: \.element.id) { offset, item in
                                             hubTileView(item: item, index: topRowCount + offset, tileAspect: tileAspect, isTV: isTV)
                                         }
@@ -1497,17 +1490,6 @@ struct AppleTVAppTile: View {
         let shape = RoundedRectangle(cornerRadius: isTVMode ? 22 : 18, style: .continuous)
         let showBottomCaption = isFocused && (customCover != nil || item.title != shortBannerTitle)
         let highlighted = isFocused || isGrabbed
-        let rimTop: Color = isGrabbed
-            ? theme.accentPrimary.opacity(0.95)
-            : (isFocused
-                ? (theme.isLight ? theme.accentPrimary.opacity(0.75) : Color.white.opacity(0.36))
-                : (theme.isLight ? Color.white.opacity(0.86) : Color.white.opacity(0.10)))
-        let rimBottom: Color = isGrabbed
-            ? theme.accentPrimary.opacity(0.65)
-            : (isFocused
-                ? (theme.isLight ? theme.borderElevated.opacity(0.65) : Color.white.opacity(0.08))
-                : (theme.isLight ? theme.borderSubtle.opacity(0.65) : Color.white.opacity(0.04)))
-
         VStack(spacing: isTVMode ? 12 : 9) {
             ZStack {
                 tileSurface(shape: shape)
@@ -1536,17 +1518,28 @@ struct AppleTVAppTile: View {
                                 .padding(isTVMode ? 10 : 8)
                         }
                     }
-                    .overlay(
-                        shape
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [rimTop, rimBottom],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                ),
-                                lineWidth: isGrabbed ? 1.8 : (isFocused ? 1.25 : 1)
-                            )
-                    )
+                    .overlay {
+                        // One rim for each state, which fade: animating a single one would draw it again on every frame.
+                        ZStack {
+                            if isGrabbed {
+                                rim(shape, theme.accentPrimary.opacity(0.95), theme.accentPrimary.opacity(0.65), width: 1.8)
+                            } else if isFocused {
+                                rim(
+                                    shape,
+                                    theme.isLight ? theme.accentPrimary.opacity(0.75) : Color.white.opacity(0.36),
+                                    theme.isLight ? theme.borderElevated.opacity(0.65) : Color.white.opacity(0.08),
+                                    width: 1.25
+                                )
+                            } else {
+                                rim(
+                                    shape,
+                                    theme.isLight ? Color.white.opacity(0.86) : Color.white.opacity(0.10),
+                                    theme.isLight ? theme.borderSubtle.opacity(0.65) : Color.white.opacity(0.04),
+                                    width: 1
+                                )
+                            }
+                        }
+                    }
                     .overlay {
                         // Strongest at the bottom and gone at the top, where the focus rim is brightest.
                         shape
@@ -1584,7 +1577,7 @@ struct AppleTVAppTile: View {
                 .foregroundStyle(theme.textPrimary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 2)
-                .background(theme.surfacePanel.opacity(showBottomCaption ? 0.86 : 0.0), in: Capsule())
+                .background(theme.surfacePanel.opacity(0.86), in: Capsule())
                 .lineLimit(1)
                 .opacity(showBottomCaption ? 1.0 : 0.0)
                 .offset(y: showBottomCaption ? 2 : -4)
@@ -1609,6 +1602,10 @@ struct AppleTVAppTile: View {
             jiggleToggle = isOrganizing && !grabbed && !isPinned
         }
         .contentShape(Rectangle())
+    }
+
+    private func rim(_ shape: RoundedRectangle, _ top: Color, _ bottom: Color, width: CGFloat) -> some View {
+        shape.strokeBorder(LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom), lineWidth: width)
     }
 
     private var shortBannerTitle: String {
@@ -1851,6 +1848,7 @@ struct AppleTVAppTile: View {
                 .font(.system(size: isTVMode ? 25 : 19.5, weight: .medium, design: fontDesign))
                 .tracking(fontDesign == .serif ? -0.1 : -0.35)
                 .foregroundStyle(titleColor)
+                .slumberInstantFocusColor(isFocused)
                 .lineLimit(titleLines)
                 .minimumScaleFactor(0.70)
         }

@@ -73,7 +73,7 @@ final class ControllerModelsController {
     func activate(row: Int) {
         focus(row)
         guard let focused else { return pressButton() }
-        if store.isDownloaded(focused) {
+        if store.isAvailable(focused) {
             changeColor(by: 1)
         } else if !store.isDownloading {
             markedIDs.formSymmetricDifference([focused.id])
@@ -81,7 +81,7 @@ final class ControllerModelsController {
     }
 
     private func changeColor(by step: Int) {
-        guard let focused, store.isDownloaded(focused) else { return }
+        guard let focused, store.isAvailable(focused) else { return }
         store.changeColor(of: focused, by: step)
     }
 
@@ -169,8 +169,8 @@ struct ControllerModelsView: View {
             icon: "rotate.3d",
             title: tr("3D Controller Models", "Modelos 3D de mandos"),
             subtitle: tr(
-                "Optional. Without its model, a controller shows up as the one Slumber draws.",
-                "Opcionales. Sin su modelo, un mando se ve como el que dibuja Slumber."
+                "Optional. Without its model, a controller shows up as the Xbox One.",
+                "Opcionales. Sin su modelo, un mando se ve como el de Xbox One."
             )
         )
 
@@ -221,14 +221,13 @@ struct ControllerModelsView: View {
             let size = ControllerModelStore.sizeText(models.markedSize)
             return tr("Download \(models.markedIDs.count) · \(size)", "Descargar \(models.markedIDs.count) · \(size)")
         }
-        return store.downloadedIDs.count == store.catalog.count
+        return store.downloadedIDs.count == store.downloadable.count
             ? tr("Everything is downloaded", "Todo está descargado")
             : tr("Mark the ones you want to download", "Marca los que quieras descargar")
     }
 
     private func row(_ index: Int, _ manifest: ControllerModelManifest) -> some View {
-        let isDownloaded = store.isDownloaded(manifest)
-        return HStack(spacing: 10) {
+        HStack(spacing: 10) {
             Image(systemName: icon(of: manifest))
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(theme.accentPrimary)
@@ -248,8 +247,9 @@ struct ControllerModelsView: View {
                 }
             }
             Spacer(minLength: 8)
-            if isDownloaded {
+            if store.isAvailable(manifest) {
                 swatches(of: manifest, row: index)
+                // The one that comes with the app keeps the space, so that the colors line up.
                 Button { models.askToDelete(manifest) } label: {
                     Image(systemName: "trash")
                         .font(.system(size: 12, weight: .semibold))
@@ -259,6 +259,9 @@ struct ControllerModelsView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(tr("Delete", "Borrar"))
+                .opacity(store.isIncluded(manifest) ? 0 : 1)
+                .disabled(store.isIncluded(manifest))
+                .accessibilityHidden(store.isIncluded(manifest))
             } else {
                 Text(ControllerModelStore.sizeText(manifest.size))
                     .font(.system(size: 13, weight: .semibold))
@@ -274,7 +277,7 @@ struct ControllerModelsView: View {
     }
 
     private func icon(of manifest: ControllerModelManifest) -> String {
-        if store.isDownloaded(manifest) { return "checkmark.circle.fill" }
+        if store.isAvailable(manifest) { return "checkmark.circle.fill" }
         switch store.downloads[manifest.id] {
         case .waiting: return "clock"
         case .running: return "arrow.down.circle"
@@ -284,9 +287,10 @@ struct ControllerModelsView: View {
     }
 
     private func status(of manifest: ControllerModelManifest) -> String {
-        if store.isDownloaded(manifest) {
+        if store.isAvailable(manifest) {
             let color = store.color(of: manifest).map { tr($0.name.en, $0.name.es) }
-            return [ControllerModelStore.sizeText(manifest.size), color].compactMap { $0 }.joined(separator: " · ")
+            let origin = store.isIncluded(manifest) ? tr("Included with Slumber", "Incluido en Slumber") : ControllerModelStore.sizeText(manifest.size)
+            return [origin, color].compactMap { $0 }.joined(separator: " · ")
         }
         return switch store.downloads[manifest.id] {
         case .waiting: tr("Waiting", "En espera")
@@ -324,7 +328,7 @@ struct ControllerModelsView: View {
         ZStack {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(theme.backgroundBase.opacity(0.55))
-            if let manifest = models.previewed, store.isDownloaded(manifest) {
+            if let manifest = models.previewed, store.isAvailable(manifest) {
                 Gamepad3DSceneView(
                     snapshot: GamepadSnapshot(),
                     theme: theme,

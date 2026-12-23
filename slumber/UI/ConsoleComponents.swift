@@ -86,7 +86,20 @@ struct ConsoleKeycapHint: View {
     }
 }
 
+extension Duration {
+    /// A little longer than the change of screen (0.24 s). What a new screen can leave for later waits this long, so the transition is smooth.
+    static let slumberScreenTransition = Duration.milliseconds(300)
+}
+
+// Focus changes many times per second while a direction is held. A gradient whose colors or line width are animated is drawn again by the
+// CPU on every frame, so the surfaces below never animate them: each look (at rest, focused) is drawn once and fades in or out.
+
 extension View {
+    /// For text and symbols that change color with the focus: at once, because fading their color draws them again on every frame.
+    func slumberInstantFocusColor(_ isFocused: Bool) -> some View {
+        transaction(value: isFocused) { $0.animation = nil }
+    }
+
     /// Floating macOS 27 / UI Stacks-style container (panels, modals, and Dock):
     /// clean matte fill, a very subtle top specular highlight, and a 1 px hairline border lit from above.
     func slumberMacOSPanelSurface(
@@ -104,7 +117,9 @@ extension View {
         return self
             .background(
                 ZStack {
+                    // The shadow comes from the shape, not from the whole panel: otherwise it is worked out again whenever something inside moves.
                     shape.fill(baseFill)
+                        .shadow(color: Color.black.opacity(theme.isLight ? 0.12 : 0.34), radius: 14, y: 6)
                     shape.fill(
                         LinearGradient(
                             colors: [topSheen, .clear],
@@ -124,11 +139,6 @@ extension View {
                     lineWidth: 1
                 )
             )
-            .shadow(
-                color: Color.black.opacity(theme.isLight ? 0.12 : 0.34),
-                radius: 14,
-                y: 6
-            )
     }
 
     /// macOS 27 / UI Stacks-style card/row surface:
@@ -139,52 +149,15 @@ extension View {
         isFocused: Bool = false,
         fill: Color? = nil
     ) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let topColor = fill ?? (isFocused ? theme.surfaceCardFocusedTop : theme.surfaceCardTop)
-        let bottomColor = fill ?? (isFocused ? theme.surfaceCardFocusedBottom : theme.surfaceCardBottom)
-        let rimTop: Color = isFocused
-            ? (theme.isLight ? theme.accentPrimary.opacity(0.62) : Color.white.opacity(0.30))
-            : (theme.isLight ? Color.white.opacity(0.82) : Color.white.opacity(0.09))
-        let rimBottom: Color = isFocused
-            ? theme.borderElevated.opacity(theme.isLight ? 0.65 : 0.72)
-            : theme.borderSubtle.opacity(theme.isLight ? 0.68 : 0.55)
-
-        return self
-            .background(
-                ZStack {
-                    shape.fill(
-                        LinearGradient(
-                            colors: [topColor, bottomColor],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    if isFocused {
-                        shape.fill(
-                            LinearGradient(
-                                colors: [Color.white.opacity(theme.isLight ? 0.36 : 0.07), .clear],
-                                startPoint: .top,
-                                endPoint: UnitPoint(x: 0.5, y: 0.55)
-                            )
-                        )
-                    }
+        background {
+            ZStack {
+                if isFocused {
+                    SlumberCardBackground(theme: theme, cornerRadius: cornerRadius, isFocused: true, fill: fill)
+                } else {
+                    SlumberCardBackground(theme: theme, cornerRadius: cornerRadius, isFocused: false, fill: fill)
                 }
-            )
-            .overlay(
-                shape.strokeBorder(
-                    LinearGradient(
-                        colors: [rimTop, rimBottom],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: isFocused ? 1.2 : 1
-                )
-            )
-            .shadow(
-                color: isFocused ? Color.black.opacity(theme.isLight ? 0.09 : 0.22) : .clear,
-                radius: isFocused ? 6 : 0,
-                y: isFocused ? 3 : 0
-            )
+            }
+        }
     }
 
     /// macOS 27 / UI Stacks-style capsule for buttons, status pills, and floating bars.
@@ -195,54 +168,17 @@ extension View {
         borderColor: Color? = nil,
         fill: Color? = nil
     ) -> some View {
-        let baseFill = fill ?? (isEmphasized ? theme.activeBadgeBackground : (isFocused ? theme.surfaceCardFocusedTop : theme.surfacePill))
-        let rimTop: Color = if let borderColor {
-            borderColor
-        } else if isEmphasized {
-            Color.white.opacity(theme.isLight ? 0.35 : 0.55)
-        } else if isFocused {
-            theme.isLight ? theme.accentPrimary.opacity(0.65) : Color.white.opacity(0.32)
-        } else {
-            theme.isLight ? Color.white.opacity(0.88) : Color.white.opacity(0.16)
-        }
-        let rimBottom: Color = if let borderColor {
-            borderColor.opacity(0.72)
-        } else if isEmphasized {
-            Color.clear
-        } else {
-            theme.borderSubtle.opacity(0.65)
-        }
-
-        return self
-            .background(
-                ZStack {
-                    Capsule().fill(baseFill)
-                    if !isEmphasized {
-                        Capsule().fill(
-                            LinearGradient(
-                                colors: [Color.white.opacity(theme.isLight ? 0.45 : (isFocused ? 0.09 : 0.04)), .clear],
-                                startPoint: .top,
-                                endPoint: UnitPoint(x: 0.5, y: 0.6)
-                            )
-                        )
-                    }
+        background {
+            ZStack {
+                if isEmphasized {
+                    SlumberPillBackground(theme: theme, isEmphasized: true, isFocused: isFocused, borderColor: borderColor, fill: fill)
+                } else if isFocused {
+                    SlumberPillBackground(theme: theme, isEmphasized: false, isFocused: true, borderColor: borderColor, fill: fill)
+                } else {
+                    SlumberPillBackground(theme: theme, isEmphasized: false, isFocused: false, borderColor: borderColor, fill: fill)
                 }
-            )
-            .overlay(
-                Capsule().strokeBorder(
-                    LinearGradient(
-                        colors: [rimTop, rimBottom],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: isFocused && !isEmphasized ? 1.2 : 1
-                )
-            )
-            .shadow(
-                color: (isEmphasized || isFocused) ? Color.black.opacity(theme.isLight ? 0.10 : 0.24) : .clear,
-                radius: (isEmphasized || isFocused) ? 4 : 0,
-                y: (isEmphasized || isFocused) ? 2 : 0
-            )
+            }
+        }
     }
 
     /// Subtle rounded-square frame for icons inside cards (with a hairline border).
@@ -269,6 +205,7 @@ extension View {
             : (theme.isLight ? theme.borderSubtle : Color.white.opacity(0.10))
 
         return self
+            .slumberInstantFocusColor(isFocused)
             .frame(width: size, height: size)
             .background(fillColor, in: shape)
             .overlay(shape.strokeBorder(rimColor, lineWidth: 1))
@@ -294,50 +231,13 @@ extension View {
         cornerRadius: CGFloat = 12,
         isFocused: Bool = false
     ) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let rimTop: Color = isFocused
-            ? (theme.isLight ? theme.accentPrimary.opacity(0.55) : Color.white.opacity(0.26))
-            : .clear
-        let rimBottom: Color = isFocused
-            ? (theme.isLight ? theme.borderElevated.opacity(0.55) : Color.white.opacity(0.06))
-            : .clear
-
-        return self
-            .background(
-                Group {
-                    if isFocused {
-                        ZStack {
-                            shape.fill(
-                                LinearGradient(
-                                    colors: [theme.surfaceCardFocusedTop, theme.surfaceCardFocusedBottom],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                            shape.fill(
-                                LinearGradient(
-                                    colors: [Color.white.opacity(theme.isLight ? 0.35 : 0.06), .clear],
-                                    startPoint: .top,
-                                    endPoint: UnitPoint(x: 0.5, y: 0.55)
-                                )
-                            )
-                        }
-                    } else {
-                        Color.clear
-                    }
+        background {
+            ZStack {
+                if isFocused {
+                    SlumberFocusedRowBackground(theme: theme, cornerRadius: cornerRadius)
                 }
-            )
-            .overlay(
-                shape.strokeBorder(
-                    LinearGradient(colors: [rimTop, rimBottom], startPoint: .top, endPoint: .bottom),
-                    lineWidth: isFocused ? 1.1 : 0
-                )
-            )
-            .shadow(
-                color: isFocused ? Color.black.opacity(theme.isLight ? 0.07 : 0.20) : .clear,
-                radius: isFocused ? 6 : 0,
-                y: isFocused ? 2 : 0
-            )
+            }
+        }
     }
 
     /// Soft banner/callout tinted with the theme accent (like the amber credits bar in `UI Stacks`).
@@ -351,6 +251,177 @@ extension View {
         return self
             .background(accent.opacity(theme.isLight ? 0.10 : 0.11), in: shape)
             .overlay(shape.strokeBorder(accent.opacity(theme.isLight ? 0.26 : 0.24), lineWidth: 1))
+    }
+}
+
+/// Columns of the same width, for a grid that is always whole. `LazyVGrid` places its cells again, and draws their texts and borders again,
+/// on every frame of a scroll; it is only worth it with many cells, like the list of games.
+struct SlumberGrid: Layout {
+    let columns: Int
+    let spacing: CGFloat
+    let rowSpacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions().width
+        let heights = rowHeights(width: width, subviews)
+        return CGSize(width: width, height: heights.reduce(0, +) + rowSpacing * CGFloat(max(0, heights.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+        let cell = cellWidth(bounds.width)
+        var y = bounds.minY
+        for (row, height) in rowHeights(width: bounds.width, subviews).enumerated() {
+            for column in 0..<columns where row * columns + column < subviews.count {
+                let x = bounds.minX + (cell + spacing) * CGFloat(column) + cell / 2
+                subviews[row * columns + column].place(
+                    at: CGPoint(x: x, y: y + height / 2), anchor: .center, proposal: ProposedViewSize(width: cell, height: nil)
+                )
+            }
+            y += height + rowSpacing
+        }
+    }
+
+    private func cellWidth(_ width: CGFloat) -> CGFloat {
+        max(0, (width - spacing * CGFloat(columns - 1)) / CGFloat(columns))
+    }
+
+    private func rowHeights(width: CGFloat, _ subviews: Subviews) -> [CGFloat] {
+        let cell = ProposedViewSize(width: cellWidth(width), height: nil)
+        return stride(from: 0, to: subviews.count, by: columns).map { start in
+            subviews[start..<min(start + columns, subviews.count)].map { $0.sizeThatFits(cell).height }.max() ?? 0
+        }
+    }
+}
+
+/// One look of a card. It never changes while it is on screen: see `slumberMacOSCardSurface`.
+private struct SlumberCardBackground: View {
+    let theme: SlumberTheme
+    let cornerRadius: CGFloat
+    let isFocused: Bool
+    let fill: Color?
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let topColor = fill ?? (isFocused ? theme.surfaceCardFocusedTop : theme.surfaceCardTop)
+        let bottomColor = fill ?? (isFocused ? theme.surfaceCardFocusedBottom : theme.surfaceCardBottom)
+        let rimTop: Color = isFocused
+            ? (theme.isLight ? theme.accentPrimary.opacity(0.62) : Color.white.opacity(0.30))
+            : (theme.isLight ? Color.white.opacity(0.82) : Color.white.opacity(0.09))
+        let rimBottom: Color = isFocused
+            ? theme.borderElevated.opacity(theme.isLight ? 0.65 : 0.72)
+            : theme.borderSubtle.opacity(theme.isLight ? 0.68 : 0.55)
+
+        ZStack {
+            shape.fill(LinearGradient(colors: [topColor, bottomColor], startPoint: .top, endPoint: .bottom))
+                .shadow(
+                    color: isFocused ? Color.black.opacity(theme.isLight ? 0.09 : 0.22) : .clear,
+                    radius: isFocused ? 6 : 0,
+                    y: isFocused ? 3 : 0
+                )
+            if isFocused {
+                shape.fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(theme.isLight ? 0.36 : 0.07), .clear],
+                        startPoint: .top,
+                        endPoint: UnitPoint(x: 0.5, y: 0.55)
+                    )
+                )
+            }
+            shape.strokeBorder(
+                LinearGradient(colors: [rimTop, rimBottom], startPoint: .top, endPoint: .bottom),
+                lineWidth: isFocused ? 1.2 : 1
+            )
+        }
+    }
+}
+
+/// One look of a pill. It never changes with the focus: see `slumberMacOSPillSurface`.
+private struct SlumberPillBackground: View {
+    let theme: SlumberTheme
+    let isEmphasized: Bool
+    let isFocused: Bool
+    let borderColor: Color?
+    let fill: Color?
+
+    var body: some View {
+        let baseFill = fill ?? (isEmphasized ? theme.activeBadgeBackground : (isFocused ? theme.surfaceCardFocusedTop : theme.surfacePill))
+        let rimTop: Color = if let borderColor {
+            borderColor
+        } else if isEmphasized {
+            Color.white.opacity(theme.isLight ? 0.35 : 0.55)
+        } else if isFocused {
+            theme.isLight ? theme.accentPrimary.opacity(0.65) : Color.white.opacity(0.32)
+        } else {
+            theme.isLight ? Color.white.opacity(0.88) : Color.white.opacity(0.16)
+        }
+        let rimBottom: Color = if let borderColor {
+            borderColor.opacity(0.72)
+        } else if isEmphasized {
+            Color.clear
+        } else {
+            theme.borderSubtle.opacity(0.65)
+        }
+        let isRaised = isEmphasized || isFocused
+
+        ZStack {
+            Capsule().fill(baseFill)
+                .shadow(
+                    color: isRaised ? Color.black.opacity(theme.isLight ? 0.10 : 0.24) : .clear,
+                    radius: isRaised ? 4 : 0,
+                    y: isRaised ? 2 : 0
+                )
+            if !isEmphasized {
+                Capsule().fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(theme.isLight ? 0.45 : (isFocused ? 0.09 : 0.04)), .clear],
+                        startPoint: .top,
+                        endPoint: UnitPoint(x: 0.5, y: 0.6)
+                    )
+                )
+            }
+            Capsule().strokeBorder(
+                LinearGradient(colors: [rimTop, rimBottom], startPoint: .top, endPoint: .bottom),
+                lineWidth: isFocused && !isEmphasized ? 1.2 : 1
+            )
+        }
+    }
+}
+
+/// What a row of a group gets while it is focused: see `slumberMacOSGroupedRow`.
+private struct SlumberFocusedRowBackground: View {
+    let theme: SlumberTheme
+    let cornerRadius: CGFloat
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        ZStack {
+            shape.fill(
+                LinearGradient(
+                    colors: [theme.surfaceCardFocusedTop, theme.surfaceCardFocusedBottom],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .shadow(color: Color.black.opacity(theme.isLight ? 0.07 : 0.20), radius: 6, y: 2)
+            shape.fill(
+                LinearGradient(
+                    colors: [Color.white.opacity(theme.isLight ? 0.35 : 0.06), .clear],
+                    startPoint: .top,
+                    endPoint: UnitPoint(x: 0.5, y: 0.55)
+                )
+            )
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [
+                        theme.isLight ? theme.accentPrimary.opacity(0.55) : Color.white.opacity(0.26),
+                        theme.isLight ? theme.borderElevated.opacity(0.55) : Color.white.opacity(0.06),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                lineWidth: 1.1
+            )
+        }
     }
 }
 

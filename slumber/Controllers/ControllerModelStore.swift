@@ -3,7 +3,8 @@ import Observation
 
 /// The 3D models of controllers the user downloaded, their downloads, and the color chosen for each one.
 ///
-/// Nothing is downloaded or deleted on its own. Without a model, the 3D viewer shows the controller drawn in code.
+/// Nothing is downloaded or deleted on its own. A controller without its model shows up as the
+/// generic one, which comes with the app.
 @MainActor
 @Observable
 final class ControllerModelStore {
@@ -16,8 +17,10 @@ final class ControllerModelStore {
         case failed(String)
     }
 
-    /// Every model that can be downloaded.
+    /// Every model.
     let catalog: [ControllerModelManifest]
+    /// The ones that come with the app.
+    private let includedIDs: Set<String>
     private(set) var downloadedIDs: Set<String> = []
     /// Only the ones waiting, running or failed.
     private(set) var downloads: [String: Download] = [:]
@@ -40,22 +43,29 @@ final class ControllerModelStore {
             catalog = []
             SlumberLog.write("The list of 3D models cannot be read: \(error)")
         }
+        includedIDs = Set(catalog.filter(models.isIncluded).map(\.id))
         colorIDs = defaults.dictionary(forKey: Self.colorsKey) as? [String: String] ?? [:]
         refresh()
     }
 
     /// Looks at the disk again: the files may have been changed outside Slumber.
     func refresh() {
-        downloadedIDs = Set(catalog.filter(models.isDownloaded).map(\.id))
+        downloadedIDs = Set(downloadable.filter(models.isDownloaded).map(\.id))
     }
 
     func manifest(for controller: String, with buttons: Set<String>) -> ControllerModelManifest? {
         ControllerModelManifest.best(of: catalog, for: controller, with: buttons)
     }
 
-    func isDownloaded(_ manifest: ControllerModelManifest) -> Bool { downloadedIDs.contains(manifest.id) }
+    var generic: ControllerModelManifest? { catalog.first(where: \.isGeneric) }
+    var downloadable: [ControllerModelManifest] { catalog.filter { !isIncluded($0) } }
 
-    /// Bytes on this Mac.
+    func isIncluded(_ manifest: ControllerModelManifest) -> Bool { includedIDs.contains(manifest.id) }
+    func isDownloaded(_ manifest: ControllerModelManifest) -> Bool { downloadedIDs.contains(manifest.id) }
+    /// Whether it can be shown: it came with the app, or it was downloaded.
+    func isAvailable(_ manifest: ControllerModelManifest) -> Bool { isIncluded(manifest) || isDownloaded(manifest) }
+
+    /// Bytes of the downloaded ones.
     var downloadedSize: Int { catalog.filter(isDownloaded).reduce(0) { $0 + $1.size } }
 
     static func sizeText(_ bytes: Int) -> String {
@@ -69,7 +79,7 @@ final class ControllerModelStore {
     /// One after another. One that fails does not stop the rest.
     func download(_ ids: Set<String>) {
         guard task == nil else { return }
-        let chosen = catalog.filter { ids.contains($0.id) && !isDownloaded($0) }
+        let chosen = catalog.filter { ids.contains($0.id) && !isAvailable($0) }
         guard !chosen.isEmpty else { return }
         downloads = Dictionary(uniqueKeysWithValues: chosen.map { ($0.id, .waiting) })
         task = Task {

@@ -29,11 +29,12 @@ Swift 5 mode with `MainActor` by default, SwiftUI + AppKit, macOS 27, not sandbo
   `ControllerIdentity` (brand, model and ID of each one), `HIDBatteryMonitor` (8BitDo raw reports), `ControllerProfileStore` (the settings
   of each controller, macros, JSON backup), `ControllerSettingsView` (button map), `ControllerDetailsView` (ID, name, which one it is),
   `ControllerCopy` and `ControllerCopyView` (copy settings from one to another, and its warning),
-  `Gamepad3DView` (SceneKit viewer, and the controller drawn in code), `Gamepad3DModelRig` (presses, lights up and frames the buttons
+  `Gamepad3DView` (SceneKit viewer), `Gamepad3DModelRig` (presses, lights up and frames the buttons
   of a 3D model), `GamepadRadarView` (full-screen 3D viewer), `ControllerModelStore` and `ControllerModelsView` (downloads, colors and
   deletion of 3D models), `ControllerModelSuggestion` (offers the model of a new controller), `ControllerLayout` (Xbox/PlayStation names).
 - `ControllerModels/`: the manifests of the 3D models of controllers and the module that reads the models. It uses nothing from the rest. The
-  GLBs are in `controller-models/`, at the root of the repository: the app does not include them, the user downloads them.
+  GLBs are in `controller-models/`, at the root of the repository: the user downloads them. Only the generic one, the
+  Xbox One, comes with the app (`ControllerModels/xbox-one.glb`, the same file).
 - `Launchers/`: opening apps. `AppLauncherService` (also which app is in front), Steam, Kodi keymap, melonDS settings.
 - `Services/`: `PackageManagerService` (catalog, updates, installs, removals), `AccessibilityControlService` (keys, pointer and
   windows of other apps), `DisplayModeManager` (TV/MacBook, Slumber Screen, mirroring), audio, network, battery, notifications, updates.
@@ -61,6 +62,8 @@ Swift 5 mode with `MainActor` by default, SwiftUI + AppKit, macOS 27, not sandbo
 - Never install, update or remove anything without the user confirming it. Removed apps go to the Trash.
 - Keep it light: no polling where macOS sends a notification, and animations stop in the background.
 - `gamepadManager.state` changes on every stick movement: read it in small views, not in a whole screen.
+- Smooth menus: never animate the colors or width of a border with a gradient (use the surfaces in `ConsoleComponents`), never read the disk in a
+  view's `body`, and leave what a new screen does not show at first for after `slumberScreenTransition`.
 - Version: `.githooks/pre-commit` raises the patch and build on every commit (enable once per clone:
   `git config core.hooksPath .githooks`). A version edited by hand in `project.xcproj` is kept.
 - Update `TODO.md` and `DONE.md` with each change, and add a line to `DEVLOG.md`. In `DONE.md`, edit the area's section to describe how it

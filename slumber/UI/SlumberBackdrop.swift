@@ -15,12 +15,11 @@ extension EnvironmentValues {
     }
 }
 
-/// Atmospheric, procedural Slumber background running at the display's native refresh rate (60 Hz / 120 Hz ProMotion).
+/// Atmospheric, procedural Slumber background. The animated ones are drawn 30 times per second on any display (`frameInterval`).
 /// - Softened papercut shadows with a vector Gaussian gradient (no offscreen Gaussian blur passes per layer).
 /// - The timeline pauses when Slumber is in the background, in `isPreview` thumbnails, or when Reduce Motion is enabled.
 struct SlumberBackdrop: View {
     let theme: SlumberTheme
-    var focusedAccentGlow: Color? = nil
     var animate: Bool = true
     var isPreview: Bool = false
 
@@ -44,6 +43,35 @@ struct SlumberBackdrop: View {
     }
 }
 
+/// Pictures of the themes for their cards in Settings, drawn only once: drawing six backdrops again would delay opening Settings.
+@MainActor
+@Observable
+final class ThemePreviewStore {
+    static let shared = ThemePreviewStore()
+
+    /// The room it has in the card.
+    static let size = CGSize(width: 454, height: 86)
+
+    private(set) var images: [SlumberPalette: NSImage] = [:]
+    @ObservationIgnored private var isPreparing = false
+
+    /// One at a time, with a pause in between, so none of them is noticed.
+    func prepare() async {
+        guard !isPreparing else { return }
+        isPreparing = true
+        defer { isPreparing = false }
+        for palette in SlumberPalette.allCases where images[palette] == nil {
+            let backdrop = SlumberBackdrop(theme: palette.theme, animate: false, isPreview: true)
+                .frame(width: Self.size.width, height: Self.size.height)
+            let renderer = ImageRenderer(content: backdrop)
+            renderer.scale = 2
+            renderer.isOpaque = true
+            images[palette] = renderer.nsImage
+            guard (try? await Task.sleep(for: .milliseconds(60))) != nil else { return }
+        }
+    }
+}
+
 /// Isolated with `Equatable` so focus changes on cards never restart or redraw the `TimelineView`.
 private struct SlumberBackdropSurface: View, Equatable {
     let palette: SlumberPalette
@@ -54,9 +82,12 @@ private struct SlumberBackdropSurface: View, Equatable {
         lhs.palette == rhs.palette && lhs.shouldAnimate == rhs.shouldAnimate && lhs.isPreview == rhs.isPreview
     }
 
+    /// The backdrops move slowly, so more frames are hardly noticed, and each one is drawn over the whole screen.
+    private static let frameInterval = 1.0 / 30
+
     var body: some View {
         if palette.isAnimated {
-            TimelineView(.animation(paused: !shouldAnimate)) { context in
+            TimelineView(.animation(minimumInterval: Self.frameInterval, paused: !shouldAnimate)) { context in
                 let phase = shouldAnimate ? context.date.timeIntervalSinceReferenceDate : 12.4
                 switch palette {
                 case .indigoSol:
@@ -84,7 +115,7 @@ private struct SlumberBackdropSurface: View, Equatable {
     }
 }
 
-// MARK: - 1. Indigo & Lava (2D papercut topographic map · 60/120 Hz Metal GPU shader)
+// MARK: - 1. Indigo & Lava (2D papercut topographic map · Metal GPU shader)
 
 private struct IndigoSolTopographicCanvas: View {
     let phase: Double

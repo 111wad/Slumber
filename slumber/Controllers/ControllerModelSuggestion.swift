@@ -22,7 +22,7 @@ final class ControllerModelSuggestionController {
     }
 
     /// It closes by itself when the model arrives.
-    var isPresented: Bool { manifest.map { !store.isDownloaded($0) } ?? false }
+    var isPresented: Bool { manifest.map { !store.isAvailable($0) } ?? false }
 
     var download: ControllerModelStore.Download? { manifest.flatMap { store.downloads[$0.id] } }
     var isDownloading: Bool {
@@ -37,14 +37,14 @@ final class ControllerModelSuggestionController {
         guard let controller, controller.identity.recognition != .pending, !store.isDownloading else { return }
         // What the viewer would show: it depends on Button Layout and on the buttons the controller has.
         let subject = Gamepad3DSubject(model: controller.identity.model, buttons: controller.identity.buttons)
-        guard let subject, let manifest = store.manifest(for: subject.name, with: subject.extraButtons),
-              !store.isDownloaded(manifest) else { return }
+        guard let name = subject.name, let manifest = store.manifest(for: name, with: subject.extraButtons),
+              !store.isAvailable(manifest) else { return }
         let question = "\(controller.profileID)/\(manifest.id)"
         let asked = defaults.stringArray(forKey: Self.askedKey) ?? []
         guard !asked.contains(question) else { return }
         defaults.set(asked + [question], forKey: Self.askedKey)
         controllerName = controller.name
-        controllerWithoutModel = manifest.stands(for: subject.name) ? nil : subject.name
+        controllerWithoutModel = manifest.stands(for: name) ? nil : name
         isDownloadFocused = true
         self.manifest = manifest
     }

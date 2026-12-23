@@ -17,19 +17,21 @@ enum Gamepad3DPart: String, CaseIterable, Sendable {
 
 /// The controller the 3D viewer is about, to find its model.
 struct Gamepad3DSubject: Equatable {
-    let name: String
+    /// `nil` without a controller: the generic one.
+    let name: String?
     /// The buttons that not every controller has. A model without them would leave them without zoom or light, so it is not used.
     let extraButtons: Set<String>
     /// The viewer loads the model again when any of these changes.
-    private let isDownloaded: Bool
+    private let isAvailable: Bool
     let color: String?
+    let genericColor: String?
 
     /// `model`: `nil` without a controller. Someone who asks for PlayStation names with another brand's controller sees a DualSense, like in
     /// the rest of Slumber.
-    init?(model: String?, buttons: [MappableControllerButton]) {
+    init(model: String?, buttons: [MappableControllerButton]) {
         let isPlayStation = model.map { $0.localizedCaseInsensitiveContains("DualSense") || $0.localizedCaseInsensitiveContains("DualShock") } ?? false
         let wantsPlayStation = ControllerLayoutStore.shared.preference == .playStation
-        guard let name = wantsPlayStation && !isPlayStation ? "DualSense" : model else { return nil }
+        let name = wantsPlayStation && !isPlayStation ? "DualSense" : model
         self.init(name: name, extraButtons: Set(buttons.filter { [.l4, .r4, .pl, .pr].contains($0) }.map(\.rawValue)))
     }
 
@@ -38,13 +40,14 @@ struct Gamepad3DSubject: Equatable {
         self.init(name: manifest.controllers.first ?? manifest.name, extraButtons: [])
     }
 
-    private init(name: String, extraButtons: Set<String>) {
+    private init(name: String?, extraButtons: Set<String>) {
         let store = ControllerModelStore.shared
-        let manifest = store.manifest(for: name, with: extraButtons)
+        let manifest = name.flatMap { store.manifest(for: $0, with: extraButtons) }
         self.name = name
         self.extraButtons = extraButtons
-        isDownloaded = manifest.map(store.isDownloaded) ?? false
+        isAvailable = manifest.map(store.isAvailable) ?? false
         color = manifest.flatMap(store.color)?.id
+        genericColor = store.generic.flatMap(store.color)?.id
     }
 }
 
@@ -55,6 +58,7 @@ final class Gamepad3DModelRig {
     let node = SCNNode()
     /// How much light it needs, compared with a white controller.
     let neededLight: Double
+    let isGeneric: Bool
 
     private struct Part {
         let node: SCNNode
@@ -89,12 +93,13 @@ final class Gamepad3DModelRig {
     private var states: [Gamepad3DPart: State] = [:]
     private var glow: NSColor?
 
-    /// As wide as the controller drawn in code, and at the same height.
+    /// Every model is this wide, and at this height.
     private static let width: Float = 3.5
     private static let height: Float = -0.1
 
     init(_ model: ControllerModel) {
         neededLight = model.light
+        isGeneric = model.manifest.isGeneric
         // glTF models lie face up, as on a table, with the triggers at the back. Here they stand and face the camera.
         let stand = SCNNode()
         stand.addChildNode(model.node)
@@ -277,17 +282,29 @@ final class Gamepad3DModelRig {
 
     // MARK: Zoom
 
-    /// Where the camera goes to see a button up close, and how the controller turns to show it. `nil`: this model does not have it.
+    /// Where the camera goes to see a button up close, and how the controller turns to show it. `nil`: this model has no place for it.
+    ///
+    /// The generic controller also stands for others with more buttons. What it lacks does not light up, but the camera goes to where it
+    /// would be: Share, between View and Menu; L4 and R4, next to the bumpers; PL and PR, behind the grips.
     func closeUp(of key: Gamepad3DPart) -> (camera: SCNVector3, angles: SCNVector3)? {
-        let group: [Part]
+        let group: [(low: SIMD3<Float>, high: SIMD3<Float>)]
+        func boxes(_ keys: [Gamepad3DPart]) -> [(low: SIMD3<Float>, high: SIMD3<Float>)] {
+            keys.compactMap { parts[$0] }.map { ($0.low, $0.high) }
+        }
         if Gamepad3DPart.directions.contains(key) {
             // The whole D-pad at once: going from one direction to the next does not move the camera.
-            group = Gamepad3DPart.directions.compactMap { parts[$0] }
-        } else if key == .square, parts[key] == nil {
-            // The Share button of an Xbox Series shown with the model of an Xbox One, which has none: the place where it would be.
-            group = [parts[.view], parts[.menu]].compactMap { $0 }
+            group = boxes(Array(Gamepad3DPart.directions))
+        } else if parts[key] != nil {
+            group = boxes([key])
         } else {
-            group = [parts[key]].compactMap { $0 }
+            group = switch key {
+            case .square, .profile: boxes([.view, .menu])
+            case .l4: boxes([.lb])
+            case .r4: boxes([.rb])
+            case .pl: [([-1.16, -0.75, -0.4], [-0.88, -0.13, -0.3])]
+            case .pr: [([0.88, -0.75, -0.4], [1.16, -0.13, -0.3])]
+            default: []
+            }
         }
         guard !group.isEmpty else { return nil }
         let low = group.dropFirst().reduce(group[0].low) { simd_min($0, $1.low) }

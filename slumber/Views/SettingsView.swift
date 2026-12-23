@@ -73,6 +73,9 @@ struct SettingsView: View {
     let onShowToast: (String) -> Void
     let onBack: () -> Void
     @Environment(\.slumberTopSafeInset) private var topSafeInset
+    /// How many sections exist. The first ones fill the window; building them all at once would delay the transition.
+    @State private var builtSections = 2
+    private static let sectionCount = 8
 
     private var theme: SlumberTheme {
         settings.theme
@@ -84,7 +87,8 @@ struct SettingsView: View {
 
     var body: some View {
         ZStack {
-            SlumberBackdrop(theme: theme)
+            // Fills the window. The backdrop is in `ContentView`.
+            Color.clear
 
             VStack(spacing: 0) {
                 header
@@ -97,12 +101,12 @@ struct SettingsView: View {
                         VStack(alignment: .leading, spacing: 26) {
                             languageSection
                             paletteSection
-                            windowSection
-                            controllerSection
-                            storageSection
-                            backupSection
-                            updatesSection
-                            creditsSection
+                            if builtSections > 2 { windowSection }
+                            if builtSections > 3 { controllerSection }
+                            if builtSections > 4 { storageSection }
+                            if builtSections > 5 { backupSection }
+                            if builtSections > 6 { updatesSection }
+                            if builtSections > 7 { creditsSection }
                         }
                         .frame(maxWidth: 980, alignment: .leading)
                         .padding(.horizontal, 44)
@@ -110,8 +114,18 @@ struct SettingsView: View {
                         .frame(maxWidth: .infinity)
                     }
                     .onChange(of: focusedItem) { _, target in
-                        withAnimation(.easeOut(duration: 0.22)) {
-                            proxy.scrollTo(target, anchor: .center)
+                        guard builtSections < Self.sectionCount else {
+                            withAnimation(.easeOut(duration: 0.22)) {
+                                proxy.scrollTo(target, anchor: .center)
+                            }
+                            return
+                        }
+                        // The focus moved before the whole screen was built: its row may not exist until the next pass.
+                        builtSections = Self.sectionCount
+                        Task {
+                            withAnimation(.easeOut(duration: 0.22)) {
+                                proxy.scrollTo(focusedItem, anchor: .center)
+                            }
                         }
                     }
                 }
@@ -138,6 +152,22 @@ struct SettingsView: View {
         .onAppear {
             accessibilityControl.refreshPermissionStatus()
             displayModeManager.refreshDisplayState()
+        }
+        .task {
+            // Once the transition ends, the rest of the screen a section at a time, and what needs the disk.
+            guard (try? await Task.sleep(for: .slumberScreenTransition)) != nil else { return }
+            while builtSections < Self.sectionCount {
+                builtSections += 1
+                guard (try? await Task.sleep(for: .milliseconds(30))) != nil else { return }
+            }
+            packageManager.refreshInstallDirectoryStatus()
+            await ThemePreviewStore.shared.prepare()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
+            packageManager.refreshInstallDirectoryStatus()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in
+            packageManager.refreshInstallDirectoryStatus()
         }
     }
 
@@ -272,10 +302,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 14) {
             sectionTitle(tr("Appearance · Themes & Interfaces", "Apariencia · Temas e interfaces"), systemImage: "paintpalette.fill")
 
-            LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: Self.paletteColumnCount),
-                spacing: 16
-            ) {
+            SlumberGrid(columns: Self.paletteColumnCount, spacing: 16, rowSpacing: 16) {
                 ForEach(SlumberPalette.allCases) { palette in
                     let target = SettingsFocusItem.palette(palette)
                     paletteCard(for: palette, focusTarget: target)
@@ -287,8 +314,8 @@ struct SettingsView: View {
                 settingsRow(
                     title: tr("Animated Moving Backdrops", "Fondos animados en movimiento"),
                     subtitle: tr(
-                        "Enables 3D waves and ribbons at native display refresh rate (60/120 Hz; auto-paused in background or with Reduce Motion)",
-                        "Activa las ondas y cintas 3D a la tasa nativa de la pantalla (60/120 Hz; se pausan en segundo plano o con Reducir movimiento)"
+                        "Moves the backdrop of the animated themes (paused in the background or with Reduce Motion)",
+                        "Mueve el fondo de los temas animados (se pausa en segundo plano o con Reducir movimiento)"
                     ),
                     systemImage: "sparkles.tv.fill",
                     focusTarget: .toggleAnimatedBackdrops,
@@ -318,8 +345,12 @@ struct SettingsView: View {
         return VStack(alignment: .leading, spacing: 12) {
             // Live preview of the theme's procedural background and typography
             ZStack {
-                SlumberBackdrop(theme: previewTheme, animate: false, isPreview: true)
-                    .drawingGroup(opaque: true)
+                if let preview = ThemePreviewStore.shared.images[palette] {
+                    Image(nsImage: preview)
+                        .resizable()
+                } else {
+                    previewTheme.backgroundBase
+                }
 
                 VStack {
                     HStack {
@@ -356,7 +387,7 @@ struct SettingsView: View {
                 }
                 .padding(10)
             }
-            .frame(height: 86)
+            .frame(height: ThemePreviewStore.size.height)
             .clipShape(previewShape)
             .overlay(previewShape.strokeBorder(previewTheme.borderSubtle, lineWidth: 1))
 
@@ -727,9 +758,9 @@ struct SettingsView: View {
     private var controllerModelsSubtitle: String {
         let store = models.store
         if store.isDownloading { return tr("Downloading…", "Descargando…") }
-        let names = store.catalog.map(\.name).joined(separator: ", ")
+        let names = store.downloadable.map(\.name).joined(separator: ", ")
         guard !store.downloadedIDs.isEmpty else { return tr("Optional downloads: \(names)", "Descargas opcionales: \(names)") }
-        let (count, total, size) = (store.downloadedIDs.count, store.catalog.count, ControllerModelStore.sizeText(store.downloadedSize))
+        let (count, total, size) = (store.downloadedIDs.count, store.downloadable.count, ControllerModelStore.sizeText(store.downloadedSize))
         return tr("\(count) of \(total) downloaded · \(size)", "\(count) de \(total) descargados · \(size)")
     }
 
@@ -1063,6 +1094,7 @@ struct SettingsView: View {
         Text(title)
             .font(.system(size: 12, weight: .semibold, design: .default))
             .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+            .slumberInstantFocusColor(isFocused)
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
             .slumberMacOSPillSurface(theme: theme, isEmphasized: isFocused)

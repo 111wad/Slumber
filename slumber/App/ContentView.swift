@@ -77,6 +77,7 @@ struct ContentView: View {
 
     @State var toastMessage: String?
     @State var toastTask: Task<Void, Never>?
+    @State var hubRefreshTask: Task<Void, Never>?
 
     @FocusState var isRootFocused: Bool
 
@@ -98,6 +99,12 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
+            // One backdrop behind every screen: when the screen changes, only what is in front of it is drawn.
+            if route != .youtubeTV {
+                SlumberBackdrop(theme: settings.theme)
+                    .transition(.opacity)
+            }
+
             switch route {
             case .hub:
                 ZStack {
@@ -351,6 +358,11 @@ struct ContentView: View {
                 isAppActive = false
             }
         }
+        .task {
+            // After the splash, so the first time Settings opens they are ready.
+            guard (try? await Task.sleep(for: .seconds(3))) != nil else { return }
+            await ThemePreviewStore.shared.prepare()
+        }
         .focusable(route != .youtubeTV || quickMenuState.isVisible)
         .focusEffectDisabled()
         .focused($isRootFocused)
@@ -399,12 +411,7 @@ struct ContentView: View {
             } else {
                 isRootFocused = true
                 if newRoute == .hub {
-                    launcher.refreshInstalledApps()
-                    packageManager.refreshLocalStatus()
-                    displayModeManager.refreshDisplayState()
-                    networkMonitor.refreshMetrics()
-                    macBatteryMonitor.refresh()
-                    audioOutput.refreshDevices(forceBatteryRefresh: true)
+                    refreshHubAfterTransition()
                     if hubFocusedIndex >= hubItems.count {
                         hubFocusedIndex = max(0, hubItems.count - 1)
                     }

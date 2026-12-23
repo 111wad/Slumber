@@ -76,10 +76,13 @@ struct PackagesView: View {
     let onRestoreHubItem: (HubAppItem) -> Void
     let onBack: () -> Void
     @Environment(\.slumberTopSafeInset) private var topSafeInset
+    /// The rows below the window are built once the transition ends: all at once, they would delay it.
+    @State private var showsAllRows = false
 
     var body: some View {
         ZStack {
-            SlumberBackdrop(theme: theme)
+            // Fills the window. The backdrop is in `ContentView`.
+            Color.clear
 
             VStack(spacing: 0) {
                 header
@@ -102,7 +105,7 @@ struct PackagesView: View {
                         VStack(alignment: .leading, spacing: 26) {
                             updatesSection
                             optimizedPackagesSection
-                            customAppsSection
+                            if showsAllRows { customAppsSection }
                         }
                         .frame(maxWidth: 980, alignment: .leading)
                         .padding(.horizontal, 44)
@@ -110,8 +113,18 @@ struct PackagesView: View {
                         .frame(maxWidth: .infinity)
                     }
                     .onChange(of: focusedItem) { _, target in
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            proxy.scrollTo(target, anchor: .center)
+                        guard !showsAllRows else {
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                proxy.scrollTo(target, anchor: .center)
+                            }
+                            return
+                        }
+                        // The focus moved before the whole list was built: its row may not exist until the next pass.
+                        showsAllRows = true
+                        Task {
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                proxy.scrollTo(focusedItem, anchor: .center)
+                            }
                         }
                     }
                 }
@@ -134,8 +147,13 @@ struct PackagesView: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
-        .onAppear {
-            packageManager.refreshLocalStatus()
+        .task {
+            // Once the screen is in place: looking for the apps would delay its first frame.
+            guard (try? await Task.sleep(for: .slumberScreenTransition)) != nil else { return }
+            showsAllRows = true
+            // The new rows first; then the disk.
+            guard (try? await Task.sleep(for: .milliseconds(60))) != nil else { return }
+            await packageManager.refreshLocalStatusAsync()
             launcher.refreshInstalledApps()
             packageManager.refreshDiskUsage()
         }
@@ -557,64 +575,70 @@ struct PackagesView: View {
             }
             .id(PackagesFocusItem.steamPackage)
 
-            hubPackageRow(
-                .moonlight,
-                title: tr("Moonlight (Game Streaming)", "Moonlight (Juegos en streaming)"),
-                missingSubtitle: tr(
-                    "Not preinstalled · Play your PC games on this Mac; the PC needs Sunshine",
-                    "No viene preinstalado · Juega en este Mac a los juegos de tu PC; el PC necesita Sunshine"
-                ),
-                brandColor: Color(hex: 0x5C6BC0),
-                focusTarget: .moonlightPackage
-            )
-
-            hubPackageRow(
-                .retroarch,
-                title: tr("RetroArch (Emulators)", "RetroArch (Emuladores)"),
-                missingSubtitle: tr(
-                    "Not preinstalled · Emulators in one app; cores are downloaded inside and you add your games",
-                    "No viene preinstalado · Emuladores en una sola app; los cores se descargan dentro y los juegos los pones tú"
-                ),
-                brandColor: Color(hex: 0x7A7F87),
-                focusTarget: .retroarchPackage
-            )
-
-            hubPackageRow(
-                .pcsx2,
-                title: tr("PCSX2 (PlayStation 2)", "PCSX2 (PlayStation 2)"),
-                missingSubtitle: tr(
-                    "Not preinstalled · Opens in Big Picture for the controller; Intel app, needs Rosetta",
-                    "No viene preinstalado · Se abre en Big Picture para el mando; app Intel, necesita Rosetta"
-                ),
-                brandColor: Color(hex: 0x2E6DB4),
-                focusTarget: .pcsx2Package
-            )
-
-            hubPackageRow(
-                .armsx2,
-                title: tr("ARMSX2 (PlayStation 2 · Apple Silicon)", "ARMSX2 (PlayStation 2 · Apple Silicon)"),
-                missingSubtitle: tr(
-                    "Not preinstalled · PCSX2 fork made for Apple Silicon; opens in Big Picture for the controller",
-                    "No viene preinstalado · Versión de PCSX2 para Apple Silicon; se abre en Big Picture para el mando"
-                ),
-                brandColor: Color(hex: 0x4A7FD0),
-                focusTarget: .armsx2Package
-            )
-
-            hubPackageRow(
-                .melonds,
-                title: tr("melonDS (Nintendo DS)", "melonDS (Nintendo DS)"),
-                missingSubtitle: tr(
-                    "Not preinstalled · Slumber adds a controller pointer; not notarized by Apple",
-                    "No viene preinstalado · Slumber añade un puntero para el mando; no está notarizado por Apple"
-                ),
-                brandColor: Color(hex: 0x5FA84A),
-                focusTarget: .melondsPackage
-            )
+            if showsAllRows { hubPackageRows }
             }
             .padding(6)
             .slumberMacOSPanelSurface(theme: theme, cornerRadius: 22)
         }
+    }
+
+    /// The emulators and Moonlight: apps with a `HubPackageApp`.
+    @ViewBuilder
+    private var hubPackageRows: some View {
+        hubPackageRow(
+            .moonlight,
+            title: tr("Moonlight (Game Streaming)", "Moonlight (Juegos en streaming)"),
+            missingSubtitle: tr(
+                "Not preinstalled · Play your PC games on this Mac; the PC needs Sunshine",
+                "No viene preinstalado · Juega en este Mac a los juegos de tu PC; el PC necesita Sunshine"
+            ),
+            brandColor: Color(hex: 0x5C6BC0),
+            focusTarget: .moonlightPackage
+        )
+
+        hubPackageRow(
+            .retroarch,
+            title: tr("RetroArch (Emulators)", "RetroArch (Emuladores)"),
+            missingSubtitle: tr(
+                "Not preinstalled · Emulators in one app; cores are downloaded inside and you add your games",
+                "No viene preinstalado · Emuladores en una sola app; los cores se descargan dentro y los juegos los pones tú"
+            ),
+            brandColor: Color(hex: 0x7A7F87),
+            focusTarget: .retroarchPackage
+        )
+
+        hubPackageRow(
+            .pcsx2,
+            title: tr("PCSX2 (PlayStation 2)", "PCSX2 (PlayStation 2)"),
+            missingSubtitle: tr(
+                "Not preinstalled · Opens in Big Picture for the controller; Intel app, needs Rosetta",
+                "No viene preinstalado · Se abre en Big Picture para el mando; app Intel, necesita Rosetta"
+            ),
+            brandColor: Color(hex: 0x2E6DB4),
+            focusTarget: .pcsx2Package
+        )
+
+        hubPackageRow(
+            .armsx2,
+            title: tr("ARMSX2 (PlayStation 2 · Apple Silicon)", "ARMSX2 (PlayStation 2 · Apple Silicon)"),
+            missingSubtitle: tr(
+                "Not preinstalled · PCSX2 fork made for Apple Silicon; opens in Big Picture for the controller",
+                "No viene preinstalado · Versión de PCSX2 para Apple Silicon; se abre en Big Picture para el mando"
+            ),
+            brandColor: Color(hex: 0x4A7FD0),
+            focusTarget: .armsx2Package
+        )
+
+        hubPackageRow(
+            .melonds,
+            title: tr("melonDS (Nintendo DS)", "melonDS (Nintendo DS)"),
+            missingSubtitle: tr(
+                "Not preinstalled · Slumber adds a controller pointer; not notarized by Apple",
+                "No viene preinstalado · Slumber añade un puntero para el mando; no está notarizado por Apple"
+            ),
+            brandColor: Color(hex: 0x5FA84A),
+            focusTarget: .melondsPackage
+        )
     }
 
     private func installedSubtitle(hubItemID: String) -> String {
@@ -809,11 +833,12 @@ struct PackagesView: View {
             Text(badge)
                 .font(.system(size: 12, weight: .semibold, design: .default))
                 .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+                .slumberInstantFocusColor(isFocused)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
                 .slumberMacOSPillSurface(theme: theme, isEmphasized: isFocused)
 
-            if let packageID = focusTarget.packageID, packageManager.removableAppURL(for: packageID) != nil {
+            if let packageID = focusTarget.packageID, packageManager.removablePackages.contains(packageID) {
                 Button {
                     focusedItem = focusTarget
                     packageManager.prepareRemoval(packageID)
@@ -860,7 +885,7 @@ struct PackagesView: View {
             ConsoleKeycapHint(key: "↑↓", label: tr("Navigate", "Navegar"), theme: theme)
             ConsoleKeycapHint(button: .a, label: tr("Select", "Seleccionar"), theme: theme, emphasized: true)
             ConsoleKeycapHint(button: .b, label: tr("Back to Hub", "Volver al Hub"), theme: theme)
-            if let packageID = focusedItem.packageID, packageManager.removableAppURL(for: packageID) != nil {
+            if let packageID = focusedItem.packageID, packageManager.removablePackages.contains(packageID) {
                 ConsoleKeycapHint(button: .menu, label: tr("Remove", "Borrar"), theme: theme)
             }
             Spacer()

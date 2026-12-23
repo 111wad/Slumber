@@ -164,7 +164,13 @@ final class AppLauncherService {
 
     /// Cache of real icons (.icns) extracted from /Applications for Hub cards.
     var appIcons: [ExternalAppTarget: NSImage] = [:]
-    var customAppIcons: [String: NSImage] = [:]
+    /// By path. Only a cache: reading it does not make a view depend on it.
+    @ObservationIgnored private var customAppIcons: [String: NSImage] = [:]
+    /// Icons of the catalog, by app, until the next `refreshInstalledApps()`. `nil`: not installed. Packages asks for all of them on every
+    /// redraw, and looking for the apps takes several milliseconds.
+    @ObservationIgnored private var catalogIcons: [String: NSImage?] = [:]
+    /// With the date of the app, so that an updated one gets its new icon.
+    @ObservationIgnored private var hubIcons: [URL: (date: Date?, icon: NSImage)] = [:]
     /// Real icons of Spotify and Spotifast, for Spontrol's Hub tile (`nil` when not installed).
     var spotifyAppIcon: NSImage?
     var spotifastAppIcon: NSImage?
@@ -218,46 +224,53 @@ final class AppLauncherService {
         for target in [ExternalAppTarget.steamBigPicture, .plex, .infuse] {
             if let url = applicationURL(for: target) {
                 found.insert(target)
-                let icon = NSWorkspace.shared.icon(forFile: url.path)
-                icon.size = NSSize(width: 256, height: 256)
-                loadedIcons[target] = icon
+                loadedIcons[target] = hubIcon(forAppAt: url)
             }
         }
 
-        installedTargets = found
-        appIcons = loadedIcons
+        catalogIcons = [:]
+        // Only what changed: assigning the same thing again would redraw the Hub.
+        update(\.installedTargets, found)
+        update(\.appIcons, loadedIcons)
 
-        isPlexHTPCInstalled = Self.resolvedAppURL(
+        update(\.isPlexHTPCInstalled, Self.resolvedAppURL(
             bundleIDs: [Self.plexHTPCBundleID],
             appBundleName: "Plex HTPC.app",
             customInstallDirectory: customInstallDirectoryPath
-        ) != nil
-        isPlexServerInstalled = Self.resolvedAppURL(
+        ) != nil)
+        update(\.isPlexServerInstalled, Self.resolvedAppURL(
             bundleIDs: [Self.plexServerBundleID],
             appBundleName: "Plex Media Server.app",
             customInstallDirectory: customInstallDirectoryPath
-        ) != nil
-        isVacuumTubeInstalled = Self.resolvedVacuumTubeAppURL(customInstallDirectory: customInstallDirectoryPath) != nil
+        ) != nil)
+        update(\.isVacuumTubeInstalled, Self.resolvedVacuumTubeAppURL(customInstallDirectory: customInstallDirectoryPath) != nil)
         let spotifastURL = Self.resolvedAppURL(
             bundleIDs: [Self.spotifastBundleID],
             appBundleName: "Spotifast.app",
             customInstallDirectory: customInstallDirectoryPath
         )
-        isSpotifastInstalled = spotifastURL != nil
-        spotifastAppIcon = spotifastURL.map { Self.hubIcon(forAppAt: $0) }
+        update(\.isSpotifastInstalled, spotifastURL != nil)
+        update(\.spotifastAppIcon, spotifastURL.map { hubIcon(forAppAt: $0) })
         let spotifyURL = Self.resolvedAppURL(
             bundleIDs: [Self.spotifyBundleID],
             appBundleName: "Spotify.app",
             customInstallDirectory: customInstallDirectoryPath
         )
-        isSpotifyOfficialInstalled = spotifyURL != nil
-        spotifyAppIcon = spotifyURL.map { Self.hubIcon(forAppAt: $0) }
-        resolvedPlexDisplayName = "Plex HTPC"
+        update(\.isSpotifyOfficialInstalled, spotifyURL != nil)
+        update(\.spotifyAppIcon, spotifyURL.map { hubIcon(forAppAt: $0) })
+        update(\.resolvedPlexDisplayName, "Plex HTPC")
     }
 
-    private static func hubIcon(forAppAt url: URL) -> NSImage {
+    private func update<Value: Equatable>(_ property: ReferenceWritableKeyPath<AppLauncherService, Value>, _ value: Value) {
+        if self[keyPath: property] != value { self[keyPath: property] = value }
+    }
+
+    private func hubIcon(forAppAt url: URL) -> NSImage {
+        let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        if let cached = hubIcons[url], cached.date == date { return cached.icon }
         let icon = NSWorkspace.shared.icon(forFile: url.path)
         icon.size = NSSize(width: 256, height: 256)
+        hubIcons[url] = (date, icon)
         return icon
     }
 
@@ -295,21 +308,26 @@ final class AppLauncherService {
     }
 
     func icon(forBundleIDs bundleIDs: [String], appBundleName: String? = nil) -> NSImage? {
-        guard let url = Self.resolvedAppURL(
-            bundleIDs: bundleIDs,
-            appBundleName: appBundleName,
-            customInstallDirectory: customInstallDirectoryPath
-        ) else {
-            return nil
+        catalogIcon(bundleIDs.joined(separator: ",") + (appBundleName ?? "")) {
+            Self.resolvedAppURL(
+                bundleIDs: bundleIDs,
+                appBundleName: appBundleName,
+                customInstallDirectory: customInstallDirectoryPath
+            )
         }
-        return icon(forAppPath: url.path)
     }
 
     func vacuumTubeIcon() -> NSImage? {
-        guard let url = Self.resolvedVacuumTubeAppURL(customInstallDirectory: customInstallDirectoryPath) else {
-            return nil
+        catalogIcon(Self.vacuumTubeBundleID) {
+            Self.resolvedVacuumTubeAppURL(customInstallDirectory: customInstallDirectoryPath)
         }
-        return icon(forAppPath: url.path)
+    }
+
+    private func catalogIcon(_ key: String, _ find: () -> URL?) -> NSImage? {
+        if let known = catalogIcons[key] { return known }
+        let icon = find().map { hubIcon(forAppAt: $0) }
+        catalogIcons[key] = .some(icon)
+        return icon
     }
 
     func launchCustomApp(_ customApp: CustomHubApp, forceFullScreen: Bool = true, opening game: URL? = nil) -> LaunchOutcome {

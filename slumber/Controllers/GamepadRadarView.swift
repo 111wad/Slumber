@@ -7,14 +7,14 @@ struct GamepadRadarView: View {
     let backLabel: String
     let onBack: () -> Void
 
-    @State private var holdBackProgress: Double = 0
     @State private var cameraPreset: Gamepad3DCameraPreset = .autoFocus
     @State private var autoFocusLabel: String?
     @Environment(\.slumberTopSafeInset) private var topSafeInset
 
     var body: some View {
         ZStack {
-            SlumberBackdrop(theme: theme)
+            // Fills the window. The backdrop is in `ContentView`.
+            Color.clear
 
             VStack(spacing: 16) {
                 headerSection
@@ -34,8 +34,8 @@ struct GamepadRadarView: View {
                                 .strokeBorder(theme.borderSubtle, lineWidth: 1)
                         )
 
-                    Gamepad3DSceneView(
-                        snapshot: manager.state,
+                    Gamepad3DLiveView(
+                        manager: manager,
                         theme: theme,
                         cameraPreset: cameraPreset,
                         subject: Gamepad3DSubject(
@@ -104,22 +104,10 @@ struct GamepadRadarView: View {
                     }
                     .padding(16)
 
-                    // Compact extra button + analog indicators in the bottom corner
                     VStack {
                         Spacer()
-                        HStack(spacing: 14) {
-                            analogPill(title: "LS", text: String(format: "%.2f, %.2f", manager.state.leftX, manager.state.leftY), active: abs(manager.state.leftX) > 0.15 || abs(manager.state.leftY) > 0.15 || manager.state.leftStickClick)
-                            analogPill(title: "RS", text: String(format: "%.2f, %.2f", manager.state.rightX, manager.state.rightY), active: abs(manager.state.rightX) > 0.15 || abs(manager.state.rightY) > 0.15 || manager.state.rightStickClick)
-                            analogPill(title: buttonName(.lt), text: "\(Int(manager.state.leftTrigger * 100))%", active: manager.state.leftTrigger > 0.08)
-                            analogPill(title: buttonName(.rt), text: "\(Int(manager.state.rightTrigger * 100))%", active: manager.state.rightTrigger > 0.08)
-                            Spacer()
-                            miniStatusPill("L4", active: manager.state.buttonL4)
-                            miniStatusPill("R4", active: manager.state.buttonR4)
-                            miniStatusPill("PL", active: manager.state.buttonPL)
-                            miniStatusPill("PR", active: manager.state.buttonPR)
-                            miniStatusPill("Sq", active: manager.state.buttonShare)
-                        }
-                        .padding(16)
+                        RadarTelemetryRow(manager: manager, theme: theme)
+                            .padding(16)
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -128,7 +116,7 @@ struct GamepadRadarView: View {
                 // Active profile + diagnostics + latest button presses
                 HStack(spacing: 16) {
                     profileTelemetryCard
-                    eventLogSection
+                    RadarEventLog(manager: manager, theme: theme)
                 }
                 .frame(height: 118)
 
@@ -138,30 +126,8 @@ struct GamepadRadarView: View {
             .padding(.top, max(22, topSafeInset + 8))
             .padding(.bottom, 22)
         }
-        .onChange(of: manager.state.leftShoulder && manager.state.rightShoulder) { _, bothPressed in
-            if bothPressed {
-                cameraPreset = cameraPreset.next
-            }
-        }
-        .task(id: manager.state.buttonB) {
-            guard manager.state.buttonB else {
-                withAnimation(.easeOut(duration: 0.15)) {
-                    holdBackProgress = 0
-                }
-                return
-            }
-
-            let totalSteps = 18
-            for step in 1...totalSteps {
-                try? await Task.sleep(for: .milliseconds(50))
-                if Task.isCancelled || !manager.state.buttonB {
-                    holdBackProgress = 0
-                    return
-                }
-                holdBackProgress = Double(step) / Double(totalSteps)
-            }
-            holdBackProgress = 0
-            onBack()
+        .background {
+            RadarShoulderShortcut(manager: manager) { cameraPreset = cameraPreset.next }
         }
     }
 
@@ -271,7 +237,87 @@ struct GamepadRadarView: View {
         )
     }
 
-    private var eventLogSection: some View {
+    private var footerBar: some View {
+        HStack(spacing: 18) {
+            RadarHoldToGoBack(manager: manager, theme: theme, onBack: onBack)
+            ConsoleKeycapHint([.button(.lb), .text("+"), .button(.rb)], label: tr("Change 3D angle", "Cambiar ángulo 3D"), theme: theme)
+            ConsoleKeycapHint(key: "Esc", label: tr("Back with keyboard", "Volver con teclado"), theme: theme)
+
+            Spacer()
+
+            Text(tr("Press any button for auto mini-zoom · Controller settings on previous screen", "Pulsa cualquier botón para hacer mini zoom automático · Ajustes del mando en la pantalla anterior"))
+                .font(.system(size: 12, weight: .medium, design: .default))
+                .foregroundStyle(theme.textMuted)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+        .background(theme.surfacePanel, in: Capsule())
+        .overlay(Capsule().strokeBorder(theme.borderSubtle, lineWidth: 1))
+    }
+}
+
+// The parts that follow the controller read its state on their own: it changes with every stick movement, and the whole screen would be
+// redrawn with it.
+
+/// Both shoulder buttons change the angle.
+private struct RadarShoulderShortcut: View {
+    let manager: GamepadManager
+    let action: () -> Void
+
+    var body: some View {
+        Color.clear
+            .onChange(of: manager.state.leftShoulder && manager.state.rightShoulder) { _, bothPressed in
+                if bothPressed { action() }
+            }
+    }
+}
+
+/// Holding the back button leaves the viewer: a short press only shows it on the controller.
+private struct RadarHoldToGoBack: View {
+    let manager: GamepadManager
+    let theme: SlumberTheme
+    let onBack: () -> Void
+
+    @State private var progress: Double = 0
+
+    var body: some View {
+        HStack(spacing: 18) {
+            ConsoleKeycapHint([.text(tr("Hold", "Mantén")), .button(.b)], label: tr("Back with controller", "Volver con mando"), theme: theme)
+
+            if progress > 0 {
+                ProgressView(value: progress, total: 1.0)
+                    .tint(theme.accentPrimary)
+                    .frame(width: 90)
+            }
+        }
+        .task(id: manager.state.buttonB) {
+            guard manager.state.buttonB else {
+                withAnimation(.easeOut(duration: 0.15)) {
+                    progress = 0
+                }
+                return
+            }
+
+            let totalSteps = 18
+            for step in 1...totalSteps {
+                try? await Task.sleep(for: .milliseconds(50))
+                if Task.isCancelled || !manager.state.buttonB {
+                    progress = 0
+                    return
+                }
+                progress = Double(step) / Double(totalSteps)
+            }
+            progress = 0
+            onBack()
+        }
+    }
+}
+
+private struct RadarEventLog: View {
+    let manager: GamepadManager
+    let theme: SlumberTheme
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(tr("LIVE INPUT LOG", "ÚLTIMAS PULSACIONES EN VIVO"))
                 .font(.system(size: 10.5, weight: .bold, design: .default))
@@ -300,30 +346,27 @@ struct GamepadRadarView: View {
                 .strokeBorder(theme.borderSubtle, lineWidth: 1)
         )
     }
+}
 
-    private var footerBar: some View {
-        HStack(spacing: 18) {
-            ConsoleKeycapHint([.text(tr("Hold", "Mantén")), .button(.b)], label: tr("Back with controller", "Volver con mando"), theme: theme)
+/// Sticks, triggers and extra buttons, under the 3D controller.
+private struct RadarTelemetryRow: View {
+    let manager: GamepadManager
+    let theme: SlumberTheme
 
-            if holdBackProgress > 0 {
-                ProgressView(value: holdBackProgress, total: 1.0)
-                    .tint(theme.accentPrimary)
-                    .frame(width: 90)
-            }
-
-            ConsoleKeycapHint([.button(.lb), .text("+"), .button(.rb)], label: tr("Change 3D angle", "Cambiar ángulo 3D"), theme: theme)
-            ConsoleKeycapHint(key: "Esc", label: tr("Back with keyboard", "Volver con teclado"), theme: theme)
-
+    var body: some View {
+        let state = manager.state
+        HStack(spacing: 14) {
+            analogPill(title: "LS", text: String(format: "%.2f, %.2f", state.leftX, state.leftY), active: abs(state.leftX) > 0.15 || abs(state.leftY) > 0.15 || state.leftStickClick)
+            analogPill(title: "RS", text: String(format: "%.2f, %.2f", state.rightX, state.rightY), active: abs(state.rightX) > 0.15 || abs(state.rightY) > 0.15 || state.rightStickClick)
+            analogPill(title: buttonName(.lt), text: "\(Int(state.leftTrigger * 100))%", active: state.leftTrigger > 0.08)
+            analogPill(title: buttonName(.rt), text: "\(Int(state.rightTrigger * 100))%", active: state.rightTrigger > 0.08)
             Spacer()
-
-            Text(tr("Press any button for auto mini-zoom · Controller settings on previous screen", "Pulsa cualquier botón para hacer mini zoom automático · Ajustes del mando en la pantalla anterior"))
-                .font(.system(size: 12, weight: .medium, design: .default))
-                .foregroundStyle(theme.textMuted)
+            miniStatusPill("L4", active: state.buttonL4)
+            miniStatusPill("R4", active: state.buttonR4)
+            miniStatusPill("PL", active: state.buttonPL)
+            miniStatusPill("PR", active: state.buttonPR)
+            miniStatusPill("Sq", active: state.buttonShare)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 10)
-        .background(theme.surfacePanel, in: Capsule())
-        .overlay(Capsule().strokeBorder(theme.borderSubtle, lineWidth: 1))
     }
 
     private func analogPill(title: String, text: String, active: Bool) -> some View {

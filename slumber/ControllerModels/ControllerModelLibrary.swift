@@ -13,7 +13,8 @@ nonisolated protocol ControllerModelSource: Sendable {
     func file(of manifest: ControllerModelManifest) async throws -> URL?
 }
 
-/// The models Slumber knows. Their manifests, `<id>.controller.json`, come with the app, and each GLB is only here if it was downloaded.
+/// The models Slumber knows. Their manifests, `<id>.controller.json`, come with the app. Each GLB is only here if it was
+/// downloaded, except the ones included in the app.
 nonisolated struct DownloadableControllerModels: ControllerModelSource {
     var folder = Bundle.main.resourceURL ?? Bundle.main.bundleURL
     var downloads = URL.applicationSupportDirectory.appending(path: "Slumber/ControllerModels", directoryHint: .isDirectory)
@@ -26,11 +27,19 @@ nonisolated struct DownloadableControllerModels: ControllerModelSource {
     }
 
     func file(of manifest: ControllerModelManifest) -> URL? {
+        if isIncluded(manifest) { return included(manifest) }
         let file = destination(of: manifest)
         return FileManager.default.fileExists(atPath: file.path) ? file : nil
     }
 
-    /// Where its GLB is, or will be.
+    /// Whether its GLB comes with the app. It is never downloaded or deleted.
+    func isIncluded(_ manifest: ControllerModelManifest) -> Bool {
+        FileManager.default.fileExists(atPath: included(manifest).path)
+    }
+
+    private func included(_ manifest: ControllerModelManifest) -> URL { folder.appending(path: manifest.file) }
+
+    /// Where its GLB is, or will be, when it is downloaded.
     func destination(of manifest: ControllerModelManifest) -> URL {
         downloads.appending(path: manifest.file)
     }
@@ -84,6 +93,17 @@ nonisolated struct ControllerModelLibrary: Sendable {
             }
         }
         if let failure { throw failure }
+        return nil
+    }
+
+    /// The one for every controller without a model of its own.
+    @concurrent
+    func genericModel(color: String? = nil) async throws -> ControllerModel? {
+        for source in sources {
+            if let manifest = try await source.manifests().first(where: \.isGeneric), let file = try await source.file(of: manifest) {
+                return try Self.read(manifest, from: file, color: color)
+            }
+        }
         return nil
     }
 

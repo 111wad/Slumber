@@ -79,6 +79,23 @@ extension ContentView {
         }
     }
 
+    /// What may have changed while another screen was open. It waits for the Hub to be in place: together these checks take longer than a
+    /// frame, and the animation would start late.
+    func refreshHubAfterTransition() {
+        hubRefreshTask?.cancel()
+        hubRefreshTask = Task { @MainActor in
+            guard (try? await Task.sleep(for: .slumberScreenTransition)) != nil, route == .hub else { return }
+            await packageManager.refreshLocalStatusAsync()
+            guard !Task.isCancelled, route == .hub else { return }
+            launcher.refreshInstalledApps()
+            displayModeManager.refreshDisplayState()
+            networkMonitor.refreshMetrics()
+            macBatteryMonitor.refresh()
+            audioOutput.refreshDevices(forceBatteryRefresh: true)
+            if hubFocusedIndex >= hubItems.count { hubFocusedIndex = max(0, hubItems.count - 1) }
+        }
+    }
+
     func activateHubItem(_ item: HubAppItem) {
         switch item.action {
         case .openSettings:

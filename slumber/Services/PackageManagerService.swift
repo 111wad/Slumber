@@ -148,7 +148,11 @@ final class PackageManagerService {
     var isPlexServerRunning: Bool = false
 
     /// Custom folder for installing apps/packages (`nil` = `/Applications`).
-    var customInstallDirectoryPath: String?
+    var customInstallDirectoryPath: String? {
+        didSet {
+            if oldValue != customInstallDirectoryPath { refreshInstallDirectoryStatus() }
+        }
+    }
 
     var effectiveInstallDirectoryPath: String {
         customInstallDirectoryPath ?? Self.defaultInstallDirectoryPath
@@ -158,8 +162,14 @@ final class PackageManagerService {
         URL(fileURLWithPath: effectiveInstallDirectoryPath, isDirectory: true)
     }
 
-    var installDirectoryStatus: InstallDirectoryStatus {
-        Self.inspectInstallDirectory(effectiveInstallDirectoryPath)
+    /// The installation folder the last time it was looked at. The views read this one: looking at the disk on every redraw slows them down.
+    private(set) var installDirectoryStatus = PackageManagerService.inspectInstallDirectory(PackageManagerService.defaultInstallDirectoryPath)
+    /// The packages that can be removed, from the last check of what is installed.
+    private(set) var removablePackages: Set<ManagedPackageID> = []
+
+    func refreshInstallDirectoryStatus() {
+        let status = Self.inspectInstallDirectory(effectiveInstallDirectoryPath)
+        if installDirectoryStatus != status { installDirectoryStatus = status }
     }
 
     /// Result and state of the app detection window (first launch, or when the user asks for it).
@@ -223,6 +233,7 @@ final class PackageManagerService {
         let spontrol: String?
         let hubPackages: [ManagedPackageID: InstalledHubPackage]
         let isPlexServerRunning: Bool
+        let removable: Set<ManagedPackageID>
     }
 
     private nonisolated static func collectLocalStatus(customDir: String?) -> LocalStatusSnapshot {
@@ -293,7 +304,10 @@ final class PackageManagerService {
             steam: steam,
             spontrol: spontrol,
             hubPackages: hubPackages,
-            isPlexServerRunning: serverRunning
+            isPlexServerRunning: serverRunning,
+            removable: Set(ManagedPackageID.allCases.filter {
+                removableAppURL(for: $0, hubPackages: hubPackages, customDir: customDir) != nil
+            })
         )
     }
 
@@ -309,6 +323,7 @@ final class PackageManagerService {
         if installedSteamVersion != snapshot.steam { installedSteamVersion = snapshot.steam; changed = true }
         if installedSpontrolVersion != snapshot.spontrol { installedSpontrolVersion = snapshot.spontrol; changed = true }
         if installedHubPackages != snapshot.hubPackages { installedHubPackages = snapshot.hubPackages; changed = true }
+        if removablePackages != snapshot.removable { removablePackages = snapshot.removable }
         if isPlexServerRunning != snapshot.isPlexServerRunning { isPlexServerRunning = snapshot.isPlexServerRunning; changed = true }
         if changed && (!initialScanEntries.isEmpty || isShowingDetectionModal) {
             rebuildSupportedAppsScanEntries()
@@ -392,6 +407,7 @@ final class PackageManagerService {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
+        refreshInstallDirectoryStatus()
         panel.directoryURL = installDirectoryStatus.isAvailable
             ? effectiveInstallDirectoryURL
             : URL(fileURLWithPath: Self.defaultInstallDirectoryPath)
@@ -851,11 +867,23 @@ final class PackageManagerService {
 
     /// The app bundle that "Remove" would move to the Trash, wherever the user keeps it, or `nil` when it is not installed.
     func removableAppURL(for packageID: ManagedPackageID) -> URL? {
-        installedAppURL(for: packageID).flatMap { $0.path.hasPrefix("/System/") ? nil : $0 }
+        Self.removableAppURL(for: packageID, hubPackages: installedHubPackages, customDir: customInstallDirectoryPath)
+    }
+
+    private nonisolated static func removableAppURL(
+        for packageID: ManagedPackageID, hubPackages: [ManagedPackageID: InstalledHubPackage], customDir: String?
+    ) -> URL? {
+        installedAppURL(for: packageID, hubPackages: hubPackages, customDir: customDir)
+            .flatMap { $0.path.hasPrefix("/System/") ? nil : $0 }
     }
 
     private func installedAppURL(for packageID: ManagedPackageID) -> URL? {
-        let customDir = customInstallDirectoryPath
+        Self.installedAppURL(for: packageID, hubPackages: installedHubPackages, customDir: customInstallDirectoryPath)
+    }
+
+    private nonisolated static func installedAppURL(
+        for packageID: ManagedPackageID, hubPackages: [ManagedPackageID: InstalledHubPackage], customDir: String?
+    ) -> URL? {
         func app(_ bundleID: String, _ name: String) -> URL? {
             AppLauncherService.resolvedAppURL(bundleIDs: [bundleID], appBundleName: name, customInstallDirectory: customDir)
         }
@@ -870,7 +898,7 @@ final class PackageManagerService {
         case .steam: app("com.valvesoftware.steam", "Steam.app")
         case .youtubeTV: nil
         case .kodi, .moonlight, .retroarch, .pcsx2, .armsx2, .melonds:
-            installedHubPackages[packageID].map { URL(fileURLWithPath: $0.path) }
+            hubPackages[packageID].map { URL(fileURLWithPath: $0.path) }
         }
     }
 
@@ -1673,6 +1701,7 @@ final class PackageManagerService {
         }
 
         do {
+            refreshInstallDirectoryStatus()
             let dirStatus = installDirectoryStatus
             guard dirStatus.isAvailable else {
                 throw NSError(domain: "SlumberPackages", code: 2, userInfo: [

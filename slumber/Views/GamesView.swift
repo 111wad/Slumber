@@ -83,7 +83,8 @@ struct GamesView: View {
         GeometryReader { proxy in
             let horizontalPadding = max(isTV ? 64 : 44, min(96, proxy.size.width * (isTV ? 0.065 : 0.055)))
             ZStack {
-                SlumberBackdrop(theme: theme)
+                // Fills the window. The backdrop is in `ContentView`.
+                Color.clear
 
                 VStack(alignment: .leading, spacing: 0) {
                     header

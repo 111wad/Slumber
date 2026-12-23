@@ -1,6 +1,7 @@
 import Foundation
 
-/// What a controller model is, read from a JSON file that comes with the app. Its GLB is downloaded only if the user wants it.
+/// What a controller model is, read from a JSON file that comes with the app. Its GLB is downloaded only if the user wants it,
+/// except the one of the generic controller, which also comes with the app.
 nonisolated struct ControllerModelManifest: Codable, Equatable, Identifiable, Sendable {
     /// Stays the same from one version to the next: `dualsense`.
     let id: String
@@ -56,6 +57,9 @@ nonisolated struct ControllerModelManifest: Codable, Equatable, Identifiable, Se
         let en: String
         let es: String
     }
+
+    /// The one for every controller without a model of its own, or whose model is not on this Mac.
+    var isGeneric: Bool { id == "xbox-one" }
 
     /// The color with that ID, or the first one.
     func color(_ id: String?) -> Color? {

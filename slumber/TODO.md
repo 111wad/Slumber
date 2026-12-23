@@ -13,18 +13,17 @@
   - **Two identical ones:** turned on one after the other, and both already on when Slumber opens (**?** in the row).
   - **One without an ID:** change USB ports and check that it keeps its settings.
   - **DualSense or DualShock 4:** the same MAC by cable and by Bluetooth.
-- [ ] **Generic 3D controller:** the user is making one and will send it. It replaces the controller drawn in code for everyone without a model, so it has to come inside the app and needs L4, R4, PL and PR too (8BitDo).
-- [ ] **Validate on Mac — X deletes in the 3D models panel (2026-12-22):** with the controller, X asks to delete and does not change the theme; outside the panel it changes the theme as always.
-- [ ] **Validate on Mac — suggested 3D model (2026-12-22):** delete the Xbox One model and, with **Button Layout** on Automatic, open the controllers from the Hub with the Xbox: it offers the Xbox One once. Share zooms in between View and Menu. Try *Download*, and *Use the generic one* with another controller. To be asked again: `defaults delete com.alvarowadpersonalteam.slumber slumber.controllerModelSuggestions`, with Slumber closed.
-- [ ] **Validate on Mac — 3D model of the DualSense (2026-12-22):** download it first.
-  - **Without a DualSense:** set **Settings → Button Layout** to PlayStation, with the Xbox or with nothing connected. In the button map and in the 3D viewer, each button gets closer and lights up, in dark and light themes. The 8BitDo shows the controller drawn in code there, because a DualSense has no L4, R4, PL or PR.
-  - **With a DualSense:** it shows up without changing any setting, and pressing the touchpad also gets closer and lights up. The mute button does not: macOS does not report it.
-- [ ] **Validate on Mac — 3D models of the DualShock 4 and the Xbox One (2026-12-22):** download them first.
-  - **With one of them:** it shows up by itself in the button map and in the 3D viewer. Each button gets closer and lights up, in dark and light themes; on the DualShock 4, also the touchpad; on the Xbox One, the D-pad tilts.
-  - **Without them:** an Xbox Series X|S uses the model of the Xbox One, with **Button Layout** on Automatic.
-- [ ] **Validate on Mac — 3D model of the 8BitDo Ultimate 2 (2026-12-22):** its download works once `controller-models/` is pushed to `main`. With **Button Layout** on Automatic, open the controllers with the 8BitDo: it offers the model. In the button map and in the 3D viewer each button gets closer and lights up, also L4, R4, PL, PR and Square. Try purple, black and white, in dark and light themes.
-- [ ] **Validate on Mac — reorganized code (2026-12-22):** nothing should look or behave differently. With the controller, go through every row of Settings (↑ ↓, and ← → on the ones with a value) and of Packages, then open and close the Quick Menu, App Options and the button map.
-- [ ] **Validate on Mac — closed apps, logo (2026-12-22):** open Infuse from the Hub and close it (L3, and Y in its options): the light goes off and Quit disappears from its options. The logo looks sharp in the Hub, the splash, the guide and app detection, on the MacBook and the TV.
+- [ ] **Validate on Mac — smoothness (2026-12-23):** hold a direction in the Hub, Settings, Packages, the button map, App Options and the Quick Menu (over another app too), and open and close each screen: no stutter, on the MacBook and on the TV. Also:
+  - Open Settings or Packages and hold ↓ at once: the list follows the focus to the end.
+  - The theme cards in Settings have their picture, and changing the theme fades the backdrop, also with an animated one.
+  - The three animated themes now move at 30 frames per second: see whether they still look smooth, on the MacBook and on the TV, and that moving through the menus over them is as smooth as before. If not, `frameInterval` in `SlumberBackdrop.swift`.
+  - Organize the Hub (hold A) with a full grid: tiles move and pin as before.
+  - 3D viewer: LB + RB changes the angle, and holding B goes back.
+  - In light themes, panels no longer leave a grey shadow around what is inside them; it was not intended.
+- [ ] **Validate on Mac — generic 3D controller (2026-12-23):** delete the 8BitDo model and open the button map with it: the Xbox One shows up at once. L4, R4, PL, PR and Square get closer to where they would be, without light. With no controller, the 3D viewer shows it too. In Settings › 3D Controller Models, the Xbox One says *Included with Slumber*, changes color, and X does not delete it.
+- [ ] **Validate on Mac — 3D model with a real DualSense:** it shows up without changing any setting, and pressing the touchpad also gets closer and lights up. The mute button does not: macOS does not report it. Without a DualSense, validated by the user on 2026-12-23.
+- [ ] **Validate on Mac — 3D models with a real DualShock 4 or Xbox One:** download the one of the DualShock 4 first. Each shows up by itself in the button map and in the 3D viewer. Each button gets closer and lights up, in dark and light themes; on the DualShock 4, also the touchpad; on the Xbox One, the D-pad tilts.
+- [ ] **Validate on Mac — logo (2026-12-22):** it looks sharp in the Hub, the splash, the guide and app detection, on the MacBook and the TV.
 - [ ] **Validate on Mac — Remove from Hub (2026-12-22):** remove PCSX2 and YouTube from their options, then bring one back with Add a Mac App and the other from its row in Packages, with the controller.
 - [ ] **Validate on Mac — PCSX2 removal, credits (2026-12-22):** remove PCSX2 from Packages (it is on the Desktop, so macOS may ask for access to that folder), and move through Settings › Credits with the controller.
 - **Idea:** the DS covers for PS2 games too.
@@ -33,7 +32,6 @@
   - **Notifications:** validated by the user on 2026-12-22 ("they work well").
   - **Later:** reply, dismiss, a toast when one arrives, choosing which apps show.
 - [ ] **Validate on Mac — v1.1.0:** downloads work well (user, 2026-12-22). Still to check: the Kodi tile appears only when installed and, with Kodi in front, only Home acts in Slumber; full screen on launch behaves; YouTube offers VacuumTube and Integrated only. No catalog package is a `.pkg` yet.
-- [ ] **Updates — publish the first GitHub release and test the installer:** create a release tagged `vX.Y.Z` (higher than the installed version) with a `.zip` of `slumber.app` (Release build, e.g. `ditto -c -k --keepParent slumber.app Slumber-X.Y.Z.zip`). Then, from a copy in `/Applications` (Xcode builds only open the release page), check: automatic and manual checks, the toast, download progress, the swap + relaunch, and the "Slumber updated to …" toast. Watch for macOS *App Management* blocking the swap if the release is signed with a different identity than the installed copy.
 - [ ] **Validate on Mac — Slumber parts of the last Spontrol releases** (the Spotify parts moved to Spontrol's `TODO.md`):
   - **Pending validations on Mac (Spontrol v1.7.0 — new name + Hub icon):** the name *Spontrol* everywhere (Hub tile, App Options, Packages, detection modal); **Hub → Spontrol → Options → Hub Icon** cycles with A and ←→ only among Spontrol and the apps installed on the Mac (Spotify, Spotifast), the tile shows the real icon at once, the choice survives a relaunch and a JSON export/import, and after uninstalling the chosen app the tile goes back to Spontrol's own mark.
   - **Pending validations on Mac (button layout):** with a **DualSense / DualShock 4**, Automatic switches every hint to ✕ ○ □ △, L1/R1, L2/R2, Create (Share on DS4) / Options and back to Xbox when an Xbox or 8BitDo controller takes over (press any button on it); forcing Xbox / PlayStation in **Settings → System & Controllers → Button Layout** works and survives a relaunch and a JSON export/import; check the bottom bars of the Hub, Settings, Packages, Quick Menu, startup modals and controller settings, plus toasts like "Hold Create + Options to return".
@@ -105,7 +103,7 @@
 - [ ] **Next steps for the guide:** theme selection, pack import, optional menu bar resident mode (`MenuBarExtra`), and an optional "Steam Home behavior" step if users ask for it.
 
 ### Controller Type Detection (Xbox / PlayStation)
-- [ ] **Follow-ups:** the controller drawn in code still has A/B/X/Y on its buttons, also for a DualSense Edge, whose paddles no 3D model has; a **Nintendo** layout (B/A swapped labels, −/+) for Switch Pro-style controllers if users ask for it.
+- [ ] **Follow-ups:** the generic controller has A/B/X/Y on its buttons, also for a DualSense without its model and for a DualSense Edge, whose paddles no 3D model has; a **Nintendo** layout (B/A swapped labels, −/+) for Switch Pro-style controllers if users ask for it.
 
 ### Global System Controls, Remapping & 3D Controller Catalog
 - [ ] **Expand future remappable actions:** add any new user-requested actions (e.g., launch a specific app, mute microphone, night mode, screenshot).

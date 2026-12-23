@@ -84,7 +84,8 @@ struct ControllerSettingsView: View {
 
     var body: some View {
         ZStack {
-            SlumberBackdrop(theme: theme)
+            // Fills the window. The backdrop is in `ContentView`.
+            Color.clear
 
             VStack(spacing: 12) {
                 topHeader
@@ -495,8 +496,8 @@ struct ControllerSettingsView: View {
                                 )
                         )
 
-                    Gamepad3DSceneView(
-                        snapshot: gamepadManager.state,
+                    Gamepad3DLiveView(
+                        manager: gamepadManager,
                         theme: theme,
                         cameraPreset: cameraPreset,
                         highlightedButton: highlightedButton,
@@ -562,22 +563,7 @@ struct ControllerSettingsView: View {
 
                         Spacer()
 
-                        HStack(spacing: 10) {
-                            telemetryChip("LS", String(format: "%.1f,%.1f", gamepadManager.state.leftX, gamepadManager.state.leftY))
-                            telemetryChip("RS", String(format: "%.1f,%.1f", gamepadManager.state.rightX, gamepadManager.state.rightY))
-                            telemetryChip(buttonName(.lt), "\(Int(gamepadManager.state.leftTrigger * 100))%")
-                            telemetryChip(buttonName(.rt), "\(Int(gamepadManager.state.rightTrigger * 100))%")
-                            Spacer()
-                            if let latest = gamepadManager.eventLog.first {
-                                Text(latest)
-                                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                                    .foregroundStyle(theme.textSecondary)
-                                    .lineLimit(1)
-                                    .padding(.horizontal, 9)
-                                    .padding(.vertical, 4)
-                                    .background(theme.backgroundBase.opacity(0.72), in: Capsule())
-                            }
-                        }
+                        ControllerTelemetryRow(manager: gamepadManager, theme: theme)
                     }
                     .padding(12)
                 }
@@ -593,7 +579,7 @@ struct ControllerSettingsView: View {
                 }
 
                 groupCard(tr("Face Buttons", "Botones frontales")) {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
+                    SlumberGrid(columns: 2, spacing: 6, rowSpacing: 6) {
                         bindingBox(.y, compact: true)
                         bindingBox(.x, compact: true)
                         bindingBox(.b, compact: true)
@@ -1095,6 +1081,7 @@ struct ControllerSettingsView: View {
                         Text(button.badge)
                             .font(.system(size: 11, weight: .heavy, design: .default))
                             .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+                            .slumberInstantFocusColor(isFocused)
                             .lineLimit(1)
 
                         Text(label)
@@ -1104,6 +1091,7 @@ struct ControllerSettingsView: View {
                                     ? theme.activeBadgeForeground.opacity(0.9)
                                     : (isAssigned ? (resolved.isInherited ? theme.textSecondary : theme.accentPrimary) : theme.textMuted)
                             )
+                            .slumberInstantFocusColor(isFocused)
                             .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity)
@@ -1114,6 +1102,7 @@ struct ControllerSettingsView: View {
                         Text(button.badge)
                             .font(.system(size: 11.5, weight: .heavy, design: .default))
                             .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+                            .slumberInstantFocusColor(isFocused)
                             .frame(minWidth: 52, alignment: .leading)
 
                         Spacer(minLength: 4)
@@ -1135,25 +1124,32 @@ struct ControllerSettingsView: View {
                                 ? theme.activeBadgeForeground
                                 : (isAssigned ? (resolved.isInherited ? theme.textSecondary : theme.accentPrimary) : theme.textMuted)
                         )
+                        .slumberInstantFocusColor(isFocused)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
                 }
             }
-            .background(
-                isFocused
-                    ? AnyShapeStyle(theme.activeBadgeBackground)
-                    : AnyShapeStyle(isAssigned ? theme.surfaceCardFocusedTop.opacity(resolved.isInherited ? 0.45 : 0.9) : theme.backgroundBase.opacity(0.55)),
-                in: shape
-            )
-            .overlay(
-                shape.strokeBorder(
-                    isFocused
-                        ? theme.accentPrimary
-                        : (isAssigned && !resolved.isInherited ? theme.accentPrimary.opacity(0.45) : theme.borderSubtle),
-                    lineWidth: isFocused ? 1.8 : 1
-                )
-            )
+            .background {
+                // Two still looks that fade, like the rest of the surfaces (see `ConsoleComponents`).
+                ZStack {
+                    if isFocused {
+                        shape.fill(theme.activeBadgeBackground)
+                            .overlay(shape.strokeBorder(theme.accentPrimary, lineWidth: 1.8))
+                            .transition(.opacity)
+                    } else {
+                        shape
+                            .fill(isAssigned ? theme.surfaceCardFocusedTop.opacity(resolved.isInherited ? 0.45 : 0.9) : theme.backgroundBase.opacity(0.55))
+                            .overlay(
+                                shape.strokeBorder(
+                                    isAssigned && !resolved.isInherited ? theme.accentPrimary.opacity(0.45) : theme.borderSubtle,
+                                    lineWidth: 1
+                                )
+                            )
+                            .transition(.opacity)
+                    }
+                }
+            }
             .opacity(isDetected || isFocused ? 1 : 0.5)
         }
         .buttonStyle(.plain)
@@ -1166,20 +1162,6 @@ struct ControllerSettingsView: View {
                 hoveredButton = nil
             }
         }
-    }
-
-    private func telemetryChip(_ title: String, _ value: String) -> some View {
-        HStack(spacing: 4) {
-            Text(title)
-                .font(.system(size: 10, weight: .heavy, design: .default))
-                .foregroundStyle(theme.accentPrimary)
-            Text(value)
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundStyle(theme.textPrimary)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(theme.backgroundBase.opacity(0.74), in: Capsule())
     }
 
     // MARK: - Bottom Bar (Deadzone, Rescue Cursor, Home Capture, Reset, Hints)
@@ -1443,5 +1425,46 @@ struct ControllerSettingsView: View {
         .onHover { hovering in
             if hovering { pickerSelection = choice }
         }
+    }
+}
+
+/// Sticks, triggers and latest press, under the 3D controller. It reads the state of the controller on its own, so moving a stick only
+/// redraws this row.
+private struct ControllerTelemetryRow: View {
+    let manager: GamepadManager
+    let theme: SlumberTheme
+
+    var body: some View {
+        let state = manager.state
+        HStack(spacing: 10) {
+            chip("LS", String(format: "%.1f,%.1f", state.leftX, state.leftY))
+            chip("RS", String(format: "%.1f,%.1f", state.rightX, state.rightY))
+            chip(buttonName(.lt), "\(Int(state.leftTrigger * 100))%")
+            chip(buttonName(.rt), "\(Int(state.rightTrigger * 100))%")
+            Spacer()
+            if let latest = manager.eventLog.first {
+                Text(latest)
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(theme.textSecondary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(theme.backgroundBase.opacity(0.72), in: Capsule())
+            }
+        }
+    }
+
+    private func chip(_ title: String, _ value: String) -> some View {
+        HStack(spacing: 4) {
+            Text(title)
+                .font(.system(size: 10, weight: .heavy, design: .default))
+                .foregroundStyle(theme.accentPrimary)
+            Text(value)
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .foregroundStyle(theme.textPrimary)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(theme.backgroundBase.opacity(0.74), in: Capsule())
     }
 }

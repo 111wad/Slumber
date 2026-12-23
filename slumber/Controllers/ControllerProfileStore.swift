@@ -147,30 +147,6 @@ nonisolated enum MappableControllerButton: String, CaseIterable, Codable, Identi
         }
     }
 
-    /// Button key in `Gamepad3DCoordinator` for highlighting and slightly zooming in when selected.
-    var model3DKey: String? {
-        switch self {
-        case .lb: "LB"
-        case .lt: "LT"
-        case .l4: "L4"
-        case .rb: "RB"
-        case .rt: "RT"
-        case .r4: "R4"
-        case .l3: "L3"
-        case .r3: "R3"
-        case .pl: "PL"
-        case .pr: "PR"
-        case .view: "View"
-        case .home: "Home"
-        case .menu: "Menu"
-        case .square: "Square"
-        case .y: "Y"
-        case .x: "X"
-        case .b: "B"
-        case .a: "A"
-        }
-    }
-
     /// Applies only individual physical buttons (excluding combos) for Yuzu-style automatic detection.
     static let singlePhysicalButtons: [MappableControllerButton] = [
         .l4, .r4, .pl, .pr, .l3, .r3,

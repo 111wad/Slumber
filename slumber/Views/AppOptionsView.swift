@@ -845,6 +845,7 @@ struct AppOptionsView: View {
             Text(action.trailingLabel)
                 .font(.system(size: 12, weight: .semibold, design: .default))
                 .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+                .slumberInstantFocusColor(isFocused)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .slumberMacOSPillSurface(theme: theme, isEmphasized: isFocused)

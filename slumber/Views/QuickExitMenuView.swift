@@ -421,24 +421,25 @@ struct QuickExitMenuView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(
-            isFocused
-                ? theme.surfaceCardFocusedBottom
-                : (theme.isLight ? Color(hex: 0x1DB954).opacity(0.12) : Color(hex: 0x102117).opacity(0.65)),
-            in: shape
-        )
-        .overlay(
-            shape.strokeBorder(
-                LinearGradient(
-                    colors: isFocused ? [green, theme.accentPrimary] : [green.opacity(0.35), theme.borderSubtle],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: isFocused ? 2 : 1
-            )
-        )
+        .background {
+            ZStack {
+                if isFocused {
+                    shape.fill(theme.surfaceCardFocusedBottom)
+                        .overlay(spotifyRim(shape, colors: [green, theme.accentPrimary], lineWidth: 2))
+                        .transition(.opacity)
+                } else {
+                    shape.fill(theme.isLight ? Color(hex: 0x1DB954).opacity(0.12) : Color(hex: 0x102117).opacity(0.65))
+                        .overlay(spotifyRim(shape, colors: [green.opacity(0.35), theme.borderSubtle], lineWidth: 1))
+                        .transition(.opacity)
+                }
+            }
+        }
         .contentShape(shape)
         .onHover { if $0 { state.selectedOption = .spotifyWidget } }
+    }
+
+    private func spotifyRim(_ shape: RoundedRectangle, colors: [Color], lineWidth: CGFloat) -> some View {
+        shape.strokeBorder(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: lineWidth)
     }
 
     private var volumeSliderRow: some View {
@@ -659,6 +660,7 @@ struct QuickExitMenuView: View {
                     .font(.system(size: 10.5, weight: .semibold))
             }
             .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+            .slumberInstantFocusColor(isFocused)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .slumberMacOSPillSurface(theme: theme, isEmphasized: isFocused)
@@ -713,6 +715,7 @@ struct QuickExitMenuView: View {
                     .font(.system(size: 10.5, weight: .semibold))
             }
             .foregroundStyle(isFocused ? theme.activeBadgeForeground : theme.textPrimary)
+            .slumberInstantFocusColor(isFocused)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .slumberMacOSPillSurface(theme: theme, isEmphasized: isFocused)
